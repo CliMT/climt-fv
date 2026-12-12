@@ -123,11 +123,17 @@ def test_check_courant_raises():
     c[0] = 1.9  # smooth the cyclic wrap so it is not a divergence ≥ 1 either
     flux.check_courant(c, periodic=True)
     q = 1.0 + 0.5 * np.sin(2 * np.pi * np.arange(n) / n)
+    m = np.ones(n)
     qL, qR = _edges(q, True, "upwind1")
-    F = flux.swept_flux_courant(q, qL, qR, c, np.ones(n), periodic=True)
-    qn = q - flux.flux_divergence(F, periodic=True)
-    np.testing.assert_allclose(qn.sum(), q.sum(), rtol=1e-14)
-    assert np.all(qn > 0)
+    Fm = flux.swept_flux_courant(m, m, m, c, np.ones(n), periodic=True)
+    Fmq = flux.swept_flux_courant(q, qL, qR, c, m, periodic=True)
+    m_new = m - flux.flux_divergence(Fm, periodic=True)
+    q_new = (m * q - flux.flux_divergence(Fmq, periodic=True)) / m_new
+    np.testing.assert_allclose(np.sum(m_new * q_new), np.sum(m * q), rtol=1e-14)
+    assert np.all(m_new > 0)
+    tol = 1e-13 * (q.max() - q.min())
+    # measured q_new in [0.5, 1.3975], m_new min 0.4 for initial range [0.5, 1.5]
+    assert np.all(q_new >= q.min() - tol) and np.all(q_new <= q.max() + tol)
 
 
 def test_bounded_courant_near_one():
