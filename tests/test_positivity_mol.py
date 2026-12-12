@@ -1,0 +1,78 @@
+import numpy as np
+import pytest
+
+from climt_fv.grids.cartesian import CartesianGrid
+from climt_fv.positivity import renormalise_outflow
+from climt_fv.transport import mol_step
+
+
+def test_overdrawn_cell_scaled():
+    # cell 3 holds 1; outflow dt*(F4 + (-F3)) = 2 -> its outgoing fluxes halve
+    tm = np.full(8, 10.0)
+    tm[3] = 1.0
+    F = np.full(8, 0.5)
+    F[4] = 1.5
+    F[3] = -0.5
+    (G,) = renormalise_outflow(tm, (F,), 1.0, axes=(-1,), periodic=(True,))
+    expect = F.copy()
+    expect[4] = 0.75
+    expect[3] = -0.25
+    np.testing.assert_array_equal(G, expect)
+
+
+def test_no_overdraw_untouched():
+    x = np.arange(32)
+    tm = 2.0 + np.sin(2 * np.pi * x / 32)
+    F = 0.3 * tm  # Courant 0.3, upwind-like flux
+    (G,) = renormalise_outflow(tm, (F,), 1.0, axes=(-1,), periodic=(True,))
+    assert np.array_equal(G, F)
+
+
+def test_uniform_q_never_triggers():
+    tm = np.ones((6, 6))
+    Fy = np.full((6, 6), 0.4)
+    Fx = np.full((6, 6), 0.6)  # total outgoing Courant 1.0 per cell
+    Gy, Gx = renormalise_outflow(tm, (Fy, Fx), 1.0, axes=(-2, -1), periodic=(True, True))
+    assert np.array_equal(Gy, Fy) and np.array_equal(Gx, Fx)
+
+
+def test_negative_roundoff_safe():
+    tm = np.ones(6)
+    tm[2] = -1e-16
+    F = np.array([0.1, 0.2, -0.3, 0.4, 0.1, -0.2])
+    (G,) = renormalise_outflow(tm, (F,), 1.0, axes=(-1,), periodic=(True,))
+    assert G[3] == 0.0 and G[2] == 0.0  # both leave cell 2
+    assert np.all(G * F >= 0.0)
+
+
+def test_bounded_walls_stay_zero():
+    tm = np.array([0.1, 1.0, 1.0, 1.0, 0.1])
+    F = np.array([0.0, 0.5, 0.2, 0.2, -0.5, 0.0])  # cells 0 and 4 overdrawn
+    (G,) = renormalise_outflow(tm, (F,), 1.0, axes=(-1,), periodic=(False,))
+    assert G[0] == 0.0 and G[-1] == 0.0
+    np.testing.assert_allclose(G[[1, 4]], [0.1, -0.1], rtol=1e-15)
+    np.testing.assert_array_equal(G[2:4], F[2:4])
+
+
+def _square(shape):
+    idx = np.indices(shape)
+    return np.prod([(i % 20) < 10 for i in idx], axis=0).astype(float)
+
+
+@pytest.mark.parametrize("scheme,c1d,c2d", [("upwind5", 1.40, 0.70), ("weno5z", 1.40, 0.70),
+                                            ("centred6", 1.05, 0.50)])
+@pytest.mark.parametrize("integrator", ["ssp_rk3", "ws_rk3"])
+def test_positivity_d2(scheme, c1d, c2d, integrator):
+    for shape, c in (((60,), c1d), ((40, 40), c2d)):
+        grid = CartesianGrid(shape, (1.0,) * len(shape), (True,) * len(shape))
+        axes = tuple(range(-len(shape), 0))
+        mass = np.ones(shape)
+        mfs = tuple(np.full(grid.face_shape(a), c) for a in axes)
+        tm = _square(shape)
+        total0 = tm.sum()
+        for _ in range(200):
+            tm = mol_step(tm, mass, mfs, grid, 1.0, axes=axes, scheme=scheme,
+                          integrator=integrator, positive=True)
+            # measured worst min q/max q over all cases: -4.8e-17 (weno5z ws_rk3 2-D)
+            assert tm.min() >= -1e-14 * tm.max()
+        np.testing.assert_allclose(tm.sum(), total0, rtol=1e-13)  # measured <= 1.1e-16
