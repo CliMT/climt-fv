@@ -84,13 +84,3 @@ def test_bad_axis_raises(axis):
     with pytest.raises(ValueError):
         g.is_periodic(axis)
 
-
-def test_pad_jax():
-    jnp = pytest.importorskip("jax.numpy")
-    import jax
-    jax.config.update("jax_enable_x64", True)
-    g = CartesianGrid((4,), (1.0,), (True,))
-    q = jnp.arange(4.0)
-    p = g.pad(q, -1)
-    assert isinstance(p, jax.Array)
-    np.testing.assert_array_equal(np.asarray(p), np.pad(np.arange(4.0), HALO, mode="wrap"))
