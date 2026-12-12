@@ -99,11 +99,21 @@ def swept_flux_courant(qbar, qL, qR, courant, cell_measure, *, axis=-1, periodic
     ``courant`` lives on the faces (n periodic, n+1 bounded). Any |c| < n is
     allowed on a periodic axis; on a bounded axis |c| < 1 and the end faces
     are exactly 0. The sign comes from ``where`` on c ≥ 0, so integer and
-    zero Courant numbers stay differentiable."""
+    zero Courant numbers stay differentiable. Leading axes are batch axes
+    (spec §5.2) and broadcast: e.g. ``qbar`` of shape (nlev, ny, nx) with
+    ``courant`` of shape (ny, nx); use a negative ``axis`` when the numbers of
+    dimensions differ."""
     xp = namespace(qbar, qL, qR, courant, cell_measure)
     mu = xp.broadcast_to(cell_measure, xp.shape(qbar))
-    Q, L, R, M, C = (xp.moveaxis(a, axis, -1) for a in (qbar, qL, qR, mu, courant))
-    n = Q.shape[-1]
+    arrays = [xp.asarray(a) for a in (qbar, qL, qR, mu, courant)]
+    nd = max(a.ndim for a in arrays)
+    if axis >= 0 and any(a.ndim != nd for a in arrays):
+        raise ValueError("use a negative axis when the arrays' numbers of dimensions differ")
+    Q, L, R, M, C = (xp.moveaxis(_expand(xp, a, nd), axis, -1) for a in arrays)
+    n, nf = Q.shape[-1], C.shape[-1]
+    batch = np.broadcast_shapes(*(a.shape[:-1] for a in (Q, L, R, M, C)))
+    Q, L, R, M = (xp.broadcast_to(a, batch + (n,)) for a in (Q, L, R, M))
+    C = xp.broadcast_to(C, batch + (nf,))
     pos = C >= 0
     a = xp.abs(C)
     k = xp.broadcast_to(xp.arange(C.shape[-1]), C.shape)

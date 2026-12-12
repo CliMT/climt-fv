@@ -243,3 +243,26 @@ def test_order_and_checks():
     bad[3, 5] = bad[3, 4] + 1.2  # c_{k+1} − c_k ≥ 1 in row 3
     with pytest.raises(ValueError):
         split_sweeps(m, q, grid, courant_x=bad, courant_y=cy)
+
+
+@pytest.mark.parametrize("kind", ["cartesian", "latlon"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_batch_axis_on_mass_and_q_only(kind, reverse):
+    """Leading axes are batch dims (spec §5.2): mass and q of shape (2, nlat, nlon)
+    with Courant numbers of shape (nlat, nlon) give the two per-level results."""
+    rng = np.random.default_rng(13)
+    if kind == "cartesian":
+        grid = CartesianGrid((8, 13), (1.0, 2.0), (False, True))
+        nlat, nlon = 8, 13
+    else:
+        grid = _gl16()
+        nlat, nlon = grid.nlat, grid.nlon
+    m = grid.cell_measure * rng.uniform(0.8, 1.2, (2, nlat, nlon))
+    q = rng.uniform(0.0, 1.0, (2, nlat, nlon))
+    cx, cy = _ordered_courant(rng, (nlat, nlon), (nlat + 1, nlon), rng.uniform(-2.5, 2.5, nlat))
+    mb, qb = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, reverse=reverse)
+    assert mb.shape == m.shape and qb.shape == q.shape
+    for lev in range(2):
+        ms, qs = split_sweeps(m[lev], q[lev], grid, courant_x=cx, courant_y=cy, reverse=reverse)
+        np.testing.assert_array_equal(mb[lev], ms)
+        np.testing.assert_array_equal(qb[lev], qs)

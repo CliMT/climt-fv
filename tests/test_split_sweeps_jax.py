@@ -50,6 +50,13 @@ def test_vmap_split_sweeps(kind):
     check_vmap(_fn(grid, False), (m, q[0], cx, cy), {})
 
 
+@pytest.mark.parametrize("kind", ["cartesian", "latlon"])
+def test_parity_batch_axis_on_mass_only(kind):
+    """A leading level axis on mass and q but not on the Courant numbers (spec §5.2)."""
+    grid, m, q, cx, cy = _case(kind)
+    numpy_vs_jax(_fn(grid, False), (np.stack([m, 1.1 * m]), q, cx, cy), {})
+
+
 def _grad_case():
     """A smooth hill in a smooth divergent flow on gl L = 8 with |c_y| ≤ 0.24 and
     c_x in [1.22, 1.72], so no Courant number is near a nonzero integer."""
