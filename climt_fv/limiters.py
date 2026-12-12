@@ -54,10 +54,11 @@ def clip_edges_to_neighbours(q, qL, qR, *, axis=-1):
     """Clip q_R[i] into [min, max] of (q̄_i, q̄_{i+1}) and q_L[i] into that of
     (q̄_{i−1}, q̄_i).
 
-    This is the face-value pre-limiting of Colella & Woodward (1984), Sect. 1,
-    eqs. (1.7)–(1.8), in its simplest form: each face value lies between the
-    neighbouring means. ``q`` is padded by ``HALO`` along ``axis``; at walls and
-    poles the edge-padded halo repeats the boundary cell, so no open-cell
+    This enforces the property that the limited-slope face interpolation of
+    Colella & Woodward (1984), eqs. (1.6)–(1.8), guarantees (each face value
+    lies between the neighbouring means); it is not that construction.
+
+    ``q`` is padded by ``HALO`` along ``axis``; at walls and poles the edge-padded halo repeats the boundary cell, so no open-cell
     information is needed in milestone 1."""
     xp = namespace(q, qL, qR)
     qm = xp.moveaxis(q, axis, -1)
@@ -80,6 +81,9 @@ def ppm_monotone(qbar, qL, qR):
     1. (q_R − q̄)(q̄ − q_L) ≤ 0, a local extremum: q_L = q_R = q̄.
     2. Else if Δq·q₆ > Δq², overshoot near the left edge: q_L = 3q̄ − 2q_R.
     3. Else if −Δq² > Δq·q₆, overshoot near the right edge: q_R = 3q̄ − 2q_L.
+
+    Equation numbers were checked against secondary sources, not the
+    original paper.
     """
     xp = namespace(qbar, qL, qR)
     dq, q6 = _dq_q6(qbar, qL, qR)
