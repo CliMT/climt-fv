@@ -149,8 +149,25 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     return m, q_new, Fm
 
 
+def vertical_ffsl(mass, q, grid, vertical_mass_flux, *, axis=-3, scheme="centred4",
+                  limiter="positive", eps=None, p=2, max_whole_cells=1):
+    """One vertical FFSL sweep (spec §5.7.3): a mode-2 ``ffsl_sweep`` on the
+    bounded ``axis`` (default −3) with closed top and bottom.
+
+    ``vertical_mass_flux`` has shape (nlev+1, …) along ``axis``, is an amount
+    of air mass per step, is positive toward increasing level index and must
+    be 0 on both end faces. Up to the static ``max_whole_cells`` whole cells
+    are swept. A walled 1-D grid with ``axis=-1`` works the same way. On NumPy
+    it runs ``check_mass_flux`` and raises ``ValueError``; under JAX it never
+    checks. Returns ``(mass, q)``."""
+    mass, q, _ = ffsl_sweep(mass, q, grid, axis, mass_flux=vertical_mass_flux, scheme=scheme,
+                            limiter=limiter, eps=eps, p=p, max_whole_cells=max_whole_cells)
+    return mass, q
+
+
 def split_sweeps(mass, q, grid, *, courant_x, courant_y, reverse=False, scheme="centred4",
-                 limiter="positive", eps=None, p=2):
+                 limiter="positive", eps=None, p=2, vertical_mass_flux=None,
+                 max_whole_cells_z=1):
     """One 2-D step of mass-consistent split sweeps (Easter 1993; spec §5.7.2).
 
     An x-sweep (axis −1) then a y-sweep (axis −2), each a mode-1
@@ -168,11 +185,22 @@ def split_sweeps(mass, q, grid, *, courant_x, courant_y, reverse=False, scheme="
     grid's ``courant`` methods give them. ``q`` may carry leading tracer axes;
     the returned mass keeps the shape of ``mass``. On NumPy each sweep runs
     ``check_courant`` and raises ``ValueError``; under JAX the caller runs it on
-    the host (see ``ffsl_sweep``). Returns ``(mass, q)``."""
+    the host (see ``ffsl_sweep``).
+
+    With ``vertical_mass_flux`` (see ``vertical_ffsl``) a vertical sweep on
+    axis −3 follows: the order is x, y, z, or z, y, x with ``reverse=True``.
+    Returns ``(mass, q)``."""
     sweeps = [(-1, courant_x), (-2, courant_y)]
+    if vertical_mass_flux is not None:
+        sweeps.append((-3, None))
     if reverse:
         sweeps.reverse()
     for axis, courant in sweeps:
-        mass, q, _ = ffsl_sweep(mass, q, grid, axis, courant=courant, scheme=scheme,
-                                limiter=limiter, eps=eps, p=p)
+        if axis == -3:
+            mass, q = vertical_ffsl(mass, q, grid, vertical_mass_flux, scheme=scheme,
+                                    limiter=limiter, eps=eps, p=p,
+                                    max_whole_cells=max_whole_cells_z)
+        else:
+            mass, q, _ = ffsl_sweep(mass, q, grid, axis, courant=courant, scheme=scheme,
+                                    limiter=limiter, eps=eps, p=p)
     return mass, q
