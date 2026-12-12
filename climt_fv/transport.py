@@ -13,7 +13,7 @@ from climt_fv.flux import (
     upwind_flux,
 )
 from climt_fv.integrate import ssp_rk3, ws_rk3
-from climt_fv.limiters import apply_limiter, positive_parabola
+from climt_fv.limiters import apply_limiter
 from climt_fv.positivity import renormalise_outflow
 from climt_fv.reconstruct import edge_pairs
 
@@ -147,3 +147,32 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     Fq = swept_flux_mass(q, qL, qR, mass, Fm, axis=axis, periodic=periodic, **kw)
     m, _, q_new = two_field_update(mass, mass * q, Fm, Fq, axis=axis, periodic=periodic)
     return m, q_new, Fm
+
+
+def split_sweeps(mass, q, grid, *, courant_x, courant_y, reverse=False, scheme="centred4",
+                 limiter="positive", eps=None, p=2):
+    """One 2-D step of mass-consistent split sweeps (Easter 1993; spec §5.7.2).
+
+    An x-sweep (axis −1) then a y-sweep (axis −2), each a mode-1
+    ``ffsl_sweep`` finished by its two-field update; ``reverse=True`` does y
+    then x. The second sweep starts from the air mass and q the first one
+    produced, so its geometric Courant numbers act on that intermediate air
+    mass. Each sweep is a 1-D update with ordered departure points, so q stays
+    ≥ 0 (``limiter="positive"``) or within the upstream range
+    (``"monotone"``), and uniform q stays uniform, in any 2-D flow, divergent
+    or not, whose Courant numbers pass ``check_courant`` on each axis.
+
+    The caller alternates ``reverse`` between steps, which makes the splitting
+    error O(Δt²) over a pair of steps. ``courant_x`` lives on the x-faces and
+    ``courant_y`` on the y-faces (index direction, 0 on closed faces), as the
+    grid's ``courant`` methods give them. ``q`` may carry leading tracer axes;
+    the returned mass keeps the shape of ``mass``. On NumPy each sweep runs
+    ``check_courant`` and raises ``ValueError``; under JAX the caller runs it on
+    the host (see ``ffsl_sweep``). Returns ``(mass, q)``."""
+    sweeps = [(-1, courant_x), (-2, courant_y)]
+    if reverse:
+        sweeps.reverse()
+    for axis, courant in sweeps:
+        mass, q, _ = ffsl_sweep(mass, q, grid, axis, courant=courant, scheme=scheme,
+                                limiter=limiter, eps=eps, p=p)
+    return mass, q
