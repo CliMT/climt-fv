@@ -168,7 +168,8 @@ class LatLonGrid:
         raise ValueError(f"courant is defined for axes -1 and -2, got {axis!r}")
 
     def mass_from_dp(self, dp):
-        return dp * self.cell_measure
+        xp = namespace(dp)
+        return xp.asarray(dp) * self.cell_measure
 
     # ------------------------------------------------------------- velocities
     def _meridional_weights(self, order):
@@ -195,7 +196,8 @@ class LatLonGrid:
         return u_x, v_y
 
     def courant_x(self, u_x, dt):
-        return u_x * (dt * self.len_x / self.cell_measure)
+        xp = namespace(u_x, dt)
+        return xp.asarray(u_x) * (dt * self.len_x / self.cell_measure)
 
     def courant_y(self, v_y, dt):
         xp = namespace(v_y, dt)

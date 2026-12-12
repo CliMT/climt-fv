@@ -30,3 +30,25 @@ def test_courant_parity():
     ux, vy = g.faces_from_centres(u, v)
     numpy_vs_jax(g.courant_x, (ux, 600.0), {})
     numpy_vs_jax(g.courant_y, (vy, 600.0), {})
+
+
+def test_float32_input_raises():
+    import jax.numpy as jnp
+
+    from climt_fv._xp import JaxPrecisionError
+
+    g = LatLonGrid.from_sampling("gl", 8)
+    u = jnp.ones((g.nlat, g.nlon), jnp.float32)
+    vy = jnp.ones((g.nlat + 1, g.nlon), jnp.float32)
+    calls = [
+        lambda: g.pad(u, -1),
+        lambda: g.faces_from_centres(u, u),
+        lambda: g.courant_x(u, 600.0),
+        lambda: g.courant_y(vy, 600.0),
+        lambda: g.courant(u, 600.0, -1),
+        lambda: g.courant(vy, 600.0, -2),
+        lambda: g.mass_from_dp(u),
+    ]
+    for call in calls:
+        with pytest.raises(JaxPrecisionError):
+            call()
