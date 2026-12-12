@@ -28,7 +28,10 @@ _CENTRED = {
     },
 }
 
-SCHEMES = tuple(_UPWIND_R) + tuple(_CENTRED)
+# WENO5 (spec §5.3): the "coefficient table" of a WENO scheme is its kind.
+_WENO5 = {"weno5js": "js", "weno5z": "z"}
+
+SCHEMES = tuple(_UPWIND_R) + tuple(_CENTRED) + tuple(_WENO5)
 
 
 def _combine(q, coeffs, start, count):
@@ -47,22 +50,110 @@ def _centred_pairs(q, coeffs, n):
     return faces[..., :-1], faces[..., 1:]
 
 
+def _weights(xp, betas, d, kind, eps, p, tau):
+    """Normalised nonlinear weights omega_k from smoothness indicators.
+
+    The alpha_k are divided by their maximum before normalising, which is
+    algebraically identical and keeps sum(alpha) (and its square in
+    reverse-mode AD) from overflowing. All divisors are >= eps > 0 or >= 1.
+    """
+    if kind == "js":
+        alphas = [dk / (eps + b) ** 2 for dk, b in zip(d, betas)]
+    elif kind == "z":
+        if p == 2:
+            # tau is the signed difference here; squaring it avoids abs.
+            alphas = [dk * (1.0 + tau**2 / (b + eps) ** 2) for dk, b in zip(d, betas)]
+        else:
+            t = xp.abs(tau)
+            alphas = [dk * (1.0 + t / (b + eps)) for dk, b in zip(d, betas)]
+    else:
+        raise ValueError(f"unknown WENO kind {kind!r}")
+    amax = alphas[0]
+    for a in alphas[1:]:
+        amax = xp.maximum(amax, a)
+    alphas = [a / amax for a in alphas]  # amax >= min(d)*(...) > 0
+    total = sum(alphas)  # >= 1
+    return [a / total for a in alphas]
+
+
+def _weno5_face(xp, a, b, c, d_, e, kind, eps, p):
+    """WENO5 value at the downwind face of the cell holding ``c`` for the
+    stencil (a, b, c, d_, e) = (q[i-2], ..., q[i+2])."""
+    p0 = (2 * a - 7 * b + 11 * c) / 6
+    p1 = (-b + 5 * c + 2 * d_) / 6
+    p2 = (2 * c + 5 * d_ - e) / 6
+    b0 = 13 / 12 * (a - 2 * b + c) ** 2 + 1 / 4 * (a - 4 * b + 3 * c) ** 2
+    b1 = 13 / 12 * (b - 2 * c + d_) ** 2 + 1 / 4 * (b - d_) ** 2
+    b2 = 13 / 12 * (c - 2 * d_ + e) ** 2 + 1 / 4 * (3 * c - 4 * d_ + e) ** 2
+    w0, w1, w2 = _weights(xp, (b0, b1, b2), (0.1, 0.6, 0.3), kind, eps, p, b0 - b2)
+    # Written as c + sum w_k (p_k - c) so a constant field is reproduced exactly.
+    return c + w0 * (p0 - c) + w1 * (p1 - c) + w2 * (p2 - c)
+
+
+def _weno3_face(xp, b, c, d_, kind, eps, p):
+    """WENO3 value at the downwind face for the stencil (q[i-1], q[i], q[i+1])."""
+    p0 = (-b + 3 * c) / 2
+    p1 = (c + d_) / 2
+    b0 = (c - b) ** 2
+    b1 = (d_ - c) ** 2
+    w0, w1 = _weights(xp, (b0, b1), (1 / 3, 2 / 3), kind, eps, p, b0 - b1)
+    return c + w0 * (p0 - c) + w1 * (p1 - c)
+
+
+def _shifted(q, n):
+    """Views q[i+j] of the n interior cells for j = -3..3 (axis last)."""
+    return {j: q[..., HALO + j : HALO + j + n] for j in range(-HALO, HALO + 1)}
+
+
+def _weno5_pairs(q, kind, n, eps, p):
+    xp = namespace(q)
+    s = _shifted(q, n)
+    qR = _weno5_face(xp, s[-2], s[-1], s[0], s[1], s[2], kind, eps, p)
+    qL = _weno5_face(xp, s[2], s[1], s[0], s[-1], s[-2], kind, eps, p)
+    return qL, qR
+
+
+def _weno3_pair(q, *, axis, kind, eps, p):
+    """WENO3 edge pair ``(qL, qR)`` of the interior cells of padded ``q``.
+
+    Same input/output shapes as ``edge_pairs``; ``kind`` is "js" or "z".
+    """
+    xp = namespace(q)
+    qm = xp.moveaxis(q, axis, -1)
+    n = qm.shape[-1] - 2 * HALO
+    s = _shifted(qm, n)
+    qR = _weno3_face(xp, s[-1], s[0], s[1], kind, eps, p)
+    qL = _weno3_face(xp, s[1], s[0], s[-1], kind, eps, p)
+    return xp.moveaxis(qL, -1, axis), xp.moveaxis(qR, -1, axis)
+
+
 def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
     """Edge pair ``(qL, qR)`` of the interior cells of ``q`` along ``axis``.
 
     ``q`` is padded by ``HALO`` cells on each side of ``axis`` (length n+6);
     the outputs have length n there. ``scheme`` is one of ``SCHEMES``.
-    ``open_cells``, ``eps`` and ``p`` are reserved for per-cell order
-    reduction and WENO schemes.
+    ``open_cells`` is reserved for per-cell order reduction.
+
+    WENO schemes: ``"weno5js"`` requires ``eps`` (units of q², spec §5.3);
+    ``"weno5z"`` uses ``eps`` only as a division guard (default 1e-40) and
+    ``p`` in {1, 2} (p = 2 is smooth in q).
     """
     xp = namespace(q)
-    if scheme in _UPWIND_R:
-        build, coeffs = _upwind_pairs, _UPWIND_R[scheme]
-    elif scheme in _CENTRED:
-        build, coeffs = _centred_pairs, _CENTRED[scheme]
-    else:
-        raise ValueError(f"unknown reconstruction scheme {scheme!r}; expected one of {SCHEMES}")
     qm = xp.moveaxis(q, axis, -1)
     n = qm.shape[-1] - 2 * HALO
-    qL, qR = build(qm, coeffs, n)
+    if scheme in _UPWIND_R:
+        qL, qR = _upwind_pairs(qm, _UPWIND_R[scheme], n)
+    elif scheme in _CENTRED:
+        qL, qR = _centred_pairs(qm, _CENTRED[scheme], n)
+    elif scheme in _WENO5:
+        kind = _WENO5[scheme]
+        if eps is None:
+            if kind == "js":
+                raise ValueError("weno5js requires eps (units of q^2); see spec §5.3")
+            eps = 1e-40
+        if kind == "z" and p not in (1, 2):
+            raise ValueError(f"weno5z p must be 1 or 2, got {p!r}")
+        qL, qR = _weno5_pairs(qm, kind, n, eps, p)
+    else:
+        raise ValueError(f"unknown reconstruction scheme {scheme!r}; expected one of {SCHEMES}")
     return xp.moveaxis(qL, -1, axis), xp.moveaxis(qR, -1, axis)
