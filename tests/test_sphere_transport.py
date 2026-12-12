@@ -163,12 +163,27 @@ _FIRST_ORDER = (
     "Δt ∝ Δx² the same code gives 1.93/1.95 at alpha = π/2 (task-12 report)")
 
 
-@pytest.mark.parametrize("alpha", [
-    0.0,
-    pytest.param(np.pi / 2 - 0.05, marks=pytest.mark.xfail(strict=True, reason=_FIRST_ORDER)),
-    pytest.param(np.pi / 2, marks=pytest.mark.xfail(strict=True, reason=_FIRST_ORDER)),
-])
-def test_solid_body_rotation_order(alpha):
+def _check_order(orders, errors, known_miss):
+    """The B5 order assert, min order ≥ 1.8. A known miss (``known_miss`` is its
+    reason) is an expected failure scoped to this assert alone, after the
+    conservation and step-count asserts have run; it is strict: reaching 1.8
+    fails so the mark gets removed."""
+    ok = min(orders) >= 1.8
+    if known_miss is None:
+        assert ok, (errors, orders)
+    elif ok:
+        pytest.fail(f"[XPASS(strict)] orders {[float(o) for o in orders]} reached 1.8; "
+                    f"remove the expected failure ({known_miss})")
+    else:
+        pytest.xfail(f"orders {[round(float(o), 2) for o in orders]} < 1.8: {known_miss}")
+
+
+@pytest.mark.parametrize("alpha, known_miss", [
+    (0.0, None),
+    (np.pi / 2 - 0.05, _FIRST_ORDER),
+    (np.pi / 2, _FIRST_ORDER),
+], ids=["alpha=0", "alpha=pi/2-0.05", "alpha=pi/2"])
+def test_solid_body_rotation_order(alpha, known_miss):
     """B5: solid-body rotation of q0 = 0.95·exp(−5|X − X0|²), X0 at (λ, θ) =
     (3π/2, 0), for one revolution (12 days, u0 = 2πa/12 days), gl L = 32, 64,
     128, no limiter. dt is the same for every alpha: the one at which the
@@ -192,29 +207,33 @@ def test_solid_body_rotation_order(alpha):
     #   alpha = 0:          1.625e-2, 1.835e-3, 3.741e-4 → 3.15, 2.29
     #   alpha = π/2 − 0.05: 1.013e-1, 4.934e-2, 2.516e-2 → 1.04, 0.97 (xfail)
     #   alpha = π/2:        1.008e-1, 5.066e-2, 2.545e-2 → 0.99, 0.99 (xfail)
-    assert min(orders) >= 1.8, (errors, orders)
+    _check_order(orders, errors, known_miss)
 
 
-@pytest.mark.xfail(strict=True, reason=(
+_DEFORMATIONAL = (
     "measured orders 1.01/1.27: L = 32 is spatially pre-asymptotic (order 1.04 even at "
-    "small Δt), and at L = 128 face-wind Courant numbers add an O(Δt) error (task-12 report)"))
+    "small Δt), and at L = 128 face-wind Courant numbers add an O(Δt) error (task-12 report)")
+
+
 def test_deformational_gaussian_hills_order():
     """B5: the Lauritzen et al. (2012) Gaussian hills, eqs. (5)-(9), in the
     non-divergent deformational flow, eqs. (18)-(19), for one period T = 12 days,
     gl L = 32, 64, 128, no limiter; max |c_y| = 0.5."""
-    errors = []
+    errors, steps = [], []
     for L in (32, 64, 128):
         grid = LatLonGrid.from_sampling("gl", L)
         lon, lat = _coords(grid)
         q0 = gaussian_hills(lon, lat)
         nsteps = _steps_for(grid, nondivergent_winds)
+        steps.append(nsteps)
         m, q = _run(grid, q0, nondivergent_winds, nsteps, limiter=None)
         errors.append(_l2(grid, q, q0))
         np.testing.assert_allclose(np.sum(m * q), np.sum(grid.cell_measure * q0), rtol=1e-12)
+    assert steps == [208, 411, 819]
     orders = _orders(errors)
     # measured: 208/411/819 steps, l2 4.056e-1, 2.017e-1, 8.340e-2 → orders 1.01, 1.27 (xfail);
     # L = 256 (1633 steps) l2 3.996e-2, order 128→256 1.06
-    assert min(orders) >= 1.8, (errors, orders)
+    _check_order(orders, errors, _DEFORMATIONAL)
 
 
 def test_slotted_cylinders_bounded():
