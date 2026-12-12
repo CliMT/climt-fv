@@ -58,8 +58,13 @@ def clip_edges_to_neighbours(q, qL, qR, *, axis=-1):
     Colella & Woodward (1984), eqs. (1.6)–(1.8), guarantees (each face value
     lies between the neighbouring means); it is not that construction.
 
-    ``q`` is padded by ``HALO`` along ``axis``; at walls and poles the edge-padded halo repeats the boundary cell, so no open-cell
-    information is needed in milestone 1."""
+    ``q`` is padded by ``HALO`` along ``axis``; at walls and poles the
+    edge-padded halo repeats the boundary cell, so no open-cell information
+    is needed in milestone 1.
+
+    Equation numbers not verified against the original paper; they follow
+    secondary citations of CW84 eqs. (1.6)–(1.10).
+    """
     xp = namespace(q, qL, qR)
     qm = xp.moveaxis(q, axis, -1)
     L = xp.moveaxis(qL, axis, -1)
@@ -82,8 +87,8 @@ def ppm_monotone(qbar, qL, qR):
     2. Else if Δq·q₆ > Δq², overshoot near the left edge: q_L = 3q̄ − 2q_R.
     3. Else if −Δq² > Δq·q₆, overshoot near the right edge: q_R = 3q̄ − 2q_L.
 
-    Equation numbers were checked against secondary sources, not the
-    original paper.
+    Equation numbers not verified against the original paper; they follow
+    secondary citations of CW84 eqs. (1.6)–(1.10).
     """
     xp = namespace(qbar, qL, qR)
     dq, q6 = _dq_q6(qbar, qL, qR)

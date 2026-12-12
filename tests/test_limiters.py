@@ -71,6 +71,6 @@ def test_smooth_monotone_untouched():
     eL, eR = edge_pairs(q, "upwind5")
     qbar = q[HALO:-HALO]
     nL, nR = L.apply_limiter(q, eL, eR, "monotone")
-    np.testing.assert_allclose(nL, eL, rtol=1e-14)
-    np.testing.assert_allclose(nR, eR, rtol=1e-14)  # measured max rel change 0.0 (both edges)
+    np.testing.assert_allclose(nL, eL, rtol=1e-14)  # measured max rel change 0.0
+    np.testing.assert_allclose(nR, eR, rtol=1e-14)  # measured max rel change 0.0
     assert np.array_equal(L.apply_limiter(q, eL, eR, None)[0], eL) and qbar.size == 20
