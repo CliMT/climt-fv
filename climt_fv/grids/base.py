@@ -25,7 +25,13 @@ class Grid(Protocol):
 
     def courant(self, velocity, dt, axis: int):
         """Courant number on faces, in index direction and units of the
-        upwind cell, from face-normal ``velocity``; exactly 0 at walls."""
+        upwind cell, from face-normal ``velocity``; exactly 0 at walls.
+
+        The sign of ``velocity`` is grid-specific. ``CartesianGrid``: positive
+        toward increasing index on every axis. ``LatLonGrid``: on axis −1
+        (``courant_x``) the eastward u, which is increasing index; on axis −2
+        (``courant_y``) the physical northward v, flipped to index direction
+        when the rows run north-first (``north_first``)."""
 
     def mass_from_dp(self, dp):
         """Mass per cell, ``dp * cell_measure``."""

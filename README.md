@@ -5,8 +5,8 @@ climt and its GFS dynamical core. One implementation runs on NumPy or, optionall
 JAX (with 64-bit precision), so every operator can be jitted, vmapped and
 differentiated. It provides edge-pair reconstructions, limiters, flux-form
 semi-Lagrangian and method-of-lines fluxes, split-sweep transport on
-latitude-longitude grids, and SSP Runge-Kutta integrators. See the
-[design spec](docs/superpowers/specs/2026-12-12-climt-fv-design.md).
+latitude-longitude grids, and SSP-RK3 and Wicker–Skamarock RK3 integrators. See
+the [design spec](docs/superpowers/specs/2026-12-12-climt-fv-design.md).
 
 ## Installation
 

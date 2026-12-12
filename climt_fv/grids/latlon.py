@@ -196,10 +196,15 @@ class LatLonGrid:
         return u_x, v_y
 
     def courant_x(self, u_x, dt):
+        """Zonal Courant numbers from eastward ``u_x`` on x-faces (eastward is
+        increasing index)."""
         xp = namespace(u_x, dt)
         return xp.asarray(u_x) * (dt * self.len_x / self.cell_measure)
 
     def courant_y(self, v_y, dt):
+        """Meridional Courant numbers in index direction from the physical
+        northward ``v_y`` on y-faces: the sign flips when rows run
+        north-first. Exactly 0 on the polar faces."""
         xp = namespace(v_y, dt)
         w = self._sign * v_y
         A = self.cell_measure

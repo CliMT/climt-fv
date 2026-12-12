@@ -169,3 +169,9 @@ def test_vertical_requires_nlev():
     g = LatLonGrid.from_sampling("gl", 8, nlev=5)
     oc = g.open_cells(-3)
     assert oc.left.shape == (5,) and oc.left[0] == 0
+
+
+def test_exported_from_grids():
+    import climt_fv.grids as grids
+
+    assert "LatLonGrid" in grids.__all__ and grids.LatLonGrid is LatLonGrid
