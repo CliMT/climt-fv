@@ -6,6 +6,8 @@ cells: ``qL[i]`` is the value at the west (lower) face of cell i and
 ``qR[i]`` the value at its east (upper) face.
 """
 
+import numpy as np
+
 from climt_fv._xp import namespace
 
 HALO = 3
@@ -127,12 +129,56 @@ def _weno3_pair(q, *, axis, kind, eps, p):
     return xp.moveaxis(qL, -1, axis), xp.moveaxis(qR, -1, axis)
 
 
+_UPWIND_ORDER = ("upwind1", "upwind3", "upwind5")  # index = half-width
+_CENTRED_ORDER = (None, "centred2", "centred4", "centred6")  # index = half-width
+
+
+def _select_where(xp, cands, h):
+    """cands[h] chosen elementwise by the static int array h (values 0..len-1).
+
+    Every candidate is finite, so unselected branches cannot poison gradients."""
+    out = cands[0]
+    for k in range(1, len(cands)):
+        out = xp.where(h == k, cands[k], out)
+    return out
+
+
+def _select_per_cell(xp, cands, open_cells, hs):
+    """Per-cell choice among candidate pairs indexed by half-width 0..hs."""
+    from climt_fv.stencil import cell_half_width
+
+    h = np.minimum(cell_half_width(open_cells), hs)
+    qL = _select_where(xp, [c[0] for c in cands], h)
+    qR = _select_where(xp, [c[1] for c in cands], h)
+    return qL, qR
+
+
+def _centred_reduced(xp, qm, scheme, n, open_cells):
+    """Per-face centred orders 2*h with q̄ at closed faces (h = 0)."""
+    from climt_fv.stencil import edge_half_widths
+
+    hs = _CENTRED_ORDER.index(scheme)
+    hL, hR = edge_half_widths(open_cells)
+    hL, hR = np.minimum(hL, hs), np.minimum(hR, hs)
+    q0 = qm[..., HALO : HALO + n]
+    candL, candR = [q0], [q0]
+    for s in _CENTRED_ORDER[1 : hs + 1]:
+        fL, fR = _centred_pairs(qm, _CENTRED[s], n)
+        candL.append(fL)
+        candR.append(fR)
+    return _select_where(xp, candL, hL), _select_where(xp, candR, hR)
+
+
 def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
     """Edge pair ``(qL, qR)`` of the interior cells of ``q`` along ``axis``.
 
     ``q`` is padded by ``HALO`` cells on each side of ``axis`` (length n+6);
     the outputs have length n there. ``scheme`` is one of ``SCHEMES``.
-    ``open_cells`` is reserved for per-cell order reduction.
+    ``open_cells`` (a ``stencil.OpenCells``, cell axis last) lowers the
+    order near closed faces (spec §5.4): upwind 5/3/1 and WENO5/WENO3/upwind1
+    per cell, centred 6/4/2 per face with q̄ itself at a closed face. Orders
+    are capped at the requested scheme's, so they are never raised. With
+    ``open_cells=None`` no selection is done at all.
 
     WENO schemes: ``"weno5js"`` requires ``eps`` (units of q², spec §5.3);
     ``"weno5z"`` uses ``eps`` only as a division guard (default 1e-40) and
@@ -142,9 +188,17 @@ def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
     qm = xp.moveaxis(q, axis, -1)
     n = qm.shape[-1] - 2 * HALO
     if scheme in _UPWIND_R:
-        qL, qR = _upwind_pairs(qm, _UPWIND_R[scheme], n)
+        if open_cells is None:
+            qL, qR = _upwind_pairs(qm, _UPWIND_R[scheme], n)
+        else:
+            hs = _UPWIND_ORDER.index(scheme)
+            cands = [_upwind_pairs(qm, _UPWIND_R[s], n) for s in _UPWIND_ORDER[: hs + 1]]
+            qL, qR = _select_per_cell(xp, cands, open_cells, hs)
     elif scheme in _CENTRED:
-        qL, qR = _centred_pairs(qm, _CENTRED[scheme], n)
+        if open_cells is None:
+            qL, qR = _centred_pairs(qm, _CENTRED[scheme], n)
+        else:
+            qL, qR = _centred_reduced(xp, qm, scheme, n, open_cells)
     elif scheme in _WENO5:
         kind = _WENO5[scheme]
         if eps is None:
@@ -154,6 +208,14 @@ def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
         if kind == "z" and p not in (1, 2):
             raise ValueError(f"weno5z p must be 1 or 2, got {p!r}")
         qL, qR = _weno5_pairs(qm, kind, n, eps, p)
+        if open_cells is not None:
+            s = _shifted(qm, n)
+            w3 = (
+                _weno3_face(xp, s[1], s[0], s[-1], kind, eps, p),
+                _weno3_face(xp, s[-1], s[0], s[1], kind, eps, p),
+            )
+            cands = [(s[0], s[0]), w3, (qL, qR)]
+            qL, qR = _select_per_cell(xp, cands, open_cells, 2)
     else:
         raise ValueError(f"unknown reconstruction scheme {scheme!r}; expected one of {SCHEMES}")
     return xp.moveaxis(qL, -1, axis), xp.moveaxis(qR, -1, axis)
