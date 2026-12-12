@@ -126,3 +126,53 @@ def test_gfs_like_shapes():
                               vertical_mass_flux=W, reverse=reverse)
         assert m1.shape == m.shape and q1.shape == q.shape
         assert np.all(np.isfinite(m1)) and np.all(np.isfinite(q1))
+
+
+def test_3d_vertical_wiring():
+    """The z-sweep in split_sweeps is the explicit chain x → y → z (reverse
+    z → y → x), it moves a non-uniform q (the two orders differ), and a 3-D
+    vertical_ffsl equals the 1-D column sweep applied column by column."""
+    from climt_fv.flux import check_mass_flux
+    from climt_fv.transport import ffsl_sweep
+
+    grid, m, cx, cy, _ = _sphere_case(seed=3)
+    rng = np.random.default_rng(4)
+    q = rng.uniform(0, 1, m.shape)
+    # vertical flux 0.4·min of adjacent masses after the x and y sweeps
+    mxy, _, _ = ffsl_sweep(m, q, grid, -1, courant=cx)
+    mxy, _, _ = ffsl_sweep(mxy, q, grid, -2, courant=cy)
+    mmin = np.minimum(np.minimum(mxy[1:], mxy[:-1]), np.minimum(m[1:], m[:-1]))
+    W = np.zeros((m.shape[0] + 1,) + m.shape[1:])
+    W[1:-1] = 0.4 * mmin * rng.uniform(-1, 1, mmin.shape)
+    check_mass_flux(mxy, W, axis=-3, periodic=False, max_whole_cells=1)
+    check_mass_flux(m, W, axis=-3, periodic=False, max_whole_cells=1)
+
+    # (i) explicit chains
+    a, b, _ = ffsl_sweep(m, q, grid, -1, courant=cx)
+    a, b, _ = ffsl_sweep(a, b, grid, -2, courant=cy)
+    a, b = vertical_ffsl(a, b, grid, W)
+    mf, qf = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, vertical_mass_flux=W)
+    np.testing.assert_array_equal(mf, a)
+    np.testing.assert_array_equal(qf, b)
+    a, b = vertical_ffsl(m, q, grid, W)
+    a, b, _ = ffsl_sweep(a, b, grid, -2, courant=cy)
+    a, b, _ = ffsl_sweep(a, b, grid, -1, courant=cx)
+    mr, qr = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, vertical_mass_flux=W,
+                          reverse=True)
+    np.testing.assert_array_equal(mr, a)
+    np.testing.assert_array_equal(qr, b)
+    assert np.all(mf > 0) and np.all(mr > 0)
+
+    # (ii) the orders differ, and the z-sweep moves q
+    q2d = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy)[1]
+    assert np.abs(qf - qr).max() > 1e-3  # measured: 0.33
+    assert np.abs(qf - q2d).max() > 1e-2  # measured: 0.28
+
+    # (iii) z-only 3-D sweep == 1-D column sweep per column
+    m3, q3 = vertical_ffsl(m, q, grid, W)
+    col = CartesianGrid((m.shape[0],), (1.0,), (False,))
+    for j in range(0, m.shape[1], 5):
+        for i in range(0, m.shape[2], 7):
+            mc, qc = vertical_ffsl(m[:, j, i], q[:, j, i], col, W[:, j, i], axis=-1)
+            np.testing.assert_allclose(m3[:, j, i], mc, rtol=1e-14)
+            np.testing.assert_allclose(q3[:, j, i], qc, rtol=1e-14)
