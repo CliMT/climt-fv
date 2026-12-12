@@ -5,13 +5,13 @@ import numpy as np
 H = 3
 
 
-def _pmin(qb, l, r):
-    dq, q6 = r - l, 6.0 * (qb - 0.5 * (l + r))
-    m = min(l, r)
+def _pmin(qb, a, r):
+    dq, q6 = r - a, 6.0 * (qb - 0.5 * (a + r))
+    m = min(a, r)
     if q6 < 0:
         xi = (dq + q6) / (2 * q6)
         if 0 < xi < 1:
-            m = min(m, l + (dq + q6) ** 2 / (4 * q6))
+            m = min(m, a + (dq + q6) ** 2 / (4 * q6))
     return m
 
 
@@ -21,14 +21,14 @@ def parabola_minimum_ref(qbar, qL, qR):
 
 def positive_parabola_ref(qbar, qL, qR):
     outL, outR = np.array(qL, dtype=float), np.array(qR, dtype=float)
-    for i, (qb, l, r) in enumerate(zip(qbar, qL, qR)):
+    for i, (qb, a, r) in enumerate(zip(qbar, qL, qR)):
         if qb <= 0:
             outL[i] = outR[i] = qb
             continue
-        m = _pmin(qb, l, r)
+        m = _pmin(qb, a, r)
         if m < 0:
             t = qb / (qb - m)
-            outL[i], outR[i] = qb + t * (l - qb), qb + t * (r - qb)
+            outL[i], outR[i] = qb + t * (a - qb), qb + t * (r - qb)
     return outL, outR
 
 
@@ -44,12 +44,12 @@ def clip_edges_to_neighbours_ref(q, qL, qR):
 
 def ppm_monotone_ref(qbar, qL, qR):
     outL, outR = np.array(qL, dtype=float), np.array(qR, dtype=float)
-    for i, (qb, l, r) in enumerate(zip(qbar, qL, qR)):
-        dq, q6 = r - l, 6.0 * (qb - 0.5 * (l + r))
-        if (r - qb) * (qb - l) <= 0:
+    for i, (qb, a, r) in enumerate(zip(qbar, qL, qR)):
+        dq, q6 = r - a, 6.0 * (qb - 0.5 * (a + r))
+        if (r - qb) * (qb - a) <= 0:
             outL[i] = outR[i] = qb
         elif dq * q6 > dq * dq:
             outL[i] = 3 * qb - 2 * r
         elif -dq * dq > dq * q6:
-            outR[i] = 3 * qb - 2 * l
+            outR[i] = 3 * qb - 2 * a
     return outL, outR
