@@ -23,7 +23,7 @@ for trial in range(3000):
     U = rng.uniform(1.0, 3.5)
     cx = U * (1 + rng.uniform(0.0, 0.25) * np.sin(2*np.pi*(np.arange(N)[None,:]/N + rng.uniform())) * np.cos(2*np.pi*(np.arange(N)[:,None]/N + rng.uniform()))) * np.ones((N,N))
     cy = rng.uniform(0.05,0.6) * np.sin(2*np.pi*(np.arange(N)[:,None]/N + rng.uniform())) * np.ones((N,N))
-    if (div(cx, 1) <= -1).any() or (div(cy, 0) <= -1).any(): continue
+    if (div(cx, 1) >= 1).any() or (div(cy, 0) >= 1).any(): continue
     if ((1 - div(cx, 1) - div(cy, 0)) <= 0).any(): continue
     ran += 1
     q = (rng.uniform(size=(N, N)) < 0.3).astype(float)

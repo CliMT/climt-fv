@@ -91,6 +91,8 @@ On Gaussian grids the polar row's zonal spacing is 25–50 times smaller than at
 | 192 × 94 | 88.5° | 5.3 km | 600 s | 2.3 |
 | 256 × 128 | 88.9° | 2.9 km | 450 s | 3.1 |
 
+These use Δx = a·cos φ·Δλ at the row's latitude. The library's Courant number is swept area over cell area (§5.6.2), so it divides by the polar wedge cell's mean width, which is smaller. That makes it 1.25 times the table's values: 1.25, 2.82 and 3.84. The grid tests (§8, K) check those numbers.
+
 A linear stability analysis (computed for this spec) gives the RK3 limits on the Courant number. Any 3-stage, 3rd-order RK shares the amplification polynomial 1 + z + z²/2 + z³/6, and the limits match Wicker & Skamarock (2002):
 
 | Scheme | RK3 Courant limit |
@@ -307,7 +309,7 @@ Two modes cover all uses:
 - **Constant q stays constant.** If q ≡ q₀, then F^q = q₀·F^m. The two-field update (§5.7.3) then returns exactly q₀ in any flow, divergent or not.
 - **Mass is conserved.** Every flux leaves one cell and enters its neighbour.
 - **Integer Courant numbers translate exactly.** For example, c = 2 exactly shifts the row by two cells, to round-off.
-- **Positivity and bounds in 1-D.** Suppose the swept regions of a cell's two faces don't overlap. That holds when departure points keep their order, x_k − s_k increasing with k, which needs Δt·∂u/∂x > −1 along the sweep.
+- **Positivity and bounds in 1-D.** Suppose the swept regions of a cell's two faces don't overlap. That holds when departure points keep their order, x_k − s_k increasing with k. Since ∂(x − uΔt)/∂x = 1 − Δt·∂u/∂x, this needs Δt·∂u/∂x < 1 along the sweep: in cell units on a row of equal cells, c_{k+1} − c_k < 1. Strong divergence breaks it by emptying a cell; strong convergence never does. (An earlier version of this spec had the sign reversed; the evidence scripts carried the same reversed filter, which no case came near, and their outputs are unchanged with it corrected.)
   - Then the tracer mass left in a cell is (m − outflowing mass) times the mean of q over the part not swept out.
   - So the new q is a mass-weighted average of parabola means, each within the parabola's range.
   - With positive parabolas, q stays ≥ 0. With monotone-limited parabolas, q stays within the range of the upstream cell means.
@@ -552,6 +554,7 @@ climt would list `climt-fv` as a runtime dependency. It is pure Python, so climt
 - Closed-basin and channel tests.
 - The `face_values` helper of §6.2 with its parity test against the Codron ocean's functions, once climt chooses to adopt it.
 - A monotone limiter for method of lines (FCT).
+- The monotone limiter's pre-limiting of edge values against neighbouring means must use the open-cell counts, so that an ocean cell is never clipped against a land value. In milestone 1, walls and poles need nothing, because edge padding repeats the boundary cell.
 - Lin–Rood 2-D with a 2-D outflow renormalisation, as an option behind the split-sweep interface, for accuracy in smooth flow (§4.4). Take the inner and outer operators from Lin & Rood (1996) and Putman & Lin (2007), and cite their equation numbers in the docstrings.
 
 **Milestone 3: HEALPix.** The 12-panel grid module of §5.9, the corner rule, and measurement of the |z| = 2/3 accuracy issue. A cubed-sphere grid module follows cheaply if wanted.
@@ -574,7 +577,7 @@ All tests run in float64. Thresholds are initial values; the builder records the
 **B. Convergence order on smooth fields.**
 - **B1 — reconstruction only.** On a periodic domain [0, 1), take exact cell means of sin(2πx) and compare face values with exact point values. The observed order between N = 64, 128 and 256 must be ≥ nominal − 0.1 for upwind 1/3/5 and centred 2/4/6 (measured for this spec: 1.0, 3.0, 5.0, 2.0, 4.0, 6.0). WENO5-JS and WENO5-Z: ≥ 4.8.
 - **B2 — critical points** (Henrick et al. 2005), q = sin(πx − sin(πx)/π): WENO5-Z ≥ 4.5. Record WENO5-JS's order, which is expected to be lower.
-- **B3 — method-of-lines advection,** 1-D periodic, constant wind, one revolution, SSP-RK3, with Δt ∝ Δx^{p/3} so the time error stays below the spatial error: L1 order ≥ nominal − 0.2.
+- **B3 — method-of-lines advection,** 1-D periodic, constant wind, one revolution, SSP-RK3: L1 order ≥ nominal − 0.2. Take Δt ∝ Δx^{max(p,3)/3}. For p < 3 that is Δt ∝ Δx, because shrinking Δt more slowly than Δx would raise the Courant number past upwind-1's RK3 limit of 1.26. For p > 3, Δt ∝ Δx^{p/3} makes the time error shrink as fast as the spatial error. Start from a small enough Courant number that the time error stays below the spatial error: 0.5 for p ≤ 3, 0.1 for p = 4 and 5, and 0.05 for p = 6, at N = 64. Computed from the schemes' Fourier symbols, the time error would otherwise be 33 times the spatial error for p = 5, and 770 times for p = 6.
 - **B4 — FFSL in 1-D.**
   - Constant c = 0.4 and c = 2.7 with unlimited PPM: order ≥ 2.8.
   - c = 2 exactly: an exact shift to 1e-14.
@@ -590,7 +593,7 @@ All tests run in float64. Thresholds are initial values; the builder records the
 
 **D. Positivity.**
 - **D1 — FFSL.** With positive-parabola scaling, on fields with zeros and sharp edges, in 1-D, 2-D Cartesian and latitude–longitude, including the divergent deformational flow of Lauritzen et al. (2012), with departure points ordered along every sweep (§5.6.2, §5.7.2): min q ≥ −1e-14 × max q at every step.
-- **D2 — method of lines.** With Skamarock (2006) renormalisation, using SSP-RK3 and WS-RK3 up to their stability limits (upwind-5: 1.43): min q ≥ −1e-14 × max q.
+- **D2 — method of lines.** With Skamarock (2006) renormalisation, using SSP-RK3 and WS-RK3 up to each scheme's own stability limit (upwind-5: 1.43, centred-6: 1.09; in 2-D unsplit, the sum c_x + c_y must stay within it): min q ≥ −1e-14 × max q.
 
 **E. Conservation and consistency.**
 - **E1.** Σ m·q is conserved to rtol 1e-13 by every flux-form operator, with periodic boundaries, walls and poles.

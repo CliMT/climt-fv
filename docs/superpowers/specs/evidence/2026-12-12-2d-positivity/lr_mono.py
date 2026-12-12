@@ -11,7 +11,7 @@ for trial in range(20000):
     cy = -(np.roll(psi, -1, 1) - psi)   # face (j-1/2, i)
     assert abs((div(cx, 1) + div(cy, 0))).max() < 1e-12
     if np.abs(cx).max() > 1 or np.abs(cy).max() > 1: continue
-    if (div(cx, 1) <= -1).any() or (div(cy, 0) <= -1).any(): continue
+    if (div(cx, 1) >= 1).any() or (div(cy, 0) >= 1).any(): continue
     ran += 1
     q = (rng.uniform(size=(N, N)) < 0.4).astype(float)
     for form in res:
