@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "climt-fv"
+version = "0.1.0.dev0"
+description = "Finite-volume transport and time stepping for climt (NumPy, optional JAX)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+dependencies = ["numpy>=1.22"]
+
+[project.optional-dependencies]
+jax = ["jax>=0.5"]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+include = ["climt_fv", "climt_fv.*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "jax: tests that need JAX",
+    "slow: slow tests",
+]

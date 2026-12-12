@@ -1,0 +1,19 @@
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_import_loads_no_jax_scipy_numba():
+    out = subprocess.run([sys.executable, "-c", "import climt_fv, sys; "
+          "print(sorted(m for m in ('jax','scipy','numba') if m in sys.modules))"],
+          capture_output=True, text=True, check=True, cwd=REPO_ROOT).stdout.strip()
+    assert out == "[]"
+
+
+def test_wheel_is_pure_python(tmp_path):
+    subprocess.run([sys.executable, "-m", "pip", "wheel", ".", "--no-deps",
+                    "--no-build-isolation", "-w", str(tmp_path)], check=True, cwd=REPO_ROOT,
+                   capture_output=True)
+    assert [p.name for p in tmp_path.glob("climt_fv-*-py3-none-any.whl")]
