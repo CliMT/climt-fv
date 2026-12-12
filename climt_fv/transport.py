@@ -1,8 +1,19 @@
-"""Transport operators. Milestone 1: method-of-lines tendency (spec §5.7.1)."""
+"""Transport operators: method-of-lines tendency (spec §5.7.1) and the 1-D
+FFSL sweep with its two-field update (spec §5.6.2, §5.7.2)."""
 
-from climt_fv.flux import flux_divergence, upwind_flux
+import numpy as np
+
+from climt_fv._xp import namespace
+from climt_fv.flux import (
+    check_courant,
+    check_mass_flux,
+    flux_divergence,
+    swept_flux_courant,
+    swept_flux_mass,
+    upwind_flux,
+)
 from climt_fv.integrate import ssp_rk3, ws_rk3
-from climt_fv.limiters import apply_limiter
+from climt_fv.limiters import apply_limiter, positive_parabola
 from climt_fv.positivity import renormalise_outflow
 from climt_fv.reconstruct import edge_pairs
 
@@ -53,3 +64,86 @@ def mol_step(tracer_mass, mass, mass_fluxes, grid, dt, *, axes, scheme, limiter=
     for F, axis, per in zip(fluxes, axes, periodic):
         out = out - dt * flux_divergence(F, axis=axis, periodic=per)
     return out
+
+
+def two_field_update(mass, tracer_mass, mass_flux, tracer_flux, *, axis=-1, periodic):
+    """Advance air mass and tracer mass with the same fluxes, then divide (spec §5.7.3).
+
+    m⁺ = m − flux_divergence(F^m), (mq)⁺ = mq − flux_divergence(F^q),
+    q⁺ = (mq)⁺/m⁺. Returns ``(m⁺, (mq)⁺, q⁺)``; ``m⁺`` keeps the shape of
+    ``mass`` even when the tracer arrays carry leading tracer axes."""
+    m = mass - flux_divergence(mass_flux, axis=axis, periodic=periodic)
+    mq = tracer_mass - flux_divergence(tracer_flux, axis=axis, periodic=periodic)
+    return m, mq, mq / m
+
+
+def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="centred4",
+               limiter="positive", eps=None, p=2, max_whole_cells=0, check=True):
+    """One 1-D FFSL sweep of air mass and tracers along ``axis`` (spec §5.6.2).
+
+    Give exactly one of:
+
+    - ``courant`` (mode 1): geometric Courant numbers on the faces. The
+      air-mass flux is ``swept_flux_courant`` applied to δp = mass/cell_measure,
+      whose edges come from ``edge_pairs(scheme)`` followed by
+      ``positive_parabola``. Whole cells: floor(|c|) on a periodic axis, 0 on a
+      bounded one (where |c| < 1).
+    - ``mass_flux`` (mode 2): the air-mass flux itself (mass per step). Whole
+      cells are found by searching up to the static ``max_whole_cells``.
+      Bounded end faces are set to exactly 0.
+
+    The tracer edges are ``edge_pairs(scheme)`` and ``apply_limiter(limiter)``;
+    the tracer flux is ``swept_flux_mass``; the step ends with
+    ``two_field_update``. ``q`` may carry leading tracer axes that broadcast
+    against ``mass``. With ``scheme="weno5js"`` the same ``eps`` is used for
+    δp and q, although its units are those of the field squared.
+
+    Returns ``(mass⁺, q⁺, mass_flux)``, the last being the air-mass flux used.
+
+    Checks: on NumPy inputs with ``check=True`` this runs ``check_courant``
+    (mode 1) or ``check_mass_flux`` (mode 2) first and raises ``ValueError``
+    on a sweep it cannot do (crossed departure points, too many whole cells,
+    a swept region leaving a bounded domain). Under JAX it never checks, as
+    a traced function cannot raise on values: JAX callers should run those
+    check functions on the host, on NumPy copies of their inputs."""
+    if (courant is None) == (mass_flux is None):
+        raise ValueError("give exactly one of courant and mass_flux")
+    drive = courant if mass_flux is None else mass_flux
+    xp = namespace(mass, q, drive)
+    periodic = grid.is_periodic(axis)
+    if xp is np and check:
+        if courant is not None:
+            check_courant(courant, axis=axis, periodic=periodic)
+        else:
+            check_mass_flux(mass, mass_flux, axis=axis, periodic=periodic,
+                            max_whole_cells=max_whole_cells)
+    open_cells = grid.open_cells(axis)
+
+    def edges(field, lim):
+        padded = grid.pad(field, axis)
+        qL, qR = edge_pairs(padded, scheme, axis=axis, open_cells=open_cells, eps=eps, p=p)
+        return apply_limiter(padded, qL, qR, lim, axis=axis)
+
+    if courant is not None:
+        courant = xp.asarray(courant)
+        mu = grid.cell_measure
+        dL, dR = edges(mass / mu, "positive")
+        # swept_flux_courant(δp, δp edges, c, μ) written as (m, μ·δp edges, c, 1):
+        # equal algebraically (q̂ is linear in the parabola), but the whole-cell
+        # part is then bitwise the sum of m that swept_flux_mass subtracts, so
+        # an empty partial cell (integer c) gives |F^m| − Σ m = 0 exactly.
+        Fm = swept_flux_courant(mass, dL * mu, dR * mu, courant, 1.0, axis=axis,
+                                periodic=periodic)
+        # whole cells: floor(|c|) on a periodic axis; none on a bounded one (|c| < 1)
+        kw = ({"whole_cells": xp.floor(xp.abs(courant)).astype(int)} if periodic
+              else {"max_whole_cells": 0})
+    else:
+        Fm = xp.asarray(mass_flux)
+        if not periodic:
+            k = xp.arange(Fm.shape[axis]).reshape((-1,) + (1,) * (-1 - axis))
+            Fm = xp.where((k == 0) | (k == Fm.shape[axis] - 1), 0.0, Fm)
+        kw = {"max_whole_cells": max_whole_cells}
+    qL, qR = edges(q, limiter)
+    Fq = swept_flux_mass(q, qL, qR, mass, Fm, axis=axis, periodic=periodic, **kw)
+    m, _, q_new = two_field_update(mass, mass * q, Fm, Fq, axis=axis, periodic=periodic)
+    return m, q_new, Fm
