@@ -363,6 +363,16 @@ def test_check_mass_flux_raises():
         flux.check_mass_flux(mp, Fp, periodic=True, max_whole_cells=n)
     with pytest.raises(ValueError, match="row"):
         flux.check_mass_flux(mp, np.full(n, np.sum(mp)), periodic=True, max_whole_cells=n)
+    # non-finite values pass every comparison above
+    for bad in (np.nan, np.inf):
+        Fn = F.copy()
+        Fn[3] = bad
+        with pytest.raises(ValueError, match="finite"):
+            flux.check_mass_flux(m, Fn, periodic=False, max_whole_cells=3)
+        mn = m.copy()
+        mn[3] = bad
+        with pytest.raises(ValueError, match="finite"):
+            flux.check_mass_flux(mn, F, periodic=False, max_whole_cells=3)
 
 
 def test_bounded_flux_equal_to_wall_mass():

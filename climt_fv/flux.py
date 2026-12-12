@@ -147,8 +147,10 @@ def check_courant(courant, *, axis=-1, periodic):
     Raises ``ValueError`` when divergence could empty a cell: periodic
     |c| ≥ n or c_{i+1} − c_i ≥ 1 (cyclic, equal cells); bounded |c| ≥ 1,
     nonzero end faces, or max(c_{i+1},0) + max(−c_i,0) ≥ 1 (exact in units of
-    cell i, so valid on rows of unequal cells)."""
+    cell i, so valid on rows of unequal cells), or a non-finite value."""
     C = np.moveaxis(np.asarray(courant, dtype=float), axis, -1)
+    if not np.all(np.isfinite(C)):
+        raise ValueError("Courant numbers must be finite")  # NaN passes every test below
     if periodic:
         n = C.shape[-1]
         if np.any(np.abs(C) >= n):
@@ -268,15 +270,17 @@ def swept_flux_mass(qbar, qL, qR, mass, mass_flux, *, axis=-1, periodic, whole_c
 def check_mass_flux(mass, mass_flux, *, axis=-1, periodic, max_whole_cells):
     """Host-side (NumPy) check of the conditions ``swept_flux_mass`` assumes.
 
-    Raises ``ValueError`` if any mass is ≤ 0; if a bounded end-face flux is
-    nonzero, a bounded swept region reaches past the wall, or a periodic
-    |F^m| reaches the whole row's mass; if a face needs more than
+    Raises ``ValueError`` if any value is not finite or any mass is ≤ 0; if
+    a bounded end-face flux is nonzero, a bounded swept region reaches past
+    the wall, or a periodic |F^m| reaches the whole row's mass; if a face needs more than
     ``max_whole_cells`` whole cells; or if departure points cross, i.e.
     mass − flux_divergence(mass_flux) ≤ 0 in some cell (equivalently
     P_k − F^m_k, P_k the mass before face k, fails to increase strictly,
     across the periodic seam too)."""
     m = np.moveaxis(np.asarray(mass, dtype=float), axis, -1)
     F = np.moveaxis(np.asarray(mass_flux, dtype=float), axis, -1)
+    if not (np.all(np.isfinite(m)) and np.all(np.isfinite(F))):
+        raise ValueError("mass and mass_flux must be finite")  # NaN passes every test below
     nd = max(m.ndim, F.ndim)
     m = m.reshape((1,) * (nd - m.ndim) + m.shape)
     F = F.reshape((1,) * (nd - F.ndim) + F.shape)

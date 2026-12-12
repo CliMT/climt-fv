@@ -132,6 +132,11 @@ def test_check_courant_raises():
     cb[0] = 0.1
     with pytest.raises(ValueError):
         flux.check_courant(cb, periodic=False)
+    for bad in (np.nan, np.inf):  # NaN passes every comparison above
+        with pytest.raises(ValueError, match="finite"):
+            flux.check_courant(np.where(np.arange(n) == 3, bad, 0.0), periodic=True)
+        with pytest.raises(ValueError, match="finite"):
+            flux.check_courant(np.where(np.arange(n + 1) == 3, bad, 0.0), periodic=False)
 
     # Convergence c_i = 2.5, c_{i+1} = 1.3 does not raise and stays positive and bounded.
     c = np.full(n, 2.5)
