@@ -316,8 +316,10 @@ Two modes cover all uses:
   - This is the condition each sweep's tests must respect. In 2-D it applies to each sweep separately, on the air mass that sweep starts from (§5.7.2). It is not a condition on the 2-D flow as a whole, which isn't enough (§4.4).
 
 **Static shapes for JAX.**
-- With uniform cells (latitude–longitude rows), n_k = floor(|c_k|), and the whole-cell masses come from differences of a prefix sum (`cumsum`) along the periodic row.
-- With non-uniform cells (vertical, or mode 2 with given mass fluxes), the whole-cell count needs a static bound `max_whole_cells`. The kernel compares the prefix sums for n = 1 … `max_whole_cells` in a vectorised loop.
+- With uniform cells (latitude–longitude rows), n_k = floor(|c_k|).
+- With non-uniform cells (vertical, or mode 2 with given mass fluxes), the whole-cell count needs a static bound `max_whole_cells`. The kernel adds the upwind cell masses one at a time for n = 1 … `max_whole_cells` in a vectorised loop and counts the partial sums below s_k.
+- In both modes the whole-cell sums Σ m_j and Σ m_j q̄_j are dyadic block sums: blocks of 2^j cells on a static number of levels (at most ceil(log2 n), fewer when `max_whole_cells` is smaller), the window picked by the bits of n_k and gathered with `take_along_axis`. Differences of a prefix sum (`cumsum`) were used first, but they carry the rounding of the row's running total, about n·eps of the whole row rather than of the window. That broke the D1 positivity threshold (q ≥ −1e-14·max q) at n ≥ 100: −1.14e-14 at n = 100, growing with n.
+- Mode 1 builds F^m as `swept_flux_courant(m, μ·δp edges, c, 1)` rather than from δp with cell measure μ. The two are equal algebraically, but this way the whole-cell part of F^m is bitwise the Σ m_j that mode 2 subtracts, so an integer c leaves s_k − Σ m_j exactly 0.
 - On the NumPy path the bound is checked and a violation raises. Under JAX it can't raise inside `jit`, so a host-side `check_courant` helper is provided and its use documented.
 
 ### 5.7 Transport operators
