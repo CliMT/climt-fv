@@ -59,6 +59,72 @@ def test_matches_reference():
         assert got[0] == 0.0 and got[-1] == 0.0
 
 
+def _whole_counts(m, F, periodic):
+    """Whole cells each face sweeps: upwind cells added one at a time while
+    their summed mass stays below |F|, at most n − 1 (periodic) or the cells
+    to the wall less one (bounded)."""
+    n = len(m)
+    out = []
+    for k, f in enumerate(F):
+        pos = f >= 0
+        cap = n - 1 if periodic else max((k if pos else n - k) - 1, 0)
+        j, cum, w = (k - 1 if pos else k), 0.0, 0
+        while w < cap and cum + m[j % n] < abs(f):
+            cum += m[j % n]
+            w += 1
+            j += -1 if pos else 1
+        out.append(w)
+    return np.array(out)
+
+
+@pytest.mark.parametrize("n", [13, 32])
+def test_matches_reference_all_block_levels(n):
+    """max_whole_cells = n − 1 with fluxes reaching most of the row, so the
+    whole-cell sums use every dyadic block level, periodic and bounded."""
+    rng = np.random.default_rng(20 + n)
+    q = 1.0 + rng.random(n)
+    m = 0.5 + rng.random(n)
+    levels = (n - 1).bit_length()
+
+    qL, qR = _edges(q, True)
+    F = rng.uniform(-0.97, 0.97, n) * np.sum(m)
+    assert np.bitwise_or.reduce(_whole_counts(m, F, True)) == 2**levels - 1
+    got = flux.swept_flux_mass(q, qL, qR, m, F, periodic=True, max_whole_cells=n - 1)
+    ref = swept_flux_mass_ref(q, qL, qR, m, F, periodic=True, max_whole_cells=n - 1)
+    np.testing.assert_allclose(got, ref, rtol=1e-13)
+
+    qL, qR = _edges(q, False)
+    Fb = _bounded_flux(m, rng, reach=np.inf)
+    # bounded rows reach at most n − 2 whole cells, which still sets the top level's bit
+    assert np.bitwise_or.reduce(_whole_counts(m, Fb, False)) == 2**levels - 1
+    got = flux.swept_flux_mass(q, qL, qR, m, Fb, periodic=False, max_whole_cells=n - 1)
+    ref = swept_flux_mass_ref(q, qL, qR, m, Fb, periodic=False, max_whole_cells=n - 1)
+    np.testing.assert_allclose(got, ref, rtol=1e-13)
+    assert got[0] == 0.0 and got[-1] == 0.0
+
+
+def test_wall_cap_with_many_whole_cells():
+    """The bounded wall cap with max_whole_cells (n − 1) at least the cells to
+    the wall: a flux of nextafter(m_0, inf) at face 1 and fluxes equal to the
+    whole mass up to each wall (9 cells, so block level 3) take exactly the
+    cells up to the wall and nothing beyond it."""
+    n = 13
+    rng = np.random.default_rng(8)
+    q = 1.0 + rng.random(n)
+    m = 0.5 + rng.random(n)
+    qL, qR = _edges(q, False)
+    F = np.zeros(n + 1)
+    F[1] = np.nextafter(m[0], np.inf)  # one ulp beyond the left wall
+    F[9] = np.sum(m[:9])               # every cell left of face 9
+    F[4] = -np.sum(m[4:])              # every cell right of face 4
+    got = flux.swept_flux_mass(q, qL, qR, m, F, periodic=False, max_whole_cells=n - 1)
+    np.testing.assert_allclose(got[1], m[0] * q[0], rtol=1e-14)
+    np.testing.assert_allclose(got[9], np.sum(m[:9] * q[:9]), rtol=1e-14)
+    np.testing.assert_allclose(got[4], -np.sum(m[4:] * q[4:]), rtol=1e-14)
+    ref = swept_flux_mass_ref(q, qL, qR, m, F, periodic=False, max_whole_cells=n - 1)
+    np.testing.assert_allclose(got, ref, rtol=1e-13)
+
+
 def test_matches_reference_on_other_axis():
     rng = np.random.default_rng(1)
     q = 1.0 + rng.random((N, 2))

@@ -33,6 +33,22 @@ def test_matches_reference():
     np.testing.assert_allclose(F, swept_flux_ref(q, qL, qR, cb, mu, periodic=False), rtol=1e-13)
 
 
+@pytest.mark.parametrize("n", [13, 32])
+def test_matches_reference_all_block_levels(n):
+    """Periodic |c| up to n − 1, so the whole-cell sums use every dyadic block
+    level (blocks of 1, 2, 4, 8 cells for n = 13; up to 16 for n = 32)."""
+    rng = np.random.default_rng(10 + n)
+    q = 1.0 + rng.random(n)
+    mu = 0.5 + rng.random(n)
+    qL, qR = _edges(q, True)
+    c = rng.uniform(-(n - 1), n - 1, n)
+    whole = np.floor(np.abs(c)).astype(int)
+    levels = (n - 1).bit_length()
+    assert np.bitwise_or.reduce(whole) == 2**levels - 1  # every level is picked somewhere
+    F = flux.swept_flux_courant(q, qL, qR, c, mu, periodic=True)
+    np.testing.assert_allclose(F, swept_flux_ref(q, qL, qR, c, mu, periodic=True), rtol=1e-13)
+
+
 def test_matches_reference_on_other_axis():
     rng = np.random.default_rng(1)
     q = 1.0 + rng.random((N, 2))
