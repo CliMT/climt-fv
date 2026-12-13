@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from climt_fv._xp import namespace
+from climt_fv.grids._departure import midpoint_courant
 from climt_fv.reconstruct import HALO
 from climt_fv.stencil import OpenCells, open_cells_from_closed
 
@@ -61,15 +62,10 @@ class CartesianGrid:
         i = self._index(axis)
         xp = namespace(velocity, dt)
         fshape = self.face_shape(axis)
-        c = xp.asarray(velocity) * (dt / self.spacing[i])
+        w = xp.asarray(velocity) / self.spacing[i]  # cells per unit time
         # Leading batch dimensions of ``velocity`` are kept.
-        c = xp.broadcast_to(c, np.broadcast_shapes(c.shape, fshape))
-        if self.periodic[i]:
-            return c
-        wall = np.zeros(fshape[i], bool)
-        wall[[0, -1]] = True
-        wall = wall.reshape((-1,) + (1,) * (len(fshape) - 1 - i))
-        return xp.where(wall, 0.0, c)
+        w = xp.broadcast_to(w, np.broadcast_shapes(w.shape, fshape))
+        return midpoint_courant(w, dt, axis=axis, periodic=self.periodic[i])
 
     def mass_from_dp(self, dp):
         return dp * self.cell_measure

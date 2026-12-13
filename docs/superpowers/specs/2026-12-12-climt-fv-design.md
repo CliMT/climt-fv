@@ -290,10 +290,10 @@ At face k, the step moves a swept amount s_k through the face: a length u_k·Δt
 
 Two modes cover all uses:
 
-1. **Air mass from a geometric Courant number** (horizontal). The Courant number is the swept area divided by the cell area, c_k = u_k·Δt·L_k/A. Here L_k is the face length and A the area of the upwind cell; in units of cells, c is the swept length over the cell's mean width.
+1. **Air mass from a geometric Courant number** (horizontal). The Courant number is the area swept between face k and its departure point, divided by the area A of the upwind cell; in units of cells, c is the distance to the departure point over the cell's mean width. The departure point is found with the midpoint rule (below, "Departure points"); with a wind that is uniform along the sweep this is c_k = u_k·Δt·L_k/A, with L_k the face length.
    - On latitude–longitude rows all cells of a row have the same area, so n_k = floor(|c_k|) and α = |c_k| − n_k.
    - The area form also covers rows sitting on a pole (MW, MWSS), where a formula using cos φ at the row would divide by zero.
-   - Meridionally, cells differ in area from row to row, and |c| < 1 is assumed: α = |v|·Δt·L_m/A of the upwind cell.
+   - Meridionally, cells differ in area from row to row, and |c| < 1 is assumed. In σ = sin φ the swept area is a²·Δλ·|σ_k − σ_d|, so α = |σ_k − σ_d|/Δσ of the upwind cell.
    - The air-mass flux F^m_k is the mass of the whole cells crossed, plus the fraction α of the next cell's mass. That fraction is taken from the parabola reconstructed for δp, multiplied by the cell's area.
 2. **Tracer from a given mass flux.** The swept amount is the mass s_k = F^m_k, given by mode 1 or by the caller (for example a vertical mass flux). Whole cells are counted until their summed mass reaches s_k, and α is the remaining mass divided by the mass of the next cell. The tracer flux is
 
@@ -304,6 +304,16 @@ Two modes cover all uses:
    - for flow in the − direction (the left end): q̂ = q_L + (α/2)[Δq + q₆(1 − 2α/3)].
 
    Both formulas were checked by integrating the parabola.
+
+**Departure points.** (Changed 2026-12-13; before, c_k = u_k·Δt·L_k/A for any wind.) Each sweep solves a 1-D problem along its axis, and its exact air-mass flux sweeps the region between the face and the face's departure point under the wind along that axis. Lin (2004) says as much below his eq. (6): the flux integral should be taken along the backward trajectory of the cell edge. Lin–Rood and FV3 then take the swept length as the time-centred face wind times Δt. That drops a term of the departure point
+
+    x_d = x_k − u·Δt + ½·u·(∂u/∂x)·Δt² + O(Δt³),
+
+an O(Δt²) error per step, so O(Δt) over a run wherever the wind varies along the sweep. Santos, Mouallem & Peixoto (2025, eq. 39) show this makes FV3's 1-D scheme first order in time. FV3 is still second order for non-divergent winds, because the Lin–Rood advective inner operators (their eqs. 65–66) cancel the error; for divergent winds it is first order. Split sweeps (§5.7.2) have no inner operators, so nothing cancels: with face-wind Courant numbers the B5 orders were 1.0 in non-divergent flow (§8). Santos et al. use second-order (RK2) departure points (their eq. 40, after Durran 2010, ch. 7); this library does the same, with the midpoint rule
+
+    s_mid = s_k − ½·Δt·w(s_k),    s_d = s_k − Δt·w(s_mid),
+
+with w the face wind interpolated linearly between faces along the sweep: in cell index along a row, and, meridionally, the rate dσ/dt = v·cos φ/a interpolated linearly in latitude with φ_mid = φ_k − ½Δt·v_k/a. Its error is O(Δt³) per step. The wind is held constant over the step; with the time-centred wind (time level n + ½) the rule stays second order, because s_mid only needs to be accurate to O(Δt²). The grid's `courant` methods compute this, so the caller passes the step's effective wind as before. Measured on B5 (§8): deformational flow 1.01/1.27 → 1.27/2.32 (3.22 from L = 128 to 256); solid body across the pole 0.99/0.99 → 1.64/1.52. RK4 trajectories with 16 sub-steps give the same orders as the midpoint rule, so departure-point accuracy is no longer the limit. Evidence: `evidence/2026-12-13-b5-time-order/`.
 
 **Properties that follow from the construction.**
 - **Constant q stays constant.** If q ≡ q₀, then F^q = q₀·F^m. The two-field update (§5.7.3) then returns exactly q₀ in any flow, divergent or not.
@@ -337,7 +347,7 @@ A 2-D step is two 1-D FFSL sweeps, each finished with the two-field update (§5.
    - then m* = m − Σ F^m, (mq)* = mq − Σ F^q, and q* = (mq)*/m*.
 2. **y-sweep** (meridional, |c| < 1): the same, starting from m* and q*. The geometric Courant numbers are applied to the intermediate air mass m*, so a sweep never removes more air than its cell holds.
 
-**Ordering.** The order is reversed every step (x, y, then vertical; next step vertical, y, x). That makes the splitting error O(Δt²) over a pair of steps. This is my call; the builder may instead use Strang's x(Δt/2) y(Δt) x(Δt/2) if tests show it's needed.
+**Ordering.** The order is reversed every step (x, y, then vertical; next step vertical, y, x). That makes the splitting error O(Δt²) over a pair of steps. Strang's x(Δt/2) y(Δt) x(Δt/2) was measured on 2026-12-13 and gives the same B5 orders as alternating order (solid body across the pole: 1.64/1.52 for both), so alternating order stays.
 
 **Why it is positive and bounded.** Each sweep is a 1-D update with the property of §5.6.2: given ordered departure points along the sweep, the new q is a mass-weighted average of parabola means. Applying that twice keeps q ≥ 0, and with monotone limiting keeps it within the upstream range.
 - There's no cross term carrying ½qⁿ, so the polar-row failure of Lin–Rood (§4.4) cannot occur.
@@ -345,6 +355,8 @@ A 2-D step is two 1-D FFSL sweeps, each finished with the two-field update (§5.
 - Tracer mass is conserved, because every sweep is in flux form.
 
 **What it costs.** The air mass between sweeps is distorted by the 1-D divergence of the sweep, even when the 2-D flow is non-divergent. It must stay positive, which the per-sweep condition guarantees. Splitting error remains: accuracy tests in smooth flow (§8, B5) measure it.
+
+**The polar cap limits the time order of flow across the pole.** Measured with a hill crossing the pole (B5, α = π/2): the error grows at second order or better while the hill is away from the pole, and nearly all of the remaining error is made while it crosses the polar cap. That increment converges at about 1.5 at Δt ∝ Δx (1.50 from L = 128 to 256), whether the departure points are exact or midpoint and whether the order alternates or is Strang's. My reading, a conjecture not yet tested on its own: the zonal sweep's 1-D divergence near the pole is ∂u/∂x ≈ u₀/(a·cos φ). In the j-th row from the pole, with Δt ∝ Δx at fixed meridional Courant number c_y, Δt·∂u/∂x ≈ c_y/j at every resolution. So the x–y splitting error in those rows does not shrink with refinement, and only the shrinking polar-cap area makes the global error converge. With Δt ∝ Δx² the same tests give about 1.95. Flow that stays away from the poles (α = 0; the deformational flow) is not affected.
 
 Lin–Rood with a 2-D outflow renormalisation can be added in milestone 2, behind the same interface, as an option for smooth flow (§4.4).
 
@@ -583,9 +595,9 @@ All tests run in float64. Thresholds are initial values; the builder records the
 - **B4 — FFSL in 1-D.**
   - Constant c = 0.4 and c = 2.7 with unlimited PPM: order ≥ 2.8.
   - c = 2 exactly: an exact shift to 1e-14.
-- **B5 — on the sphere.**
-  - Solid-body rotation of a smooth (Gaussian) hill on GL grids L = 32, 64, 128, at α = 0, π/2 − 0.05 and π/2: normalised l2 error order ≥ 1.8.
-  - The Lauritzen et al. (2012) smooth Gaussian hills in the non-divergent deformational flow: order ≥ 1.8.
+- **B5 — on the sphere.** (Restated 2026-12-13 from the measurements in §5.6.2 and §5.7.2.)
+  - Solid-body rotation of a smooth (Gaussian) hill on GL grids L = 32, 64, 128, at α = 0, π/2 − 0.05 and π/2: normalised l2 error order ≥ 1.8. Met at α = 0 (3.15/2.29). Across the pole (α = π/2 − 0.05 and π/2) it is not met: measured 2.24/1.24 and 1.64/1.52, limited by the polar cap (§5.7.2). Those two tests assert order ≥ 1.2 (face-wind Courant numbers gave 1.0) and keep 1.8 as a strict expected failure, so an improvement fails them until the mark is removed.
+  - The Lauritzen et al. (2012) smooth Gaussian hills in the non-divergent deformational flow: order ≥ 1.8 between L = 64 and 128 (measured 2.32; 3.22 from 128 to 256). L = 32 is spatially pre-asymptotic (order 1.04 from 32 to 64 even at small Δt), so the 32 → 64 order (1.27) is not asserted.
 
 **C. Shape preservation.**
 - **C1 — TVD.** Upwind-1, 1-D, square wave: TV(qⁿ⁺¹) ≤ TV(qⁿ)·(1 + 1e-13) at every step.
@@ -646,12 +658,12 @@ All tests run in float64. Thresholds are initial values; the builder records the
 - Deep-atmosphere geometry enters through a radius that broadcasts over levels.
 - The reference oracle lives in `tests/`.
 - Split sweeps reverse their order every step: x, y, vertical, then vertical, y, x.
-- Courant numbers are swept area over cell area. The intermediate air mass of each sweep is what the next sweep's geometric Courant numbers act on.
+- Courant numbers are swept area over cell area, from midpoint-rule departure points (§5.6.2). The intermediate air mass of each sweep is what the next sweep's geometric Courant numbers act on.
 - Positivity renormalisation acts on the step's combined flux; for SSP-RK3 that is ⅙F(uⁿ) + ⅙F(u¹) + ⅔F(u²).
 - Order reduction is per cell for upwind and WENO schemes, and per face for centred schemes.
 
 **Left to the builder:**
-- Whether Strang splitting is needed in place of alternating order (decide from the B5 measurements).
+- Whether Strang splitting is needed in place of alternating order: decided 2026-12-13 from the B5 measurements, it is not (§5.7.2).
 - How the meridional air-mass flux is computed on rows of unequal area, within the mode-1 definition.
 - Function names and signatures.
 - WENO3's fallback formulas.
@@ -664,6 +676,7 @@ All tests run in float64. Thresholds are initial values; the builder records the
 - Borges, R., M. Carmona, B. Costa and W. S. Don, 2008: An improved weighted essentially non-oscillatory scheme for hyperbolic conservation laws. *J. Comput. Phys.*, 227, 3191–3211.
 - Calabretta, M. R., and B. F. Roukema, 2007: Mapping on the HEALPix grid. *Mon. Not. R. Astron. Soc.*, 381, 865–872.
 - Colella, P., and P. R. Woodward, 1984: The piecewise parabolic method (PPM) for gas-dynamical simulations. *J. Comput. Phys.*, 54, 174–201.
+- Durran, D. R., 2010: *Numerical Methods for Fluid Dynamics: With Applications to Geophysics*, 2nd ed., Springer, ch. 7 (semi-Lagrangian methods).
 - Easter, R. C., 1993: Two modified versions of Bott's positive-definite numerical advection scheme. *Mon. Wea. Rev.*, 121, 297–304.
 - Górski, K. M., et al., 2005: HEALPix: a framework for high-resolution discretization and fast analysis of data distributed on the sphere. *Astrophys. J.*, 622, 759–771.
 - Henrick, A. K., T. D. Aslam and J. M. Powers, 2005: Mapped weighted essentially non-oscillatory schemes: achieving optimal order near critical points. *J. Comput. Phys.*, 207, 542–567.
@@ -671,10 +684,12 @@ All tests run in float64. Thresholds are initial values; the builder records the
 - Jöckel, P., et al., 2001: On a fundamental problem in implementing flux-form advection schemes for tracer transport in 3-dimensional general circulation and chemistry transport models. *Q. J. R. Meteorol. Soc.*, 127, 1035–1052.
 - Klemp, J. B., W. C. Skamarock and J. Dudhia, 2007: Conservative split-explicit time integration methods for the compressible nonhydrostatic equations. *Mon. Wea. Rev.*, 135, 2897–2913.
 - Lauritzen, P. H., W. C. Skamarock, M. J. Prather and M. A. Taylor, 2012: A standard test case suite for two-dimensional linear transport on the sphere. *Geosci. Model Dev.*, 5, 887–901.
+- Lin, S.-J., 2004: A "vertically Lagrangian" finite-volume dynamical core for global models. *Mon. Wea. Rev.*, 132, 2293–2307.
 - Lin, S.-J., and R. B. Rood, 1996: Multidimensional flux-form semi-Lagrangian transport schemes. *Mon. Wea. Rev.*, 124, 2046–2070.
 - Nair, R. D., and P. H. Lauritzen, 2010: A class of deformational flow test cases for linear transport problems on the sphere. *J. Comput. Phys.*, 229, 8868–8887.
 - Price, M. A., and J. D. McEwen, 2024: Differentiable and accelerated spherical harmonic and Wigner transforms (s2fft). arXiv:2311.14670.
 - Putman, W. M., and S.-J. Lin, 2007: Finite-volume transport on various cubed-sphere grids. *J. Comput. Phys.*, 227, 55–78.
+- Santos, L. F., J. Mouallem and P. S. Peixoto, 2025: Analysis of finite-volume transport schemes on cubed-sphere grids and an accurate scheme for divergent winds. *J. Comput. Phys.*, 522, 113618.
 - Shu, C.-W., and S. Osher, 1988: Efficient implementation of essentially non-oscillatory shock-capturing schemes. *J. Comput. Phys.*, 77, 439–471.
 - Skamarock, W. C., 2006: Positive-definite and monotonic limiters for unrestricted-time-step transport schemes. *Mon. Wea. Rev.*, 134, 2241–2250.
 - Thuburn, J., 1993: Use of a flux-limited scheme for vertical advection in a GCM. *Q. J. R. Meteorol. Soc.*, 119, 469–487.

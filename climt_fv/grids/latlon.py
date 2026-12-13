@@ -8,6 +8,7 @@ direction, so flipping the row order flips their sign.
 import numpy as np
 
 from climt_fv._xp import namespace
+from climt_fv.grids._departure import midpoint_courant
 from climt_fv.reconstruct import HALO
 from climt_fv.stencil import OpenCells, open_cells_from_closed
 
@@ -70,6 +71,16 @@ class LatLonGrid:
         self._up_hi = np.clip(k, 0, n - 1)  # upwind row for w < 0
         self._pole = np.zeros((n + 1, 1), bool)
         self._pole[[0, -1]] = True
+        # Meridional departure points (courant_y): the neighbour face on each
+        # side, the latitude step to it (1 where clipped, at the poles only,
+        # so it is never 0) and Δσ = |Δ sin φ| per row.
+        self._face_lo = np.clip(k - 1, 0, n)
+        self._face_hi = np.clip(k + 1, 0, n)
+        dphi_lo = (lat_edges[self._face_lo] - lat_edges)[:, None]
+        dphi_hi = (lat_edges[self._face_hi] - lat_edges)[:, None]
+        self._dphi_lo = np.where(dphi_lo == 0.0, 1.0, dphi_lo)
+        self._dphi_hi = np.where(dphi_hi == 0.0, 1.0, dphi_hi)
+        self._dsig = np.abs(np.diff(np.sin(lat_edges)))[:, None]
         self._v_weights = {o: self._meridional_weights(o) for o in (2, 4)}
 
     # ------------------------------------------------------------ constructors
@@ -197,17 +208,36 @@ class LatLonGrid:
 
     def courant_x(self, u_x, dt):
         """Zonal Courant numbers from eastward ``u_x`` on x-faces (eastward is
-        increasing index)."""
+        increasing index): the distance in cells from each face to its
+        departure point under the zonal wind along the row, found with the
+        midpoint rule (spec §5.6.2). Cells of a row are equal, so this is the
+        swept area over the cell area. Pass the time-centred wind."""
         xp = namespace(u_x, dt)
-        return xp.asarray(u_x) * (dt * self.len_x / self.cell_measure)
+        w = xp.asarray(u_x) * (self.len_x / self.cell_measure)  # cells per second
+        return midpoint_courant(w, dt, axis=-1, periodic=True)
 
     def courant_y(self, v_y, dt):
         """Meridional Courant numbers in index direction from the physical
         northward ``v_y`` on y-faces: the sign flips when rows run
-        north-first. Exactly 0 on the polar faces."""
+        north-first. Exactly 0 on the polar faces.
+
+        Each is the area swept between the face and its departure point under
+        the meridional wind along the column, over the upwind cell's area
+        (spec §5.6.2). In σ = sin φ the swept area is a²·Δλ·|σ_face − σ_d|, and
+        dσ/dt = v·cos φ/a. The midpoint rule takes the rate at
+        φ_mid = φ_face − ½Δt·v_face/a, interpolated linearly in latitude
+        between the face and its upwind neighbour face; |c| < 1 keeps φ_mid in
+        the upwind cell. Pass the time-centred wind."""
         xp = namespace(v_y, dt)
-        w = self._sign * v_y
-        A = self.cell_measure
-        A_up = xp.where(w >= 0, A[..., self._up_lo, :], A[..., self._up_hi, :])
-        c = w * dt * self.len_y / A_up
+        v = xp.asarray(v_y)
+        rate = v * (self.len_y / (self.radius**2 * (2 * np.pi / self.nlon)))  # dσ/dt
+        w = self._sign * v  # index direction
+        up_is_lo = w >= 0  # upwind cell k-1, neighbour face k-1
+        rate_nb = xp.where(up_is_lo, rate[..., self._face_lo, :], rate[..., self._face_hi, :])
+        dphi_nb = xp.where(up_is_lo, self._dphi_lo, self._dphi_hi)  # φ_nb − φ_face, ≠ 0
+        f = xp.clip((-0.5 * dt / self.radius) * v / dphi_nb, 0.0, 1.0)
+        rate_mid = (1.0 - f) * rate + f * rate_nb
+        dsig = self._dsig
+        dsig_up = xp.where(up_is_lo, dsig[self._up_lo], dsig[self._up_hi])
+        c = (self._sign * dt) * rate_mid / dsig_up
         return xp.where(self._pole, 0.0, c)

@@ -11,8 +11,9 @@ unit sphere X = (cos θ cos λ, cos θ sin λ, sin θ), eq. (8) with R = 1.
 
 Every run starts from air mass = cell_measure (δp ≡ 1, the paper's ρ = 1),
 takes face winds from cell-centre winds with faces_from_centres(order=4),
-evaluates time-dependent winds at the middle of each step, and alternates the
-sweep order every step. The normalised l2 error is that of the paper's
+evaluates time-dependent winds at the middle of each step, takes Courant
+numbers from the grid (midpoint-rule departure points, spec §5.6.2), and
+alternates the sweep order every step. The normalised l2 error is that of the paper's
 Appendix A (Williamson et al. 1992): sqrt(Σ A (q − q_T)²)/sqrt(Σ A q_T²), with
 the exact solution q_T after one period equal to the initial field, eq. (23).
 """
@@ -157,17 +158,22 @@ def solid_body_winds(alpha, u0):
     return winds
 
 
-_FIRST_ORDER = (
-    "measured orders ~1.0 at this Δt ∝ Δx: time error dominates (at fixed L the error falls "
-    "with Δt to a spatial floor) and it grows mostly while the hill is poleward of 45°; with "
-    "Δt ∝ Δx² the same code gives 1.93/1.95 at alpha = π/2 (task-12 report)")
+_POLAR_CAP = (
+    "the error made while the hill crosses the polar cap converges at ~1.5; away from the "
+    "pole it converges at ≥ 2. Exact trajectories and Strang splitting leave it unchanged. "
+    "Conjecture (spec §5.7.2): the zonal sweep's 1-D divergence ∂u/∂x ≈ u0/(a cos φ) keeps "
+    "Δt·∂u/∂x ≈ c_y/j in the j-th row from the pole at Δt ∝ Δx, so the x–y splitting error "
+    "there does not shrink (evidence/2026-12-13-b5-time-order)")
 
 
-def _check_order(orders, errors, known_miss):
+def _check_order(orders, errors, known_miss, floor=None):
     """The B5 order assert, min order ≥ 1.8. A known miss (``known_miss`` is its
     reason) is an expected failure scoped to this assert alone, after the
     conservation and step-count asserts have run; it is strict: reaching 1.8
-    fails so the mark gets removed."""
+    fails so the mark gets removed. ``floor`` is a hard regression bound
+    asserted first (face-wind Courant numbers gave orders ≈ 1.0)."""
+    if floor is not None:
+        assert min(orders) >= floor, (errors, orders)
     ok = min(orders) >= 1.8
     if known_miss is None:
         assert ok, (errors, orders)
@@ -180,8 +186,8 @@ def _check_order(orders, errors, known_miss):
 
 @pytest.mark.parametrize("alpha, known_miss", [
     (0.0, None),
-    (np.pi / 2 - 0.05, _FIRST_ORDER),
-    (np.pi / 2, _FIRST_ORDER),
+    (np.pi / 2 - 0.05, _POLAR_CAP),
+    (np.pi / 2, _POLAR_CAP),
 ], ids=["alpha=0", "alpha=pi/2-0.05", "alpha=pi/2"])
 def test_solid_body_rotation_order(alpha, known_miss):
     """B5: solid-body rotation of q0 = 0.95·exp(−5|X − X0|²), X0 at (λ, θ) =
@@ -205,20 +211,19 @@ def test_solid_body_rotation_order(alpha, known_miss):
     orders = _orders(errors)
     # measured l2 at L = 32/64/128 → orders (Σ m·q drift ≤ 2.2e-16):
     #   alpha = 0:          1.625e-2, 1.835e-3, 3.741e-4 → 3.15, 2.29
-    #   alpha = π/2 − 0.05: 1.013e-1, 4.934e-2, 2.516e-2 → 1.04, 0.97 (xfail)
-    #   alpha = π/2:        1.008e-1, 5.066e-2, 2.545e-2 → 0.99, 0.99 (xfail)
-    _check_order(orders, errors, known_miss)
-
-
-_DEFORMATIONAL = (
-    "measured orders 1.01/1.27: L = 32 is spatially pre-asymptotic (order 1.04 even at "
-    "small Δt), and at L = 128 face-wind Courant numbers add an O(Δt) error (task-12 report)")
+    #   alpha = π/2 − 0.05: 6.300e-2, 1.335e-2, 5.668e-3 → 2.24, 1.24 (xfail)
+    #   alpha = π/2:        6.348e-2, 2.034e-2, 7.101e-3 → 1.64, 1.52 (xfail);
+    #                       L = 256 (1673 steps) 2.517e-3, order 128→256 1.50
+    # Face-wind Courant numbers (before 2026-12-13) gave 1.04/0.97 and 0.99/0.99.
+    _check_order(orders, errors, known_miss, floor=None if known_miss is None else 1.2)
 
 
 def test_deformational_gaussian_hills_order():
     """B5: the Lauritzen et al. (2012) Gaussian hills, eqs. (5)-(9), in the
     non-divergent deformational flow, eqs. (18)-(19), for one period T = 12 days,
-    gl L = 32, 64, 128, no limiter; max |c_y| = 0.5."""
+    gl L = 32, 64, 128, no limiter; max |c_y| = 0.5. The order is asserted
+    between L = 64 and 128: L = 32 is spatially pre-asymptotic (order 1.04 from
+    32 to 64 even at small Δt, task-12 report)."""
     errors, steps = [], []
     for L in (32, 64, 128):
         grid = LatLonGrid.from_sampling("gl", L)
@@ -231,9 +236,11 @@ def test_deformational_gaussian_hills_order():
         np.testing.assert_allclose(np.sum(m * q), np.sum(grid.cell_measure * q0), rtol=1e-12)
     assert steps == [208, 411, 819]
     orders = _orders(errors)
-    # measured: 208/411/819 steps, l2 4.056e-1, 2.017e-1, 8.340e-2 → orders 1.01, 1.27 (xfail);
-    # L = 256 (1633 steps) l2 3.996e-2, order 128→256 1.06
-    _check_order(orders, errors, _DEFORMATIONAL)
+    # measured: 208/411/819 steps, l2 3.579e-1, 1.479e-1, 2.968e-2 → orders 1.27, 2.32;
+    # L = 256 (1633 steps) l2 3.185e-3, order 128→256 3.22.
+    # Face-wind Courant numbers (before 2026-12-13): 4.056e-1, 2.017e-1, 8.340e-2 →
+    # 1.01, 1.27, and 1.06 from 128 to 256.
+    assert orders[-1] >= 1.8, (errors, orders)
 
 
 def test_slotted_cylinders_bounded():

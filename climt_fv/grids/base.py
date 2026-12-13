@@ -27,6 +27,12 @@ class Grid(Protocol):
         """Courant number on faces, in index direction and units of the
         upwind cell, from face-normal ``velocity``; exactly 0 at walls.
 
+        It is the area swept between the face and its departure point under
+        the wind along ``axis``, over the upwind cell's area, with the
+        departure point from the midpoint rule (spec §5.6.2). It is second
+        order in time when ``velocity`` is the time-centred wind, and not
+        linear in ``dt`` unless the wind is uniform along the axis.
+
         The sign of ``velocity`` is grid-specific. ``CartesianGrid``: positive
         toward increasing index on every axis. ``LatLonGrid``: on axis −1
         (``courant_x``) the eastward u, which is increasing index; on axis −2
