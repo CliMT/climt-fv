@@ -138,9 +138,13 @@ def analytic_widths(p: SWParams, U=None) -> dict:
 def resolution_warnings(p: SWParams, U=None) -> list:
     """Messages for under-resolved boundary layers, one per width below
     3·max(Δx, Δy): Stommel if r > 0, Munk if A > 0, inertial if U is given;
-    and one message when β = 0 (no western boundary current forms). Empty
-    when everything is resolved."""
+    one message when r = A = 0 (no friction: no frictional boundary layer
+    and no steady state) and one when β = 0 (no western boundary current
+    forms). Empty when everything is resolved."""
     msgs = []
+    if p.r == 0 and p.A == 0:
+        msgs.append("no friction (r = A = 0): no western boundary layer and no "
+                    "steady state.")
     if p.beta == 0:
         msgs.append("β = 0: no western boundary current forms (the boundary-layer "
                     "widths r/β, (A/β)^(1/3), (U/β)^(1/2) are undefined).")
@@ -191,8 +195,10 @@ def potential_enstrophy(state, p: SWParams) -> float:
     ``h_at_q`` (mean of the cells around a corner), so in nonlinear mode q is
     the model's PV. In linear mode h_q = H, consistent with the linear
     model's energy (the model itself uses q = f/H there; ζ is added here so
-    the diagnostic sees the flow). Every corner, including wall corners,
-    counts with the full ΔxΔy."""
+    the diagnostic sees the flow). In linear mode this is a diagnostic only,
+    not a conserved quantity of the linear model: the linearised PV,
+    (f + ζ)/H − f(h − H)/H², is not what is summed here. Every corner,
+    including wall corners, counts with the full ΔxΔy."""
     u, v, h = _np_state(state)
     g = geometry(p)
     zeta = corner_vorticity(u, v, p, g)

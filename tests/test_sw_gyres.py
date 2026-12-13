@@ -78,7 +78,8 @@ def test_reference_satisfies_ode(case):
     """F(x) satisfies A(F'''' − 2k²F'' + k⁴F) − r(F'' − k²F) − βF' = τ₀k/(ρ₀H)
     and its boundary conditions.
 
-    Residual by 10th-order central differences on every 16th of 4000
+    Residual by 11-point central differences (10th order for F', F'';
+    8th order for F) on every 16th of 4000
     points (Δ = 4 km ≈ δ_M/12), relative to the largest term of the
     operator: on the full 250 m spacing the fourth difference loses
     ε(δ/Δ)⁴ ≈ 1e-5 to round-off. Measured residual: Stommel 1.7e-12,
@@ -206,7 +207,8 @@ def test_reference_tends_to_sverdrup():
 
 def test_widths_undefined_without_beta():
     """Review Focus 3: β = 0, r = 0 or A = 0 give infinite widths and a
-    warning, never a ZeroDivisionError."""
+    warning (r = A = 0: no friction, no steady state), never a
+    ZeroDivisionError."""
     p = SWParams(beta=0.0)
     w = analytic_widths(p, U=1.0)
     assert w == {"stommel": math.inf, "munk": math.inf, "inertial": math.inf}
@@ -216,8 +218,10 @@ def test_widths_undefined_without_beta():
     p0 = SWParams(r=0.0, A=0.0)
     w0 = analytic_widths(p0, U=0.0)
     assert w0 == {"stommel": math.inf, "munk": math.inf, "inertial": math.inf}
-    assert not any("Stommel" in m for m in resolution_warnings(p0, U=0.0))
-    assert resolution_warnings(p0) == []
+    for msgs0 in (resolution_warnings(p0, U=0.0), resolution_warnings(p0)):
+        assert len(msgs0) == 1 and "no friction" in msgs0[0], msgs0
+        assert not any("Stommel" in m or "Munk" in m for m in msgs0)
+    assert len(resolution_warnings(SWParams(r=0.0, A=0.0, beta=0.0))) == 2
     assert analytic_widths(SWParams())["inertial"] is None
 
 
@@ -301,8 +305,12 @@ def test_energy_enstrophy_mass(nonlinear):
     """Sums agree with explicit loops over faces, corners and cells; in
     linear mode h_u = h_v = h_q = H. Energy equals the Sadourny form
     Σ_centres h·½(avg_x u² + avg_y v²) + ½g′h² (u = 0 on the walls)."""
-    p = SWParams(nx=7, ny=5, Lx=7e5, Ly=5e5, nonlinear=nonlinear, walls="free-slip")
+    # Non-square cells (Review Focus 5): Δx = 100 km, Δy = 80 km, so the
+    # vorticity and enstrophy fail if Δx and Δy are swapped. (Mass and
+    # energy use only the product ΔxΔy, which a swap cannot change.)
+    p = SWParams(nx=7, ny=5, Lx=7e5, Ly=4e5, nonlinear=nonlinear, walls="free-slip")
     g = geometry(p)
+    assert g.dx != g.dy
     s = _random_state(p)
     u, v, h = s
     da = g.dx * g.dy
@@ -349,8 +357,9 @@ def test_streamfunction_closes():
     north wall is Σ_j −U·Δy; for a discretely non-divergent flow built from a
     corner streamfunction ψ₀ (zero on the walls) the diagnostic returns ψ₀
     and |ψ_N| is round-off."""
-    p = SWParams(nx=9, ny=6, Lx=9e5, Ly=6e5)
+    p = SWParams(nx=9, ny=6, Lx=9e5, Ly=4e5)  # Δx = 100 km ≠ Δy ≈ 66.7 km
     g = geometry(p)
+    assert g.dx != g.dy
     rng = np.random.default_rng(1)
     U = rng.standard_normal((p.ny, p.nx + 1))
     psi = transport_streamfunction(U, p)
@@ -420,7 +429,10 @@ def test_stommel_converges():
     6.615e-4, 1.645e-4, orders 2.00, 2.01 (bar ≥ 1.8). Each run reached a
     block change < 1e-5 after 18 blocks of 1/r (7.1e-6, 7.3e-6, 7.2e-6):
     14 796, 29 574, 59 130 steps at Δt = 487, 244, 122 s, wall 3.1, 14.1,
-    31.9 s (0.21, 0.48, 0.54 ms per step); ≈ 50 s for the test."""
+    31.9 s (0.21, 0.48, 0.54 ms per step); ≈ 50 s for the test.
+    Steadiness margin: the transient left at the stop, ≈ the block change
+    over 1 − e^{−1} (≈ 1–1.5e-5), is ~10 % of the n = 128 error, so n = 256
+    (error ≈ 4e-5) would need a tighter stop than 1e-5."""
     errs = [_psi_error(_stommel_run(n)) for n in (32, 64, 128)]
     orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
     assert np.all(orders >= 1.8), (errs, orders)
