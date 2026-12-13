@@ -22,7 +22,8 @@ def normalised_norms(q, q_exact, area):
         linf = max|q − q_T| / max|q_T|
 
     with I[f] = Σ area·f the discrete global integral. Appendix A's equations are
-    unnumbered and give l2 and linf; l1 is Williamson et al. (1992) eq. (82), same form.
+    unnumbered; LSPT2012 reports only l2 and linf. l1 is not defined in LSPT2012;
+    it has the same form as in Williamson et al. (1992).
     Raises ValueError if q_exact is identically zero (normalisation undefined).
     """
     q, qe = _f64(q), _f64(q_exact)
