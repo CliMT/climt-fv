@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.22"]
 
 [project.optional-dependencies]
 jax = ["jax>=0.5"]
-test = ["pytest>=7"]
+test = ["pytest>=7", "scipy", "sympy"]
 
 [tool.setuptools.packages.find]
 include = ["climt_fv", "climt_fv.*"]

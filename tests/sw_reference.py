@@ -189,3 +189,95 @@ def geostrophic_bump_fields(p, eta0=1.0):
     u = -s * bump(x_f, y_c) * (-b * np.sin(b * y_c))[:, None]
     v = s * bump(x_c, y_f) * (-a * np.sin(a * x_c))[None, :]
     return SWState(u, v, p.H + eta)
+
+
+# ------------------------------------------------------------------ steady gyres
+
+
+def _wind_wavenumber(p):
+    """k with τ_x = −τ₀ cos(ky): π/L_y ("single"), 2π/L_y ("double"), 0 ("none")."""
+    return {"single": 1.0, "double": 2.0, "none": 0.0}[p.wind] * math.pi / p.Ly
+
+
+def _gyre_coefficients(p, walls):
+    """Roots m_j, scaled-exponential origins x_j, coefficients C_j and the
+    particular solution F_p of the gyre ODE (see ``gyre_profile``)."""
+    if p.A > 0 and walls != "free-slip":
+        raise NotImplementedError(
+            "no-slip walls with A > 0: ψ is not separable (Task 6 reference)")
+    if p.A == 0 and p.r == 0:
+        raise ValueError("r = A = 0: the Sverdrup balance cannot meet both walls")
+    k = _wind_wavenumber(p)
+    c = p.tau0 * k / (p.rho0 * p.H)
+    A, r, beta, Lx = p.A, p.r, p.beta, p.Lx
+    # Characteristic polynomial in μ = m·L_x (roots O(L_x/δ), well scaled):
+    # A(m⁴ − 2k²m² + k⁴) − r(m² − k²) − βm = 0, normalised by its largest
+    # coefficient; degree 2 when A = 0.
+    coef = np.array([A / Lx**4, 0.0, -(2 * A * k**2 + r) / Lx**2, -beta / Lx,
+                     A * k**4 + r * k**2])
+    if A == 0:
+        coef = coef[2:]
+    coef = coef / np.max(np.abs(coef))
+    mu = np.roots(coef).astype(complex)
+    for _ in range(3):  # Newton polish
+        mu = mu - np.polyval(coef, mu) / np.polyval(np.polyder(coef), mu)
+    m = mu / Lx
+    # Scaled exponentials e^{m(x − x_j)}: x_j = L_x for growing roots, 0 for
+    # decaying ones, so no term exceeds 1 on [0, L_x].
+    xr = np.where(m.real > 0, Lx, 0.0)
+    Fp = c / (A * k**4 + r * k**2)
+    rows, rhs = [], []
+    for xw in (0.0, Lx):
+        e = np.exp(m * (xw - xr))
+        rows.append(e)
+        rhs.append(-Fp)
+        if A > 0:  # free slip: F'' = 0
+            rows.append(m**2 * e)
+            rhs.append(0.0)
+    C = np.linalg.solve(np.array(rows), np.array(rhs, dtype=complex))
+    return m, xr, C, Fp
+
+
+def gyre_profile(p, x, walls, deriv=0):
+    """F(x) (or its ``deriv``-th derivative) with ψ = F(x) sin(ky) the steady
+    solution of the linear vorticity equation (spec §3)
+
+        A∇⁴ψ − r∇²ψ − β∂ψ/∂x = −k·∇×τ/(ρ₀H),
+
+    for τ_x = −τ₀ cos(ky), k = π/L_y ("single") or 2π/L_y ("double"):
+    ∇×τ = −τ₀k sin(ky), so F satisfies the constant-coefficient ODE
+
+        A(F'''' − 2k²F'' + k⁴F) − r(F'' − k²F) − βF' = τ₀k/(ρ₀H) ≡ c,
+
+    with F = 0 at x = 0, L_x, and F'' = 0 there when A > 0 (free slip:
+    ∇²ψ = (F'' − k²F) sin(ky) = 0 on the walls; ψ = ∇²ψ = 0 hold on the
+    y-walls through sin(ky)). Stommel (1948) is A = 0; Munk (1950) free-slip
+    is A > 0. The solution is F_p + Σ C_j e^{m_j(x − x_j)}: F_p = c/(Ak⁴ + rk²),
+    m_j the roots of A(m⁴ − 2k²m² + k⁴) − r(m² − k²) − βm = 0 (``numpy.roots``
+    on the polynomial in m·L_x, Newton-polished), x_j = L_x for Re m_j > 0
+    and 0 otherwise, and C_j from the 2×2 or 4×4 boundary-condition solve.
+    Units: m² s⁻¹ (velocity streamfunction; the transport is H·ψ)."""
+    x = np.asarray(x, dtype=float)
+    if p.wind == "none":
+        return np.zeros_like(x)
+    m, xr, C, Fp = _gyre_coefficients(p, walls)
+    z = m[:, None] * (x.ravel()[None, :] - xr[:, None])
+    if deriv == 0:
+        # F = (F_p + Σ C_j) + Σ C_j (e^{z_j} − 1): F_p and the slow interior
+        # exponential nearly cancel (|C_j| ≈ F_p ≫ |F| when the interior
+        # root is small), and this form keeps the point-to-point round-off at
+        # ε|F| instead of ε·F_p, which matters for finite-difference checks.
+        F = (Fp + np.sum(C)) + np.sum(C[:, None] * np.expm1(z), axis=0)
+    else:
+        F = np.sum(C[:, None] * m[:, None] ** deriv * np.exp(z), axis=0)
+    return F.real.reshape(x.shape)
+
+
+def gyre_reference(p, x, y, walls):
+    """ψ(y, x) = F(x) sin(ky) on the grid of ``y`` × ``x``, shape
+    (len(y), len(x)); see ``gyre_profile``. ``walls`` is "free-slip" or, for
+    A = 0 (no viscous wall condition), anything; no-slip with A > 0 raises
+    NotImplementedError (not separable)."""
+    F = gyre_profile(p, x, walls)
+    k = _wind_wavenumber(p)
+    return np.sin(k * np.asarray(y, dtype=float))[:, None] * F[None, :]
