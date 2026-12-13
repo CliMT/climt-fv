@@ -6,6 +6,7 @@ Bounded axes have n + 1 faces, periodic axes n.
 """
 
 import math
+import numbers
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -52,10 +53,13 @@ class SWParams:
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0, got {getattr(self, name)!r}")
         for name in ("nx", "ny"):
-            if getattr(self, name) < 4:
+            n = getattr(self, name)
+            if not isinstance(n, numbers.Integral) or isinstance(n, bool):
+                raise ValueError(f"{name} must be an integer, got {n!r}")
+            if n < 4:
                 raise ValueError(f"{name} must be >= 4, got {getattr(self, name)!r}")
         for name in ("r", "A"):
-            if getattr(self, name) < 0:
+            if not getattr(self, name) >= 0:
                 raise ValueError(f"{name} must be >= 0, got {getattr(self, name)!r}")
         if self.periodic_y and self.beta != 0:
             raise ValueError("periodic_y requires beta == 0 (f must be periodic in y)")

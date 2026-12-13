@@ -66,6 +66,17 @@ def test_non_square():
     assert g.dy == pytest.approx(5e4)
     assert s.u.shape == (20, 31)
     assert s.v.shape == (21, 30)
+    assert g.x_c.shape == (30,) and g.x_f.shape == (31,)
+    assert g.y_c.shape == (20,) and g.y_f.shape == (21,)
+    assert g.x_f[-1] == pytest.approx(3e6)
+    assert g.y_f[-1] == pytest.approx(1e6)
+    np.testing.assert_allclose(g.x_c, (np.arange(30) + 0.5) * g.dx)
+    np.testing.assert_allclose(g.y_c, (np.arange(20) + 0.5) * g.dy)
+    assert g.tau_u.shape == (20, 1)
+    assert g.f_u.shape == (20, 1)
+    assert g.f_v.shape == (21, 1)
+    assert g.wall_u.shape == (31,)
+    assert g.wall_v.shape == (21,)
 
 
 @pytest.mark.parametrize(
@@ -82,6 +93,10 @@ def test_non_square():
         {"ny": 3},
         {"r": -1e-6},
         {"A": -1.0},
+        {"r": float("nan")},
+        {"A": float("nan")},
+        {"nx": 12.5},
+        {"ny": 8.0},
         {"periodic_y": True, "beta": 2e-11},
     ],
 )
