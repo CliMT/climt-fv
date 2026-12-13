@@ -178,8 +178,10 @@ def energy(state, p: SWParams) -> float:
 
     Kinetic energy on the faces with h_u, h_v the model's thickness on faces
     (``h_at_u``, ``h_at_v``; H in linear mode, consistent with the linear
-    mass fluxes H·u). With u = 0 on wall faces this equals Sadourny's
-    Σ_centres h·½(avg_x u² + avg_y v²), the form whose PV flux does no work.
+    mass fluxes H·u). This is Sadourny's (1975, p. 682)
+    E = ½Σ(P² + avg_x(P)·u² + avg_y(P)·v²) divided by g′ (his P = g′h), the
+    energy his eq. (3) conserves; with u = 0 on wall faces it also equals
+    Σ_centres h·½(avg_x u² + avg_y v²).
     The potential energy includes the rest state's ½g′H² per cell, a
     constant under mass conservation."""
     u, v, h = _np_state(state)
@@ -190,6 +192,9 @@ def energy(state, p: SWParams) -> float:
 
 def potential_enstrophy(state, p: SWParams) -> float:
     """Σ ½·h_q·q²·ΔxΔy over all corners, q = (f + ζ)/h_q.
+
+    Sadourny's (1975, p. 682) Z = ½Σ η²·avg_y(avg_x(P)), the quantity his
+    eq. (4) conserves on a periodic plane, with η = q and P → h.
 
     ζ is ``corner_vorticity`` (wall rule of ``p.walls``) and h_q is
     ``h_at_q`` (mean of the cells around a corner), so in nonlinear mode q is

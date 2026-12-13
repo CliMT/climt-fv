@@ -197,7 +197,7 @@ def test_potential_vorticity_linear_and_rest():
 @pytest.mark.parametrize("walls", ["no-slip", "free-slip"])
 @pytest.mark.parametrize("nonlinear", [False, True])
 def test_energy_pv_flux_does_no_work(nonlinear, walls):
-    """Sadourny's energy scheme: Σ U·Cu + Σ V·Cv = 0 in a closed basin.
+    """Sadourny's (1975) energy scheme, eq. (3): Σ U·Cu + Σ V·Cv = 0 in a closed basin.
 
     The enstrophy scheme is checked to do nonzero work on the same fields,
     so the identity is a property of the scheme, not of the test.

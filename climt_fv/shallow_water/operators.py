@@ -14,7 +14,9 @@ Two two-point averages move fields between centres and faces along one axis:
 
 With the zero convention the two are adjoint, Σ_faces a·``_to_faces``(b) =
 Σ_centres ``_to_centres``(a)·b, which is what makes the energy-conserving PV
-flux do no work in a closed basin.
+flux do no work in a closed basin. This is the symmetry of the averaging
+operators, Σ a·avg_x(b) = Σ avg_x(a)·b, that Sadourny (1975, p. 682) uses on a
+periodic plane; the zero convention extends it to walls.
 
 Every operator is ``xp``-generic (NumPy or jax.numpy, no in-place writes).
 Operators that return u- or v-face tendencies (``pv_flux``, ``viscous``)
@@ -169,7 +171,9 @@ def potential_vorticity(state, p, g):
 
 
 def bernoulli(state, p):
-    """B at centres: g′h + ½(avg_x(u²) + avg_y(v²)) nonlinear, g′h linear."""
+    """B at centres: g′h + ½(avg_x(u²) + avg_y(v²)) nonlinear, g′h linear.
+
+    Sadourny's (1975, p. 682) H = P + ½(avg_x(u²) + avg_y(v²)), P = g′h."""
     xp = namespace(state.u, state.v, state.h)
     B = p.gprime * state.h
     if not p.nonlinear:
@@ -185,15 +189,20 @@ def bernoulli(state, p):
 def pv_flux(q, U, V, p):
     """PV-flux term (Cu, Cv) on u- and v-faces; du/dt ∋ +Cu, dv/dt ∋ +Cv.
 
-    Sadourny (1975), energy-conserving and enstrophy-conserving schemes
-    (equation numbers not checked against the original). With ``avg_x`` and
+    Sadourny (1975, J. Atmos. Sci. 32, 680–689): the energy-conserving
+    scheme is his eq. (3), the potential-enstrophy-conserving scheme his
+    eq. (4) (checked against the original, 2026-12-14). With ``avg_x`` and
     ``avg_y`` the two-point averages along x and y between faces/corners and
     centres (zero for a face that does not exist beyond a wall):
 
-        energy:    Cu = + avg_y( q · avg_x(V) )
-                   Cv = − avg_x( q · avg_y(U) )
-        enstrophy: Cu = + avg_y(q) · avg_y(avg_x(V))
-                   Cv = − avg_x(q) · avg_x(avg_y(U))
+        energy, eq. (3):    Cu = + avg_y( q · avg_x(V) )
+                            Cv = − avg_x( q · avg_y(U) )
+        enstrophy, eq. (4): Cu = + avg_y(q) · avg_y(avg_x(V))
+                            Cv = − avg_x(q) · avg_x(avg_y(U))
+
+    His η is our q, his P (the geopotential g′h) our h up to the factor g′,
+    and his U = avg_x(P)·u, V = avg_y(P)·v our mass fluxes. He takes f = 0
+    on a doubly periodic plane; f in q and the wall rules here are ours.
 
     In the linear f-plane case q = f/H and (U, V) = H(u, v), so Cu = +f v̄,
     Cv = −f ū: du/dt = +f v, dv/dt = −f u. The energy form does no work,
