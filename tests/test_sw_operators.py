@@ -19,12 +19,14 @@ from climt_fv.shallow_water.operators import (
 
 
 def _basin(**kw):
-    kw = {"nx": 12, "ny": 9, "Lx": 1.2e6, "Ly": 0.9e6, **kw}
+    # dx = 1e5 m, dy = 1.5e5 m: a dx/dy swap fails the tests
+    kw = {"nx": 12, "ny": 9, "Lx": 1.2e6, "Ly": 1.35e6, **kw}
     return SWParams(**kw)
 
 
 def _periodic(**kw):
-    kw = {"nx": 16, "ny": 12, "Lx": 1.6e6, "Ly": 1.2e6, "periodic_x": True,
+    # dx = 1e5 m, dy = 1.5e5 m
+    kw = {"nx": 16, "ny": 12, "Lx": 1.6e6, "Ly": 1.8e6, "periodic_x": True,
           "periodic_y": True, "beta": 0.0, **kw}
     return SWParams(**kw)
 
@@ -99,7 +101,7 @@ def test_divergence_of_uniform_flux_periodic_is_zero():
 
 
 def test_divergence_closed_basin_sums_to_zero():
-    """Σ D dx dy = 0 for wall-zeroed fluxes; measured 9e-18 of Σ|D| dx dy."""
+    """Σ D dx dy = 0 for wall-zeroed fluxes; measured 3e-17 of Σ|D| dx dy."""
     p = _basin()
     s, g = _random_state(p)
     U, V = mass_fluxes(s, p)
@@ -199,8 +201,9 @@ def test_energy_pv_flux_does_no_work(nonlinear, walls):
 
     The enstrophy scheme is checked to do nonzero work on the same fields,
     so the identity is a property of the scheme, not of the test.
-    Measured (12 × 9, 2026-12-13): energy |work|/Σ|U·Cu| = 9e-18 linear,
-    5e-17 nonlinear; enstrophy scheme 1.6e-3 to 4.6e-3."""
+    Measured (12 × 9, dx = 1e5, dy = 1.5e5 m, 2026-12-13): energy
+    |work|/Σ|U·Cu| = 1.3e-17 linear, 3.6e-17 nonlinear; enstrophy scheme
+    2.4e-3 to 3.4e-3."""
     p = _basin(nonlinear=nonlinear, walls=walls)
     s, g = _random_state(p, seed=1)
     U, V = mass_fluxes(s, p)
@@ -234,7 +237,7 @@ def test_enstrophy_pv_flux_conserves_potential_enstrophy():
     and ∂h_q/∂t = −(four-point average of the divergence). Summing by parts
     makes the two sums equal for q̄ᵡ·δx q = δx(q²/2); the energy scheme is
     checked to break it, so the test can fail. Measured (16 × 12,
-    2026-12-13): enstrophy scheme 8e-18 of Σ|terms|, energy scheme 1.7e-4."""
+    2026-12-13): enstrophy scheme 9e-18 of Σ|terms|, energy scheme 1.3e-4."""
     p = _periodic(nonlinear=True, pv_scheme="enstrophy", f0=1e-4)
     s, g = _random_state(p, seed=4)
     U, V = mass_fluxes(s, p)
@@ -291,7 +294,7 @@ def test_fplane_coriolis_signs():
 @pytest.mark.parametrize("walls", ["no-slip", "free-slip"])
 def test_viscous_exact_for_quadratics(walls):
     """u = a x² + b y², v = 0: Vu = 2A(a + b) on interior faces.
-    Measured relative error 5e-14 (both wall rules)."""
+    Measured relative error 3e-14 (both wall rules)."""
     p = _basin(walls=walls, A=2.0e4)
     g = geometry(p)
     a, b = 3.0e-13, -1.7e-13
@@ -313,6 +316,48 @@ def test_viscous_exact_for_quadratics_v():
     v = a * g.x_c[None, :] ** 2 + b * g.y_f[:, None] ** 2
     _, Vv = viscous(u, v, p, g)
     np.testing.assert_allclose(Vv[1:-1, 1:-1], 2 * p.A * (a + b), rtol=1e-10)
+
+
+def _five_point(a, axis_wall_normal, s, dn, dt):
+    """5-point Laplacian of a face field whose wall faces are 0.
+
+    ``axis_wall_normal`` is the axis along which the field is a normal
+    velocity (its wall faces are rows/columns 0 and −1, held at 0); along
+    the other axis the field is tangential to the walls and takes the ghost
+    s·a beyond each wall (s = −1 no-slip, +1 free-slip). ``dn`` and ``dt``
+    are the spacings along the normal and tangential axes."""
+    t_axis = -2 if axis_wall_normal == -1 else -1
+    a_t = np.moveaxis(a, t_axis, -1)
+    ext = np.concatenate([s * a_t[..., :1], a_t, s * a_t[..., -1:]], axis=-1)
+    lap_t = np.moveaxis((ext[..., 2:] - 2 * ext[..., 1:-1] + ext[..., :-2]) / dt**2, -1, t_axis)
+    a_n = np.moveaxis(a, axis_wall_normal, -1)
+    inner = (a_n[..., 2:] - 2 * a_n[..., 1:-1] + a_n[..., :-2]) / dn**2
+    zero = np.zeros_like(a_n[..., :1])
+    lap_n = np.moveaxis(np.concatenate([zero, inner, zero], axis=-1), -1, axis_wall_normal)
+    lap = np.moveaxis(lap_t + lap_n, axis_wall_normal, -1).copy()
+    lap[..., [0, -1]] = 0.0  # wall faces
+    return np.moveaxis(lap, -1, axis_wall_normal)
+
+
+@pytest.mark.parametrize("walls", ["no-slip", "free-slip"])
+def test_viscous_matches_five_point_laplacian_on_all_faces(walls):
+    """Random u and v together, closed basin, dx ≠ dy: on every face,
+    including those next to a wall, Vu = A∇²u and Vv = A∇²v with the 5-point
+    Laplacian. The tangential velocity takes an odd ghost beyond the wall
+    (no-slip, ζ = ±2u_t/Δ) or an even one (free-slip, ζ = 0); the cross
+    terms of ∇D − k×∇ζ cancel on wall corners because the normal velocity
+    on walls is 0. Wall faces return 0. Measured (12 × 9, 2026-12-13):
+    max error / max|A∇²| ≤ 2.2e-16 (both wall rules); with the wrong
+    ghost sign 0.2–0.5, with dx and dy swapped 0.2–0.3."""
+    p = _basin(walls=walls, A=2.0e4)
+    s, g = _random_state(p, seed=6)
+    assert g.dx != g.dy
+    sign = -1.0 if walls == "no-slip" else 1.0
+    Vu, Vv = viscous(s.u, s.v, p, g)
+    want_u = p.A * _five_point(s.u, -1, sign, g.dx, g.dy)
+    want_v = p.A * _five_point(s.v, -2, sign, g.dy, g.dx)
+    np.testing.assert_allclose(Vu, want_u, rtol=0, atol=1e-13 * np.max(np.abs(want_u)))
+    np.testing.assert_allclose(Vv, want_v, rtol=0, atol=1e-13 * np.max(np.abs(want_v)))
 
 
 def test_bernoulli_linear_drops_kinetic():
