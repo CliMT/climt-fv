@@ -13,6 +13,9 @@ like with CAM-FV's:
   to faces with ``faces_from_centres(order=4)`` (spec §6: interpolated face
   winds, the path a GFS user of the library takes) and to Courant numbers with
   the grid's midpoint departure points (``courant_x``/``courant_y``);
+  ``mass_flux="stream"`` instead takes the non-divergent flow's swept areas
+  from its stream function at the cell corners (``stream_courant``), a
+  diagnostic for air-mass drift (spec §6);
 * the air mass starts at ``grid.cell_measure`` (δp ≡ 1, the paper's ρ = 1) and
   the sweep order alternates every step, ``reverse = bool(n % 2)``.
 
@@ -36,10 +39,12 @@ from pathlib import Path
 import numpy as np
 
 from climt_fv import LatLonGrid, check_courant, split_sweeps
-from validation.cases.lauritzen2012 import FLOWS, GL_L, PERIOD, TRACERS, cell_centres
+from validation.cases.lauritzen2012 import (FLOWS, GL_L, PERIOD, TRACERS, cell_centres,
+                                            nondivergent_streamfunction)
 
 SCHEME = "centred4"
 LIMITERS = {"sp": "monotone", "un": "positive"}  # spec §5.2: one fixed configuration
+MASS_FLUXES = ("faces", "stream")  # spec §6: face winds (default), or the stream function
 
 # Lauritzen et al. (2014), app. A1: CAM-FV's published steps per period T.
 PUBLISHED_STEPS = {(1.5, 0.2): 2400, (1.5, 1.2): 480, (0.75, 0.2): 7200, (0.75, 1.2): 960}
@@ -91,7 +96,10 @@ class Run2D:
     nominal CN (0.2, 0.8, 1.2); ``variant`` "sp" or "un"; ``until`` the end
     time as a fraction of the period T; ``tracers`` names from
     ``lauritzen2012.TRACERS``, advected together. ``steps`` overrides
-    ``steps_per_period`` (steps per period T, for tests)."""
+    ``steps_per_period`` (steps per period T, for tests). ``mass_flux`` is
+    "faces" (interpolated face winds, spec §6) or "stream" (swept areas from
+    the stream function of eq. 20 at the cell corners, ``stream_courant``;
+    non-divergent flow only)."""
 
     case: str
     flow: str
@@ -101,11 +109,17 @@ class Run2D:
     until: float
     tracers: tuple[str, ...]
     steps: int | None = None
+    mass_flux: str = "faces"
 
 
 def _check_config(cfg: Run2D):
     if cfg.flow not in FLOWS:
         raise ValueError(f"flow must be one of {sorted(FLOWS)}, got {cfg.flow!r}")
+    if cfg.mass_flux not in MASS_FLUXES:
+        raise ValueError(f"mass_flux must be one of {MASS_FLUXES}, got {cfg.mass_flux!r}")
+    if cfg.mass_flux == "stream" and cfg.flow != "nondivergent":
+        raise ValueError(f"mass_flux='stream' needs the non-divergent flow (the {cfg.flow!r} "
+                         "flow has no stream function)")
     if cfg.variant not in LIMITERS:
         raise ValueError(f"variant must be one of {sorted(LIMITERS)}, got {cfg.variant!r}")
     unknown = [t for t in cfg.tracers if t not in TRACERS]
@@ -119,18 +133,59 @@ def _check_config(cfg: Run2D):
     return grid_L(cfg.dlambda_deg), per_period, nsteps
 
 
+def stream_courant(grid, t, dt):
+    """Courant numbers ``(cx, cy)`` of the non-divergent flow (LSPT2012
+    eqs. 18-19) from its stream function, eq. (20), at the cell corners: a
+    discretely non-divergent alternative to interpolated face winds (spec §6).
+
+    ψ is evaluated at time ``t`` (the caller passes t = (n + ½)Δt) at the
+    corners, latitude edges × longitude edges λ_i − Δλ/2 (x-face i lies at
+    λ_i − Δλ/2, between cells i − 1 and i). With eqs. (16)-(17),
+    u = −∂ψ/∂θ and v = (1/cos θ) ∂ψ/∂λ, so the area swept in one step
+
+    * eastward through an x-face is ∫ u R dθ · Δt = R Δt (ψ_south − ψ_north),
+    * northward through a y-face is ∫ v R cos θ dλ · Δt = R Δt (ψ_east − ψ_west).
+
+    Each corner value is shared by the four faces meeting there, so the net
+    swept area into every cell cancels identically, up to roundoff. The
+    Courant numbers are those areas over the upwind cell's ``cell_measure``,
+    in the grid's index directions (eastward along x; along y the index runs
+    southward when rows run north-first), so ``swept_flux_courant`` sweeps
+    exactly these areas: |c|·(the row's measure) zonally, where all cells of
+    a row are equal, and |c|·(the upwind row's measure) meridionally. The
+    polar faces are exactly 0."""
+    R = grid.radius
+    sign = -1.0 if grid.north_first else 1.0  # index direction of northward motion
+    lat_c, lon_c = np.meshgrid(grid.lat_edges, grid.lon - np.pi / grid.nlon, indexing="ij")
+    psi = nondivergent_streamfunction(lon_c, lat_c, t, R)  # (nlat + 1, nlon) corners
+    # x-face i of row j joins corners (j, i) and (j + 1, i); the north one is
+    # j when rows run north-first, so ψ_south − ψ_north = −sign (ψ_{j+1} − ψ_j).
+    cx = (-sign * R * dt) * (psi[1:] - psi[:-1]) / grid.cell_measure
+    # y-face k of column i joins corners (k, i) (west) and (k, i + 1) (east).
+    area_y = (sign * R * dt) * (np.roll(psi, -1, axis=-1) - psi)
+    k = np.arange(grid.nlat + 1)[:, None]
+    up = np.where(area_y >= 0, np.clip(k - 1, 0, grid.nlat - 1), np.clip(k, 0, grid.nlat - 1))
+    mu = grid.cell_measure * np.ones((grid.nlat, grid.nlon))
+    cy = area_y / np.take_along_axis(mu, up, axis=0)
+    cy[[0, -1]] = 0.0
+    return cx, cy
+
+
 def run_2d(cfg: Run2D) -> dict:
     """Run ``cfg`` and return ``{"status", "reason", "fields", "initial", "grid",
-    "cmax", "wall_s", "steps", "dt", "mass"}``.
+    "cmax", "wall_s", "steps", "dt", "mass", "mass_flux"}``.
 
     ``fields``/``initial`` map each tracer name to its mixing ratio q at
     ``until``·T and at t = 0 (cell-centre point values, LSPT2012 Sect. 2.2);
     ``cmax`` holds max |c| over every step taken, zonal ("x") and meridional
     ("y"); ``steps`` the steps taken, ``dt`` the step in seconds, ``mass`` the
     final air mass (it drifts from ``grid.cell_measure`` because interpolated
-    face winds are not discretely non-divergent).
+    face winds are not discretely non-divergent, and with ``mass_flux="stream"``
+    because each sweep of the split step is divergent on its own) and
+    ``mass_flux`` the configuration's mass-flux path.
 
-    A bad configuration (unknown flow, variant or tracer, Δλ with no GL grid,
+    A bad configuration (unknown flow, variant, tracer or mass flux,
+    ``mass_flux="stream"`` with the divergent flow, Δλ with no GL grid,
     ``until`` off the step grid) raises ``ValueError``. A Courant number that
     fails ``check_courant`` returns ``status="not runnable"``, ``fields={}``
     and the step, axis and ``ValueError`` text in ``reason``."""
@@ -150,11 +205,15 @@ def run_2d(cfg: Run2D) -> dict:
     def done(status, reason, fields, steps):
         return {"status": status, "reason": reason, "fields": fields, "initial": initial,
                 "grid": grid, "cmax": cmax, "wall_s": time.perf_counter() - t0,
-                "steps": steps, "dt": dt, "mass": m}
+                "steps": steps, "dt": dt, "mass": m, "mass_flux": cfg.mass_flux}
 
     for n in range(nsteps):
-        u_x, v_y = grid.faces_from_centres(*winds(lon, lat, (n + 0.5) * dt, grid.radius), order=4)
-        cx, cy = grid.courant_x(u_x, dt), grid.courant_y(v_y, dt)
+        if cfg.mass_flux == "stream":
+            cx, cy = stream_courant(grid, (n + 0.5) * dt, dt)
+        else:
+            u_x, v_y = grid.faces_from_centres(*winds(lon, lat, (n + 0.5) * dt, grid.radius),
+                                               order=4)
+            cx, cy = grid.courant_x(u_x, dt), grid.courant_y(v_y, dt)
         cmax["x"] = max(cmax["x"], float(np.abs(cx).max()))
         cmax["y"] = max(cmax["y"], float(np.abs(cy).max()))
         sweeps = [(-1, cx, "zonal"), (-2, cy, "meridional")]

@@ -14,7 +14,8 @@ import pytest
 
 from climt_fv.grids.latlon import LatLonGrid
 from validation.cases import lauritzen2012 as lz
-from validation.run import Run2D, append_result, results_path, run_2d, steps_per_period
+from validation.run import (Run2D, append_result, results_path, run_2d, steps_per_period,
+                            stream_courant)
 
 DATA = Path(__file__).resolve().parent / "data"
 DL32 = 360.0 / 63  # the equatorial Δλ of the L = 32 GL grid, 2L − 1 = 63 longitudes
@@ -159,3 +160,127 @@ def test_append_result(tmp_path):
     records = json.loads(path.read_text())
     assert records == [{"case": "1a", "l2": 1.5e-2, "cmax": {"x": 1.25}},
                        {"case": "1b", "steps": 480}]
+
+
+# ---------------------------------------------------------------- Task 4b
+# Stream-function mass fluxes for the non-divergent flow (spec §6: the
+# diagnostic for air-mass drift). LSPT2012 eq. (20) with eqs. (16)-(17).
+
+
+def test_streamfunction_matches_winds():
+    """Eqs. (16)-(17): u = −∂ψ/∂θ, v = (1/cos θ)∂ψ/∂λ reproduce eqs. (18)-(19).
+
+    Centred differences with step h = 1e-3 rad at the L = 32 cell centres. The
+    truncation error of a centred difference is (h²/6)·f‴. With ψ of eq. (20),
+    |∂³ψ/∂θ³| ≤ 4·(10R/T) + 2πR/T (from cos²θ and sin θ) and
+    |∂³ψ/∂λ³|/cos θ ≤ 4·(10R/T) (from sin²λ′ and cos²θ/cos θ ≤ 1), so both
+    errors are below (h²/6)(40 + 2π)R/T ≈ 4.7e-5 m/s; roundoff,
+    ε·|ψ|/h ≈ 1e-11 m/s, is far smaller. A wrong sign or a missing factor
+    would give errors of order the wind itself (≈ 40-100 m/s)."""
+    grid = LatLonGrid.from_sampling("gl", 32)
+    lon, lat = lz.cell_centres(grid)
+    R, T, h = grid.radius, lz.PERIOD, 1e-3
+    psi = lz.nondivergent_streamfunction
+    tol = h**2 / 6 * (40 + 2 * np.pi) * R / T + 1e-9
+    for t in (0.0, 0.17 * T, 0.5 * T, 0.83 * T):
+        u = -(psi(lon, lat + h, t, R) - psi(lon, lat - h, t, R)) / (2 * h)
+        v = (psi(lon + h, lat, t, R) - psi(lon - h, lat, t, R)) / (2 * h * np.cos(lat))
+        u_ref, v_ref = lz.nondivergent_winds(lon, lat, t, R)
+        assert np.abs(u - u_ref).max() <= tol, (t, np.abs(u - u_ref).max(), tol)
+        assert np.abs(v - v_ref).max() <= tol, (t, np.abs(v - v_ref).max(), tol)
+
+
+def _upwind_measure(grid, c_y):
+    """The measure of each y-face's upwind cell as ``swept_flux_courant``
+    picks it: row k − 1 for c ≥ 0, row k otherwise (index direction)."""
+    mu = grid.cell_measure * np.ones((grid.nlat, grid.nlon))
+    k = np.arange(grid.nlat + 1)[:, None]
+    up = np.where(c_y >= 0, np.clip(k - 1, 0, grid.nlat - 1), np.clip(k, 0, grid.nlat - 1))
+    return np.take_along_axis(mu, up, axis=0)
+
+
+def test_stream_courant_discretely_nondivergent():
+    """For the stream path the net swept area into every cell is 0 to 1e-12 of
+    the cell's measure; the polar faces are exactly 0. Swept areas as the
+    library's Courant mode sweeps them (``swept_flux_courant``): zonal
+    c·(the row's measure), all cells of a row being equal, so whole cells add
+    up to |c| cells; meridional c·(the upwind cell's measure), |c| < 1. A
+    positive c carries mass from the cell of lower index into the higher.
+
+    Sign and radius factors: away from the polar rows the Courant numbers agree
+    with Δt·(analytic wind at the face point)·(face length)/(upwind measure)
+    to 2% of max |c| (measured ≤ 1.2%: the two differ only by face-mean versus
+    face-point wind). In the polar rows the point value u(θ_c)·Δθ misses
+    ∫u dθ by up to 20% of max |c|, so those rows are left out of that check."""
+    grid = LatLonGrid.from_sampling("gl", 32)
+    assert grid.north_first  # so the index direction of a northward v is southward
+    dt = lz.PERIOD / 126
+    mu = grid.cell_measure * np.ones((grid.nlat, grid.nlon))
+    lon, lat = lz.cell_centres(grid)
+    lat_e, lon_e = np.meshgrid(grid.lat_edges, grid.lon, indexing="ij")
+    for n in (0, 31, 70):
+        t = (n + 0.5) * dt
+        cx, cy = stream_courant(grid, t, dt)
+        assert cx.shape == (grid.nlat, grid.nlon) and cy.shape == (grid.nlat + 1, grid.nlon)
+        assert np.all(cy[[0, -1]] == 0.0)
+        ax, ay = cx * mu, cy * _upwind_measure(grid, cy)
+        net = ax - np.roll(ax, -1, axis=-1) + ay[:-1] - ay[1:]
+        assert np.abs(net / mu).max() <= 1e-12, np.abs(net / mu).max()
+
+        u_x, _ = lz.nondivergent_winds(lon - np.pi / grid.nlon, lat, t, grid.radius)
+        _, v_y = lz.nondivergent_winds(lon_e, lat_e, t, grid.radius)
+        ex = dt * u_x * grid.len_x / grid.cell_measure
+        area_y = -dt * v_y * grid.len_y  # index direction (southward)
+        ey = area_y / _upwind_measure(grid, area_y)
+        assert np.abs(cx - ex)[1:-1].max() <= 0.02 * np.abs(ex).max()
+        assert np.abs(cy - ey).max() <= 0.02 * np.abs(ey).max()
+
+
+def _polar_drift(out):
+    """max |m/m0 − 1| over the two polar rows."""
+    m0 = out["grid"].cell_measure
+    return np.abs(out["mass"][[0, -1]] / m0[[0, -1]] - 1).max()
+
+
+def test_stream_reduces_polar_drift():
+    """Cosine bells, non-divergent flow, L = 32, "sp", one period: the air mass
+    of the polar rows drifts less with stream-function fluxes than with
+    interpolated face winds; Σm and Σm·q are conserved to roundoff.
+
+    Run at 252 and 504 steps per period (CN 0.6 and 0.3), not at the CN 1.2
+    of ``steps_per_period`` (126 steps), where the order reverses (0.56 for
+    "stream" against 0.48 for "faces", Task 4b report). The two drifts have
+    different causes, which the step ladder separates: the face path's polar
+    drift is spatial (the discrete divergence of the face fluxes) and barely
+    changes with Δt (measured ratio 0.97 from 252 to 504 steps); the stream
+    path's is first order in Δt (ratio 0.55): its Eulerian swept areas
+    Δt·R·Δψ lack the ½u(∂u/∂x)Δt² departure term, so the splitting error does
+    not cancel between the alternating x-y and y-x steps."""
+    base = {"case": "drift", "flow": "nondivergent", "dlambda_deg": DL32, "cn": 1.2,
+            "variant": "sp", "until": 1.0, "tracers": ("cosine_bells",)}
+    drift = {}
+    for steps in (252, 504):
+        faces = run_2d(Run2D(**base, steps=steps))
+        stream = run_2d(Run2D(**base, steps=steps, mass_flux="stream"))
+        assert faces["status"] == "ok" and stream["status"] == "ok", stream["reason"]
+        assert faces["mass_flux"] == "faces" and stream["mass_flux"] == "stream"
+        drift[steps] = _polar_drift(faces), _polar_drift(stream)
+        assert drift[steps][1] < drift[steps][0], drift
+        m0 = stream["grid"].cell_measure * np.ones_like(stream["mass"])
+        q0, q = stream["initial"]["cosine_bells"], stream["fields"]["cosine_bells"]
+        np.testing.assert_allclose(np.sum(stream["mass"] * q), np.sum(m0 * q0), rtol=1e-12)
+        np.testing.assert_allclose(np.sum(stream["mass"]), np.sum(m0), rtol=1e-12)
+        assert q.min() >= 0.1 - 1e-14 * 0.9 and q.max() <= 1.0 + 1e-14 * 0.9
+    assert drift[504][0] / drift[252][0] > 0.9, drift  # faces: spatial
+    assert drift[504][1] / drift[252][1] < 0.65, drift  # stream: first order in Δt
+
+
+def test_stream_rejects_divergent():
+    """The divergent flow (eqs. 21-22) has no stream function; an unknown
+    mass-flux path is a configuration error too."""
+    base = {"case": "x", "dlambda_deg": DL32, "cn": 1.2, "variant": "sp", "until": 1.0,
+            "tracers": ("cosine_bells",)}
+    with pytest.raises(ValueError, match="stream"):
+        run_2d(Run2D(**base, flow="divergent", mass_flux="stream"))
+    with pytest.raises(ValueError, match="mass_flux"):
+        run_2d(Run2D(**base, flow="nondivergent", mass_flux="winds"))

@@ -102,6 +102,20 @@ def nondivergent_winds(lon, lat, t, R):
     return u, v
 
 
+def nondivergent_streamfunction(lon, lat, t, R):
+    """Eq. (20), λ' = λ − 2πt/T:
+    ψ = (10R/T) sin²(λ') cos²θ cos(πt/T) − (2πR/T) sin θ,
+    the stream function of the flow of eqs. (18)-(19) in the paper's
+    convention, eqs. (16)-(17): u = −∂ψ/∂θ, v = (1/cos θ) ∂ψ/∂λ (u eastward,
+    v northward). ψ so defined has units of a velocity (m/s); the area swept
+    per unit time through a curve on the sphere of radius R is R times the
+    difference of ψ between its ends (e.g. ∫u R dθ = −R Δψ along a meridian)."""
+    T = PERIOD
+    lp = lon - 2 * np.pi * t / T
+    return (10 * R / T * np.sin(lp) ** 2 * np.cos(lat) ** 2 * np.cos(np.pi * t / T)
+            - 2 * np.pi * R / T * np.sin(lat))
+
+
 def divergent_winds(lon, lat, t, R):
     """Eqs. (21)-(22), λ' = λ − 2πt/T:
     u = −(5R/T) sin²(λ'/2) sin(2θ) cos²θ cos(πt/T) + (2πR/T) cos θ,
