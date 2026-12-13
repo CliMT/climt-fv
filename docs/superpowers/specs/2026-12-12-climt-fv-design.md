@@ -358,7 +358,9 @@ A 2-D step is two 1-D FFSL sweeps, each finished with the two-field update (§5.
 
 **The polar cap limits the time order of flow across the pole.** Measured with a hill crossing the pole (B5, α = π/2): the error grows at second order or better while the hill is away from the pole, and nearly all of the remaining error is made while it crosses the polar cap. That increment converges at about 1.5 at Δt ∝ Δx (1.50 from L = 128 to 256), whether the departure points are exact or midpoint and whether the order alternates or is Strang's. My reading, a conjecture not yet tested on its own: the zonal sweep's 1-D divergence near the pole is ∂u/∂x ≈ u₀/(a·cos φ). In the j-th row from the pole, with Δt ∝ Δx at fixed meridional Courant number c_y, Δt·∂u/∂x ≈ c_y/j at every resolution. So the x–y splitting error in those rows does not shrink with refinement, and only the shrinking polar-cap area makes the global error converge. With Δt ∝ Δx² the same tests give about 1.95. Flow that stays away from the poles (α = 0; the deformational flow) is not affected.
 
-Lin–Rood with a 2-D outflow renormalisation can be added in milestone 2, behind the same interface, as an option for smooth flow (§4.4).
+**Why Lin–Rood would not help here.** (Added 2026-12-13.) Lin–Rood's advective inner operators (Lin & Rood 1996, eqs. 2.19 and 2.24) remove the splitting error that breaks a uniform field. Mass-consistent sweeps never have that error. Lin–Rood is second order in non-divergent flow only because its cross-term shortfall cancels the error from face-wind Courant numbers, so it cannot be combined with departure-point Courant numbers (§5.6.2). Near the pole Δt·∂u/∂x ≈ c_y/j does not shrink with refinement, so neither splitting nor Lin–Rood is in its asymptotic regime there. The polar-cap order is set by the grid's geometry, not by how the sweeps are combined.
+
+Lin–Rood with a 2-D outflow renormalisation can be added in milestone 2, behind the same interface, as an option for smooth flow (§4.4). It must take face-wind Courant numbers, not the grid's departure-point ones, for the reason above.
 
 #### 5.7.3 Vertical
 A 1-D FFSL in mass coordinates (mode 2), on a bounded axis with closed top and bottom, given the vertical mass flux at layer interfaces. It replaces the GFS core's Thuburn scheme. It is the third sweep of the split step, in the order set in §5.7.2.
@@ -569,7 +571,7 @@ climt would list `climt-fv` as a runtime dependency. It is pure Python, so climt
 - The `face_values` helper of §6.2 with its parity test against the Codron ocean's functions, once climt chooses to adopt it.
 - A monotone limiter for method of lines (FCT).
 - The monotone limiter's pre-limiting of edge values against neighbouring means must use the open-cell counts, so that an ocean cell is never clipped against a land value. In milestone 1, walls and poles need nothing, because edge padding repeats the boundary cell.
-- Lin–Rood 2-D with a 2-D outflow renormalisation, as an option behind the split-sweep interface, for accuracy in smooth flow (§4.4). Take the inner and outer operators from Lin & Rood (1996) and Putman & Lin (2007), and cite their equation numbers in the docstrings.
+- Lin–Rood 2-D with a 2-D outflow renormalisation, as an option behind the split-sweep interface, for accuracy in smooth flow (§4.4). Take the inner and outer operators from Lin & Rood (1996) and Putman & Lin (2007), and cite their equation numbers in the docstrings. Use face-wind Courant numbers for its outer operators, not `Grid.courant`'s departure-point ones (§5.7.2, "Why Lin–Rood would not help here"); it does not change the polar-cap order.
 
 **Milestone 3: HEALPix.** The 12-panel grid module of §5.9, the corner rule, and measurement of the |z| = 2/3 accuracy issue. A cubed-sphere grid module follows cheaply if wanted.
 
