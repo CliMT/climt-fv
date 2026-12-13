@@ -1,0 +1,276 @@
+"""Tendency, SSP-RK3 step and run loop of the shallow-water core (spec §3, §4.5).
+
+    du/dt = Cu − ∂B/∂x + τ_x/(ρ₀ h_u) − r u + Vu
+    dv/dt = Cv − ∂B/∂y              − r v + Vv
+    dh/dt = −(∂U/∂x + ∂V/∂y)
+
+with (Cu, Cv) the PV flux, B the Bernoulli function, (U, V) the mass fluxes
+and (Vu, Vv) the viscous terms of ``operators``; h_u is H in linear mode.
+Wall-face tendencies are exactly 0, so the normal velocity on a wall stays 0
+at every RK stage.
+
+``run`` takes NumPy or JAX states. Under JAX one jitted chunk function (a
+``lax.scan`` of at most ``check_every`` steps; ``p``, ``forcing`` and the
+chunk length static; state, dt and step counters traced) is reused for every
+chunk of a run; between chunks the host checks that the fields are finite
+and h > 0, and takes snapshots.
+"""
+
+import functools
+import math
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from climt_fv._xp import is_jax_array, namespace, tree_map
+from climt_fv.integrate import ssp_rk3
+from climt_fv.shallow_water.operators import (
+    _diff_to_faces,
+    bernoulli,
+    divergence,
+    h_at_u,
+    mass_fluxes,
+    potential_vorticity,
+    pv_flux,
+    viscous,
+)
+from climt_fv.shallow_water.params import SWParams, SWState, geometry
+
+
+@functools.lru_cache(maxsize=32)
+def _geometry(p: SWParams):
+    """``geometry(p)``, cached on the hashable ``p``; arrays are shared, never mutate."""
+    return geometry(p)
+
+
+# ------------------------------------------------------------------ tendency
+
+
+def tendency(state, p, t=0.0, forcing=None):
+    """(d/dt of ``state`` as an SWState, mass fluxes (U, V)).
+
+    ``forcing(t) -> SWState`` (e.g. for manufactured solutions) is added to
+    the tendency if given; wall-face tendencies are set to 0 last."""
+    g = _geometry(p)
+    u, v, h = state
+    xp = namespace(u, v, h)
+    U, V = mass_fluxes(state, p)
+    q = potential_vorticity(state, p, g)
+    Cu, Cv = pv_flux(q, U, V, p)
+    B = bernoulli(state, p)
+    Vu, Vv = viscous(u, v, p, g)
+    h_u = h_at_u(h, p) if p.nonlinear else p.H
+    du = (Cu - _diff_to_faces(xp, B, -1, p.periodic_x, g.dx)
+          + g.tau_u / (p.rho0 * h_u) - p.r * u + Vu)
+    dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - p.r * v + Vv
+    dh = -divergence(U, V, p, g)
+    if forcing is not None:
+        F = forcing(t)
+        du, dv, dh = du + F.u, dv + F.v, dh + F.h
+    du = xp.where(g.wall_u[None, :], 0.0, du)
+    dv = xp.where(g.wall_v[:, None], 0.0, dv)
+    return SWState(du, dv, dh), (U, V)
+
+
+def step(state, p, dt, t=0.0, forcing=None):
+    """One SSP-RK3 step from time ``t``; returns (new state, step flux (U, V)).
+
+    The pytree (state, t) is integrated with dt/dt = 1, so the three stages
+    see t, t + dt and t + dt/2. The step flux is the RK3 combination of the
+    stage mass fluxes: without forcing, h_new = h − dt·divergence(step flux)."""
+
+    def rhs(y):
+        s, tt = y
+        tend, flux = tendency(s, p, tt, forcing)
+        return (tend, 1.0), flux
+
+    (new, _), flux = ssp_rk3((state, t), rhs, dt)
+    return new, flux
+
+
+# ------------------------------------------------------------------ stability
+
+
+def max_stable_dt(p, safety=0.9):
+    """Largest stable RK3 time step, times ``safety``.
+
+    safety · min(√3/ω_max, 2.51/(r + 4A(1/dx² + 1/dy²))), with
+    ω_max = √(f_max² + 4g′H(1/dx² + 1/dy²)) the fastest C-grid inertia–gravity
+    frequency and f_max = max |f| over the basin: RK3's limits on the
+    imaginary axis (√3) and on the real axis (≈2.51). The nonlinear advective
+    limit is not included; ``run``'s finite/h > 0 guard catches it."""
+    g = _geometry(p)
+    s = 1.0 / g.dx**2 + 1.0 / g.dy**2
+    f_max = float(np.max(np.abs(g.f_v)))
+    w_max = math.sqrt(f_max**2 + 4.0 * p.gprime * p.H * s)
+    damp = p.r + 4.0 * p.A * s
+    limit = math.sqrt(3.0) / w_max
+    if damp > 0:
+        limit = min(limit, 2.51 / damp)
+    return safety * limit
+
+
+# ------------------------------------------------------------------ run
+
+
+class RunResult(NamedTuple):
+    """Final state, snapshots (leading time axis, or None), step flux of the
+    last step (None if nsteps == 0) and final time."""
+
+    state: Any
+    snapshots: Any
+    flux: Any
+    t: Any
+
+
+def _stop_points(nsteps, save_every, check_every):
+    """Steps after which the host checks the fields (and saves, at multiples
+    of save_every): every multiple of check_every and save_every, and nsteps."""
+    pts = set(range(check_every, nsteps + 1, check_every))
+    if save_every is not None:
+        pts.update(range(save_every, nsteps + 1, save_every))
+    if nsteps > 0:
+        pts.add(nsteps)
+    return sorted(pts)
+
+
+def _health(xp, state):
+    finite = xp.all(xp.isfinite(state.u)) & xp.all(xp.isfinite(state.v)) & xp.all(xp.isfinite(state.h))
+    return finite, xp.min(state.h)
+
+
+def _guard(n, finite, hmin, dt):
+    """Raise FloatingPointError naming step ``n`` unless finite and min h > 0."""
+    finite = bool(finite)
+    if finite and bool(hmin > 0):
+        return
+    if not finite:
+        what = "u, v or h is no longer finite (NaN or inf)"
+    else:
+        try:
+            what = f"the layer thickness h reached {float(hmin):.3g} m (h must stay > 0)"
+        except Exception:  # pragma: no cover - hmin not concrete (traced)
+            what = "the layer thickness h reached ≤ 0 m"
+    raise FloatingPointError(
+        f"step {n}: {what} (t = {n * dt:.6g} s). The run became unstable: "
+        "reduce dt or the forcing (tau0), or increase H, r or A."
+    )
+
+
+def _check_args(p, dt, nsteps, save_every, check_every):
+    if not isinstance(p, SWParams):
+        raise TypeError(f"p must be SWParams, got {type(p).__name__}")
+    for name, val in (("nsteps", nsteps), ("check_every", check_every), ("save_every", save_every)):
+        if name == "save_every" and val is None:
+            continue
+        if not isinstance(val, (int, np.integer)) or isinstance(val, bool):
+            raise ValueError(f"{name} must be an integer, got {val!r}")
+    if nsteps < 0:
+        raise ValueError(f"nsteps must be >= 0, got {nsteps}")
+    if check_every < 1:
+        raise ValueError(f"check_every must be >= 1, got {check_every}")
+    if save_every is not None and save_every < 1:
+        raise ValueError(f"save_every must be >= 1 or None, got {save_every}")
+    dt = float(dt)
+    if not dt > 0:
+        raise ValueError(f"dt must be > 0, got {dt!r}")
+    limit = max_stable_dt(p, safety=1.0)
+    if dt > limit:
+        raise ValueError(
+            f"dt = {dt:.6g} s exceeds the stability limit max_stable_dt(p, safety=1.0) = "
+            f"{limit:.6g} s; use dt <= max_stable_dt(p) = {max_stable_dt(p):.6g} s."
+        )
+    return dt
+
+
+def _stack(xp, states, like):
+    if states:
+        return tree_map(lambda *xs: xp.stack(xs), *states)
+    return tree_map(lambda x: xp.zeros((0,) + x.shape, dtype=x.dtype), like)
+
+
+def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200):
+    """Advance ``state`` by ``nsteps`` RK3 steps of ``dt`` from t = 0.
+
+    NumPy inputs run a Python loop; JAX inputs run a jitted ``lax.scan`` in
+    chunks of at most ``check_every`` steps (``p`` and ``forcing`` are static
+    jit arguments: a new ``p`` or a new forcing function compiles anew).
+    Snapshots are the states after steps save_every, 2·save_every, … ≤ nsteps.
+    ``forcing(t) -> SWState`` must use jax.numpy on the JAX path.
+
+    Raises ValueError before stepping if ``dt > max_stable_dt(p, safety=1.0)``,
+    and FloatingPointError("step n: ...") if a field is non-finite or
+    min(h) ≤ 0 at a check (at step 0 and at least every ``check_every``
+    steps, so n is at most check_every steps after the failure)."""
+    dt = _check_args(p, dt, nsteps, save_every, check_every)
+    state = SWState(*state)
+    use_jax = any(is_jax_array(x) for x in state)
+    xp = namespace(*state)
+    _guard(0, *_health(xp, state), dt)
+    stops = _stop_points(nsteps, save_every, check_every)
+    if use_jax:
+        return _run_jax(state, p, dt, nsteps, stops, save_every, forcing)
+
+    snaps, flux, n = [], None, 0
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        for stop in stops:
+            while n < stop:
+                state, flux = step(state, p, dt, n * dt, forcing)
+                n += 1
+            _guard(n, *_health(np, state), dt)
+            if save_every is not None and n % save_every == 0:
+                snaps.append(state)
+    snapshots = None if save_every is None else _stack(np, snaps, state)
+    return RunResult(state, snapshots, flux, nsteps * dt)
+
+
+@functools.lru_cache(maxsize=None)
+def _jax_chunk():
+    """The jitted chunk function (built on first use; jax imported here).
+
+    A ``lax.scan`` of ``length`` steps of which the first ``n_active`` are
+    kept: later iterations still compute a step but ``jnp.where`` discards
+    it. Masking with ``where`` rather than ``lax.cond`` keeps the loop as
+    fast as an unmasked scan (``cond`` made the linear model 2.3× slower on
+    CPU) and, unlike a ``fori_loop`` with a traced trip count, stays
+    reverse-mode differentiable."""
+    import jax
+    import jax.numpy as jnp
+
+    def chunk(state, flux, offset, n_active, dt, *, p, forcing, length):
+        def body(carry, i):
+            t = (offset + i).astype(jnp.float64) * dt
+            new = step(carry[0], p, dt, t, forcing)
+            keep = i < n_active
+            return tree_map(lambda a, b: jnp.where(keep, a, b), new, carry), None
+
+        (state, flux), _ = jax.lax.scan(body, (state, flux), jnp.arange(length))
+        finite, hmin = _health(jnp, state)
+        return state, flux, finite, hmin
+
+    return jax.jit(chunk, static_argnames=("p", "forcing", "length"))
+
+
+def _run_jax(state, p, dt, nsteps, stops, save_every, forcing):
+    import jax.numpy as jnp
+
+    chunk = _jax_chunk()
+    # One compiled chunk length for the whole run: the longest gap between
+    # stops (<= check_every). With save_every dividing check_every or the
+    # reverse, every chunk is full except possibly the last.
+    gaps = [b - a for a, b in zip([0] + stops[:-1], stops)]
+    length = max(gaps, default=1)
+    state = SWState(*(jnp.asarray(x, dtype=jnp.float64) for x in state))
+    flux = tuple(jnp.zeros_like(x) for x in mass_fluxes(state, p))
+    dt_j = jnp.asarray(dt, dtype=jnp.float64)
+    snaps, n = [], 0
+    for stop in stops:
+        state, flux, finite, hmin = chunk(
+            state, flux, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64),
+            dt_j, p=p, forcing=forcing, length=length)
+        n = stop
+        _guard(n, finite, hmin, dt)
+        if save_every is not None and n % save_every == 0:
+            snaps.append(state)
+    snapshots = None if save_every is None else _stack(jnp, snaps, state)
+    return RunResult(state, snapshots, flux if nsteps > 0 else None, nsteps * dt)
