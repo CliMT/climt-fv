@@ -49,7 +49,7 @@ class SWParams:
             raise ValueError(f"walls must be one of {_WALLS}, got {self.walls!r}")
         if self.pv_scheme not in _PV_SCHEMES:
             raise ValueError(f"pv_scheme must be one of {_PV_SCHEMES}, got {self.pv_scheme!r}")
-        for name in ("H", "gprime", "Lx", "Ly"):
+        for name in ("H", "gprime", "Lx", "Ly", "rho0"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0, got {getattr(self, name)!r}")
         for name in ("nx", "ny"):

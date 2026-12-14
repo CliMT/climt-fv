@@ -713,22 +713,29 @@ def test_munk_counter_current():
     interior flow), in the model and in ``munk_noslip_reference``
     (n_ref = 512), and the two minima agree.
 
-    The boundary-layer form ψ ∝ 1 − e^{−x/2δ_M}(cos(√3x/2δ_M) +
-    sin(√3x/2δ_M)/√3) puts the most southward counter-current at
-    x = 3πδ_M/√3 ≈ 5.44δ_M.
+    Measured (JAX CPU, Apple M3 Pro): run to steady state (block change
+    < 1e-5, 7 blocks, 271 s) the model minimum agrees with the reference
+    minimum to 2.5e-4 relative. Model V_max 162.13 m² s⁻¹ at x = 50.8 km;
+    minimum east of it −35.623 m² s⁻¹ (2.32·V_S) at x = 207.0 km = 5.18δ_M;
+    reference −35.623 m² s⁻¹ at the same x (n_ref = 256: −35.622). East of
+    the minimum V returns to the interior value (−15.09, −14.96 at x = 500,
+    700 km). The test itself stops earlier: spin-up in 1/r = 6.25e6 s
+    blocks of 51 323 steps at Δt = 122 s, block changes 4.7e-2, 9.5e-3,
+    1.7e-3, so it stops after 4 blocks (tol 2e-3; the minimum is converged
+    well before ψ is), 205 292 steps, 122 s in the test (167 s standalone).
+    The relative difference of the minima after blocks 1–6 is 4.2e-2,
+    1.5e-2, 1.0e-3, 3.1e-6, 1.6e-4, 2.3e-4: the 3.1e-6 at the stop is the
+    difference passing near zero on its way to the converged 2.5e-4, not a
+    closer agreement. Bar on the minima 2e-3, set from these values.
 
-    Measured (JAX CPU, Apple M3 Pro): model V_max 162.13 m² s⁻¹ at
-    x = 50.8 km; minimum east of it −35.623 m² s⁻¹ (2.32·V_S) at
-    x = 207.0 km = 5.18δ_M; reference −35.623 m² s⁻¹ at the same x
-    (n_ref = 256: −35.622). Relative difference of the minima 3.1e-6 at the
-    stop (bar 2e-3), 2.5e-4 when run to a block change < 1e-5 (7 blocks,
-    271 s). East of the minimum V returns to the interior value (−15.09,
-    −14.96 at x = 500, 700 km). Spin-up: 1/r = 6.25e6 s blocks of 51 323
-    steps at Δt = 122 s; block changes 4.7e-2, 9.5e-3, 1.7e-3, so the run
-    stops after 4 blocks (tol 2e-3; the minimum is converged well before ψ
-    is), 205 292 steps, 122 s in the test (167 s standalone). Bar on the minima
-    (2e-3) set from the per-block minima (4.2e-2, 1.5e-2, 1.0e-3, 3.1e-6
-    from the steady reference after blocks 1–4)."""
+    Where the minimum sits: for r = 0 the no-slip boundary layer
+    ψ ∝ 1 − e^{−x/2δ_M}(cos(√3x/2δ_M) + sin(√3x/2δ_M)/√3) has
+    V ∝ e^{−x/2δ_M} sin(√3x/2δ_M), with extrema where tan(√3x/2δ_M) = √3:
+    the maximum at x = 2πδ_M/(3√3) ≈ 1.21δ_M and the southward minimum at
+    x = 8πδ_M/(3√3) ≈ 4.84δ_M. With r = 0.2βδ_M, ψ ∝ e^{sx/δ_M} needs
+    s³ − 0.2s − 1 = 0, whose decaying roots s ≈ −0.533 ± 0.808i give
+    V ∝ e^{−0.533x/δ_M} sin(0.808x/δ_M) and move the minimum to
+    x ≈ 5.11δ_M; measured 5.18δ_M."""
     d = 40.0e3
     p = _gyre_params(128, A=BETA * d**3, r=0.2 * BETA * d, walls="no-slip")
     r = _steady_run(p, tol=2e-3)

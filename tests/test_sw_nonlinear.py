@@ -118,24 +118,26 @@ def manufactured(p):
     return sampler(fields), sampler(forc)
 
 
-def _mms_params(n, nonlinear, walls, pv_scheme):
-    """Non-square β-plane basin, nx = 3n/2, ny = n (Δx = Δy), default r, A,
-    f₀, β, g′, H, ρ₀, τ₀ and the single-gyre wind."""
-    return SWParams(Lx=LX, Ly=LY, nx=3 * n // 2, ny=n, nonlinear=nonlinear, walls=walls,
+def _mms_params(n, nonlinear, walls, pv_scheme, square_cells=True):
+    """Non-square β-plane basin, ny = n and nx = 3n/2 (Δx = Δy) or, with
+    ``square_cells=False``, nx = n (Δx = 1.5·Δy); default r, A, f₀, β, g′,
+    H, ρ₀, τ₀ and the single-gyre wind."""
+    nx = 3 * n // 2 if square_cells else n
+    return SWParams(Lx=LX, Ly=LY, nx=nx, ny=n, nonlinear=nonlinear, walls=walls,
                     pv_scheme=pv_scheme)
 
 
-def _mms_errors(nonlinear, walls, pv_scheme, ns=(16, 32, 64), T=2 * DAY):
+def _mms_errors(nonlinear, walls, pv_scheme, ns=(16, 32, 64), T=2 * DAY, square_cells=True):
     """Max-norm and RMS errors of (u, v, h) at T for each n in ``ns``.
 
     Δt = T/N₀·2⁻ᵐ with N₀ = ⌈T/(0.5·max_stable_dt)⌉ at ns[0], so Δt ∝ Δx and
     each run ends exactly at T. Returns (max errors, rms errors), each of
     shape (len(ns), 3)."""
-    p0 = _mms_params(ns[0], nonlinear, walls, pv_scheme)
+    p0 = _mms_params(ns[0], nonlinear, walls, pv_scheme, square_cells)
     n0 = math.ceil(T / (0.5 * max_stable_dt(p0)))
     emax, erms = [], []
     for m, n in enumerate(ns):
-        p = _mms_params(n, nonlinear, walls, pv_scheme)
+        p = _mms_params(n, nonlinear, walls, pv_scheme, square_cells)
         exact, forcing = manufactured(p)
         nsteps = n0 * 2**m
         out = run(exact(0.0), p, T / nsteps, nsteps, forcing=forcing).state
@@ -195,6 +197,35 @@ def test_manufactured_solution_converges(nonlinear, walls, pv_scheme):
     Bar: every max-norm order ≥ 1.8. Wall time 0.4–0.7 s per case."""
     emax, erms = _mms_errors(nonlinear, walls, pv_scheme)
     orders = np.array([_orders(emax[:, j]) for j in range(3)])  # (u, v, h) × refinements
+    assert np.all(orders >= 1.8), (emax, orders, np.array([_orders(erms[:, j]) for j in range(3)]))
+
+
+def test_manufactured_solution_rectangular_cells():
+    """Review Focus 5: Δx ≠ Δy. Every case above has Δx = Δy, so their orders
+    cannot see a dx/dy swap. Single terms are checked on Δx ≠ Δy grids
+    elsewhere (``test_sw_operators``, ``test_tendency_terms_on_a_known_state``);
+    this is the end-to-end check of the whole tendency, run to convergence.
+
+    Nonlinear, no-slip, energy scheme (every term that uses dx or dy: the
+    Bernoulli gradient, the mass-flux divergence, the vorticity with its
+    no-slip ghost and the viscous terms), same basin, fields and parameters
+    as ``test_manufactured_solution_converges`` but nx = ny = n = 16, 32, 64
+    (Δx = 93.75, 46.875, 23.4375 km; Δy = 62.5, 31.25, 15.625 km;
+    Δx/Δy = 1.5), T = 2 days, Δt = T/37, T/74, T/148 = 4670, 2335, 1168 s.
+    Measured max-norm errors at n = 64 and the orders 16→32, 32→64:
+    u 1.66e-3 (2.05, 2.01), v 1.37e-3 (2.26, 1.97), h 0.699 m (2.00, 2.01);
+    RMS orders 2.01–2.22. (The other seven switch settings give max-norm
+    orders 1.91–2.31 on this grid; not kept as tests.)
+
+    Deliberate breaks (reverted), each one dx → dy in a single term, all
+    fail: in ∂B/∂x of ``model.tendency`` the max-norm orders fall to
+    −0.14–0.52 (n = 16 h error 15.6 m); in ∂U/∂x of ``operators.divergence``
+    to 0.04–0.32 (h error 82 m); in ∂v/∂x of ``corner_vorticity`` to
+    0.57–1.50.
+
+    Bar: every max-norm order ≥ 1.8. Wall time 0.5 s."""
+    emax, erms = _mms_errors(True, "no-slip", "energy", square_cells=False)
+    orders = np.array([_orders(emax[:, j]) for j in range(3)])
     assert np.all(orders >= 1.8), (emax, orders, np.array([_orders(erms[:, j]) for j in range(3)]))
 
 

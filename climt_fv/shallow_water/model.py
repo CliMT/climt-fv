@@ -100,7 +100,25 @@ def max_stable_dt(p, safety=0.9):
     ω_max = √(f_max² + 4g′H(1/dx² + 1/dy²)) the fastest C-grid inertia–gravity
     frequency and f_max = max |f| over the basin: RK3's limits on the
     imaginary axis (√3) and on the real axis (≈2.51). The nonlinear advective
-    limit is not included; ``run``'s finite/h > 0 guard catches it."""
+    limit is not included; ``run``'s finite/h > 0 guard catches it.
+
+    Taking the smaller of the two limits is a heuristic, not a guarantee:
+    an eigenvalue −a + iω that mixes damping and oscillation can leave the
+    RK3 region while each part alone is inside it. With a and ω each at
+    their limit times 0.9, |1 + z + z²/2 + z³/6| = 1.65 at z = Δt(−a + iω);
+    at safety 0.9 the rule fails for such an eigenvalue when
+    0.37 < ω/a < 0.89. Safety 0.9 is adequate at the teaching parameters
+    (the defaults, Δx = Δy = 20 km, A = 0–2e4 m² s⁻¹, r = 0–4e-6 s⁻¹;
+    ω_max/a = 1.16 at A = 2e4 m² s⁻¹):
+    the gyre notebook's five experiments run 3.5–6 years
+    (3–6·10⁴ steps) at ``max_stable_dt(p)`` without the guard firing, and
+    the eigenvalues λ of the linear tendency at Δx = Δy = 20 km (24 × 24
+    cells, f = 1.2e-4 s⁻¹, A = 0–5e4 m² s⁻¹, r = 0 or 2e-6 s⁻¹, no-slip,
+    and free-slip at A = 2e4 m² s⁻¹; dense, not kept as a test) all give |R(Δt·λ)| ≤ 1. The
+    slow gyre tests in ``test_sw_gyres`` run 10⁴–2·10⁵ steps at
+    ``max_stable_dt(p)`` with ω_max/(r + 4A(1/dx² + 1/dy²)) = 2.5–76
+    in the Munk cases (the Stommel cases have A = 0, so ω_max/r > 10³),
+    outside that range."""
     g = _geometry(p)
     s = 1.0 / g.dx**2 + 1.0 / g.dy**2
     f_max = float(np.max(np.abs(g.f_v)))
