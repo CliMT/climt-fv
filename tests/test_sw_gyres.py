@@ -654,7 +654,9 @@ def test_munk_no_slip_converges():
     run stopped after 3 blocks of 1/r (block change 2.3e-6, 2.3e-6, 2.2e-6
     < 1e-5; the no-slip transient decays faster than 1/r): 12 327, 24 639,
     49 272 steps, wall 5.0, 30.5, 44.0 s; 71 s for the test in the full
-    suite, with the reference solves."""
+    suite, with the reference solves. The 1/16 margin is thin (16.6): if a
+    model change breaks it, compare against the Richardson-extrapolated
+    reference (error O(Δ⁴)) instead of loosening the bar."""
     errs = [_munk_error(_steady_run(_munk_params(n, "no-slip"))) for n in (32, 64, 128)]
     orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
     assert np.all(orders >= 1.8), (errs, orders)
@@ -668,27 +670,23 @@ def test_munk_no_slip_converges():
 @pytest.mark.slow
 @pytest.mark.jax
 def test_munk_overshoot():
-    """In the n = 128 no-slip run, V at mid-basin (y = L_y/2) changes sign
-    east of the western boundary current, as in the reference, and
+    """Boundary-current structure of the n = 128 no-slip run (δ_M = 125 km):
     ``boundary_current_width`` matches the same diagnostic on the
     reference's V = H∂ψ/∂x (differences of the reference at the model's
-    corners) within 15 %.
+    corners) within 15 %, and the whole mid-row V matches the reference's.
 
-    Measured: V peaks at x = 129 km (24.36 m² s⁻¹, 0.049 m s⁻¹), crosses
-    zero at 386.3 km (reference 386.3 km) and reaches −0.534·V_max at
-    715 km; width 235.44 km against the reference's 235.39 km (relative
-    difference 1.9e-4; 4.5e-3, 9.0e-4 at n = 32, 64). The whole mid-row V
-    agrees with the reference's to 1.9e-3 of max|V| (2.8e-2, 7.6e-3 at
-    n = 32, 64; bar 5e-3).
+    Measured: V peaks at x = 129 km (24.36 m² s⁻¹), first zero crossing
+    386.3 km (reference 386.3 km); width 235.44 km against the reference's
+    235.39 km (relative difference 1.9e-4; 4.5e-3, 9.0e-4 at n = 32, 64).
+    The mid-row V agrees with the reference's to 1.9e-3 of max|V| (2.8e-2,
+    7.6e-3 at n = 32, 64; bar 5e-3).
 
-    Caveat (reported to the controller): a sign change east of the current
-    is not specific to Munk; every closed western-intensified gyre has
-    southward interior flow (the Stommel solution with the same r,
-    δ_S = 25 km, changes sign 90 km from the wall). At δ_M/L_x = 1/8 the no-slip boundary layers fill the
-    basin: the mid-row V never falls below the Sverdrup value
-    k·∇×τ/(ρ₀β) = −15.3 m² s⁻¹ (minimum −13.0), so no Munk
-    counter-current separates from the interior flow here (the free-slip
-    reference dips to −17.5; the no-slip reference does at δ_M ≤ 60 km)."""
+    This run does not test the counter-current: at δ_M/L_x = 1/8 the
+    no-slip layers fill the basin and the mid-row V never falls below the
+    Sverdrup value (minimum −13.0 against −15.3 m² s⁻¹); a sign change of
+    V east of the current happens in every closed gyre (interior flow is
+    southward). ``test_munk_counter_current`` tests the overshoot at
+    δ_M = 40 km."""
     r = _steady_run(_munk_params(128, "no-slip"))
     p = r["p"]
     g = geometry(p)
@@ -697,12 +695,58 @@ def test_munk_overshoot():
     V = np.asarray(r["res"].flux[1])
     psi_ref = p.H * munk_noslip_reference(p, N_REF)
     V_ref = (psi_ref[:, 1:] - psi_ref[:, :-1]) / g.dx
-    for row in (V[jmid], V_ref[jmid]):
-        imax = int(np.argmax(np.abs(row)))
-        east = row[imax:] / row[imax]
-        assert imax < p.nx // 4
-        assert east.min() < -0.05, east.min()
     w, w_ref = boundary_current_width(V, p), boundary_current_width(V_ref, p)
     assert abs(w / w_ref - 1.0) < 0.15, (w, w_ref)
     diff = np.abs(V[jmid] - V_ref[jmid]).max() / np.abs(V_ref[jmid]).max()
     assert diff < 5e-3, diff
+
+
+@pytest.mark.slow
+@pytest.mark.jax
+def test_munk_counter_current():
+    """Spec §6.2.7, the Munk overshoot: with no-slip walls and a thinner
+    layer, δ_M = 40 km (A = β·δ_M³ = 1280 m² s⁻¹, r = 0.2·β·δ_M = 1.6e-7
+    s⁻¹, L = 1000 km, n = 128: 5.1 cells per δ_M), V at mid-basin east of
+    the western boundary current falls below the interior Sverdrup value
+    V_S = k·∇×τ/(ρ₀β) = ``sverdrup_transport``/L_x = −15.32 m² s⁻¹ (more
+    southward: the counter-current of the boundary layer adds to the
+    interior flow), in the model and in ``munk_noslip_reference``
+    (n_ref = 512), and the two minima agree.
+
+    The boundary-layer form ψ ∝ 1 − e^{−x/2δ_M}(cos(√3x/2δ_M) +
+    sin(√3x/2δ_M)/√3) puts the most southward counter-current at
+    x = 3πδ_M/√3 ≈ 5.44δ_M.
+
+    Measured (JAX CPU, Apple M3 Pro): model V_max 162.13 m² s⁻¹ at
+    x = 50.8 km; minimum east of it −35.623 m² s⁻¹ (2.32·V_S) at
+    x = 207.0 km = 5.18δ_M; reference −35.623 m² s⁻¹ at the same x
+    (n_ref = 256: −35.622). Relative difference of the minima 3.1e-6 at the
+    stop (bar 2e-3), 2.5e-4 when run to a block change < 1e-5 (7 blocks,
+    271 s). East of the minimum V returns to the interior value (−15.09,
+    −14.96 at x = 500, 700 km). Spin-up: 1/r = 6.25e6 s blocks of 51 323
+    steps at Δt = 122 s; block changes 4.7e-2, 9.5e-3, 1.7e-3, so the run
+    stops after 4 blocks (tol 2e-3; the minimum is converged well before ψ
+    is), 205 292 steps, 122 s in the test (167 s standalone). Bar on the minima
+    (2e-3) set from the per-block minima (4.2e-2, 1.5e-2, 1.0e-3, 3.1e-6
+    from the steady reference after blocks 1–4)."""
+    d = 40.0e3
+    p = _gyre_params(128, A=BETA * d**3, r=0.2 * BETA * d, walls="no-slip")
+    r = _steady_run(p, tol=2e-3)
+    g = geometry(p)
+    jmid = p.ny // 2
+    assert g.y_f[jmid] == p.Ly / 2
+    V_S = sverdrup_transport(p) / p.Lx
+    assert V_S < 0
+    psi_ref = p.H * munk_noslip_reference(p, N_REF)
+    V_ref = (psi_ref[:, 1:] - psi_ref[:, :-1]) / g.dx
+    minima = []
+    for row in (np.asarray(r["res"].flux[1])[jmid], V_ref[jmid]):
+        imax = int(np.argmax(row))
+        assert row[imax] > 0 and g.x_c[imax] < 2 * d
+        imin = imax + int(np.argmin(row[imax:]))
+        assert row[imin] < V_S, (row[imin], V_S)
+        assert 4 * d < g.x_c[imin] < 6.5 * d, g.x_c[imin] / d
+        minima.append((imin, row[imin]))
+    (i_m, v_m), (i_r, v_r) = minima
+    assert abs(i_m - i_r) <= 1
+    assert abs(v_m / v_r - 1.0) < 2e-3, (v_m, v_r)
