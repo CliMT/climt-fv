@@ -46,11 +46,13 @@ def _geometry(p: SWParams):
 # ------------------------------------------------------------------ tendency
 
 
-def tendency(state, p, t=0.0, forcing=None):
+def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0):
     """(d/dt of ``state`` as an SWState, mass fluxes (U, V)).
 
     ``forcing(t) -> SWState`` (e.g. for manufactured solutions) is added to
-    the tendency if given; wall-face tendencies are set to 0 last."""
+    the tendency if given; ``wind_scale`` multiplies the wind stress (a
+    traced scalar under JAX, so gradients with respect to τ₀ flow through it);
+    wall-face tendencies are set to 0 last."""
     g = _geometry(p)
     u, v, h = state
     xp = namespace(u, v, h)
@@ -61,7 +63,7 @@ def tendency(state, p, t=0.0, forcing=None):
     Vu, Vv = viscous(u, v, p, g)
     h_u = h_at_u(h, p) if p.nonlinear else p.H
     du = (Cu - _diff_to_faces(xp, B, -1, p.periodic_x, g.dx)
-          + g.tau_u / (p.rho0 * h_u) - p.r * u + Vu)
+          + wind_scale * g.tau_u / (p.rho0 * h_u) - p.r * u + Vu)
     dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - p.r * v + Vv
     dh = -divergence(U, V, p, g)
     if forcing is not None:
@@ -72,7 +74,7 @@ def tendency(state, p, t=0.0, forcing=None):
     return SWState(du, dv, dh), (U, V)
 
 
-def step(state, p, dt, t=0.0, forcing=None):
+def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0):
     """One SSP-RK3 step from time ``t``; returns (new state, step flux (U, V)).
 
     The pytree (state, t) is integrated with dt/dt = 1, so the three stages
@@ -81,7 +83,7 @@ def step(state, p, dt, t=0.0, forcing=None):
 
     def rhs(y):
         s, tt = y
-        tend, flux = tendency(s, p, tt, forcing)
+        tend, flux = tendency(s, p, tt, forcing, wind_scale)
         return (tend, 1.0), flux
 
     (new, _), flux = ssp_rk3((state, t), rhs, dt)
@@ -189,19 +191,27 @@ def _stack(xp, states, like):
     return tree_map(lambda x: xp.zeros((0,) + x.shape, dtype=x.dtype), like)
 
 
-def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200):
+def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
+        wind_scale=1.0):
     """Advance ``state`` by ``nsteps`` RK3 steps of ``dt`` from t = 0.
 
     NumPy inputs run a Python loop; JAX inputs run a jitted ``lax.scan`` in
     chunks of at most ``check_every`` steps (``p`` and ``forcing`` are static
     jit arguments: a new ``p`` or a new forcing function compiles anew).
     Snapshots are the states after steps save_every, 2·save_every, … ≤ nsteps.
-    ``forcing(t) -> SWState`` must use jax.numpy on the JAX path.
+    ``forcing(t) -> SWState`` must use jax.numpy on the JAX path. ``forcing``
+    is static by identity: a function that captures a mutable array and is
+    reused after the array changes runs with the stale, compiled-in values,
+    so pass a new function instead. ``wind_scale`` multiplies the wind
+    stress; under JAX it is traced (changing it neither recompiles nor goes
+    stale) and ``jax.grad`` of a function of the result with respect to it
+    works (the h > 0 guard is skipped while tracing).
 
     Raises ValueError before stepping if ``dt > max_stable_dt(p, safety=1.0)``,
     and FloatingPointError("step n: ...") if a field is non-finite or
     min(h) ≤ 0 at a check (at step 0 and at least every ``check_every``
-    steps, so n is at most check_every steps after the failure)."""
+    steps, so n is at most check_every steps after the failure). A transient
+    h ≤ 0 that recovers between two checks goes unseen."""
     dt = _check_args(p, dt, nsteps, save_every, check_every)
     state = SWState(*state)
     use_jax = any(is_jax_array(x) for x in state)
@@ -209,13 +219,13 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200)
     _guard(0, *_health(xp, state), dt)
     stops = _stop_points(nsteps, save_every, check_every)
     if use_jax:
-        return _run_jax(state, p, dt, nsteps, stops, save_every, forcing)
+        return _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale)
 
     snaps, flux, n = [], None, 0
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         for stop in stops:
             while n < stop:
-                state, flux = step(state, p, dt, n * dt, forcing)
+                state, flux = step(state, p, dt, n * dt, forcing, wind_scale)
                 n += 1
             _guard(n, *_health(np, state), dt)
             if save_every is not None and n % save_every == 0:
@@ -237,10 +247,10 @@ def _jax_chunk():
     import jax
     import jax.numpy as jnp
 
-    def chunk(state, flux, offset, n_active, dt, *, p, forcing, length):
+    def chunk(state, flux, offset, n_active, dt, wind_scale, *, p, forcing, length):
         def body(carry, i):
             t = (offset + i).astype(jnp.float64) * dt
-            new = step(carry[0], p, dt, t, forcing)
+            new = step(carry[0], p, dt, t, forcing, wind_scale)
             keep = i < n_active
             return tree_map(lambda a, b: jnp.where(keep, a, b), new, carry), None
 
@@ -251,7 +261,8 @@ def _jax_chunk():
     return jax.jit(chunk, static_argnames=("p", "forcing", "length"))
 
 
-def _run_jax(state, p, dt, nsteps, stops, save_every, forcing):
+def _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale):
+    import jax
     import jax.numpy as jnp
 
     chunk = _jax_chunk()
@@ -263,13 +274,15 @@ def _run_jax(state, p, dt, nsteps, stops, save_every, forcing):
     state = SWState(*(jnp.asarray(x, dtype=jnp.float64) for x in state))
     flux = tuple(jnp.zeros_like(x) for x in mass_fluxes(state, p))
     dt_j = jnp.asarray(dt, dtype=jnp.float64)
+    ws = jnp.asarray(wind_scale, dtype=jnp.float64)
     snaps, n = [], 0
     for stop in stops:
         state, flux, finite, hmin = chunk(
             state, flux, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64),
-            dt_j, p=p, forcing=forcing, length=length)
+            dt_j, ws, p=p, forcing=forcing, length=length)
         n = stop
-        _guard(n, finite, hmin, dt)
+        if not isinstance(finite, jax.core.Tracer):  # skipped under jax.grad
+            _guard(n, finite, hmin, dt)
         if save_every is not None and n % save_every == 0:
             snaps.append(state)
     snapshots = None if save_every is None else _stack(jnp, snaps, state)

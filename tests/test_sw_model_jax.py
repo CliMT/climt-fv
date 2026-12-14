@@ -90,3 +90,51 @@ def test_thin_layer_raises_jax():
     with pytest.raises(FloatingPointError, match=r"step \d+") as info:
         run(rest_state(p, jnp), p, max_stable_dt(p), 5000)
     assert int(str(info.value).split()[1].rstrip(":")) <= 200  # h < 0 after step 3
+
+
+def test_grad_through_run_finite():
+    """jax.grad through ``run`` (two masked chunks) with respect to the
+    traced wind scale (τ₀ = 0.1·wind_scale N m⁻²). The objective is
+    mean((h − H)²) after 20 steps, not mean h: the closed basin conserves
+    mean h, so its derivative is 0 up to roundoff and a relative check is
+    meaningless. Agrees with a centred finite difference (step 1e-3) to
+    1e-6 relative."""
+    p = SWParams(nx=14, ny=11, Lx=1.4e6, Ly=1.65e6, nonlinear=True)
+    dt = max_stable_dt(p)
+    s0 = rest_state(p, jnp)
+
+    def obj(a):
+        h = run(s0, p, dt, 20, check_every=8, wind_scale=a).state.h
+        return jnp.mean((h - p.H) ** 2)
+
+    g = float(jax.grad(obj)(1.0))
+    eps = 1e-3
+    fd = (float(obj(1.0 + eps)) - float(obj(1.0 - eps))) / (2 * eps)
+    assert np.isfinite(g) and g != 0.0
+    assert g == pytest.approx(fd, rel=1e-6)
+
+
+def test_wind_scale_matches_tau0():
+    """wind_scale=2 equals τ₀ doubled, NumPy and JAX (Review Focus 4: the
+    traced scale must not be compiled in)."""
+    p = SWParams(nx=14, ny=11)
+    p2 = SWParams(nx=14, ny=11, tau0=2 * p.tau0)
+    dt = max_stable_dt(p)
+    ref = run(rest_state(p2), p2, dt, 30).state
+    run(rest_state(p, jnp), p, dt, 30, wind_scale=1.0)  # compile with 1.0 first
+    assert_tree_allclose(run(rest_state(p, jnp), p, dt, 30, wind_scale=2.0).state, ref, rtol=1e-11, atol_scale=1e-12)
+    assert_tree_allclose(run(rest_state(p), p, dt, 30, wind_scale=2.0).state, ref, rtol=1e-11, atol_scale=1e-12)
+
+
+def test_params_change_not_stale():
+    """Review Focus 4: JAX runs with r = 2e-6 then r = 4e-6 (50 steps each)
+    match the NumPy runs of each to 1e-11, and differ from each other."""
+    outs = []
+    for r in (2e-6, 4e-6):
+        p = SWParams(nx=14, ny=11, Lx=1.4e6, Ly=1.65e6, r=r)
+        dt = max_stable_dt(p)
+        s0 = _random_state(p)
+        got = run(_to_jax(s0), p, dt, 50).state
+        assert_tree_allclose(got, run(s0, p, dt, 50).state, rtol=1e-11)
+        outs.append(np.asarray(got.u))
+    assert not np.allclose(outs[0], outs[1], rtol=1e-6)
