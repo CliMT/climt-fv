@@ -1,12 +1,14 @@
-"""Gyre diagnostics, Stommel (1948) and the Sverdrup interior (spec §5, §6.2;
-validation gate items 6 and 8; Review Focus 3).
+"""Gyre diagnostics, Stommel (1948), Munk (1950) and the Sverdrup interior
+(spec §5, §6.2; validation gate items 6, 7 and 8; Review Focus 3).
 
 The reference ``gyre_reference`` (``tests/sw_reference.py``) solves the
 linear steady vorticity equation
 
     A∇⁴ψ − r∇²ψ − β∂ψ/∂x = −k·∇×τ/(ρ₀H)
 
-for ψ = F(x) sin(ky) exactly (exponentials plus a particular solution).
+for ψ = F(x) sin(ky) exactly (exponentials plus a particular solution);
+with no-slip walls and A > 0 it is not separable, and
+``munk_noslip_reference`` solves it by finite differences (scipy.sparse).
 The slow tests run the linear model to steady state on JAX and compare the
 transport streamfunction with H·ψ. Measured numbers are recorded in each
 docstring (Apple M3 Pro, JAX CPU, x64).
@@ -34,7 +36,12 @@ from climt_fv.shallow_water import (
     total_mass,
     transport_streamfunction,
 )
-from tests.sw_reference import gyre_profile, gyre_reference
+from tests.sw_reference import (
+    gyre_profile,
+    gyre_reference,
+    munk_fd_solve,
+    munk_noslip_reference,
+)
 
 L = 1.0e6
 BETA = 2.0e-11
@@ -381,16 +388,22 @@ _RUNS = {}
 
 
 def _stommel_run(n, tol=1e-5):
-    """Linear Stommel run from rest on JAX at max_stable_dt, continued in
-    blocks of ⌈1/(rΔt)⌉ steps until ‖Δψ‖₂/‖ψ‖₂ over one block < ``tol``.
-    Cached per (n, tol) (the Sverdrup test reuses the n = 128 run)."""
-    if (n, tol) in _RUNS:
-        return _RUNS[(n, tol)]
+    """Linear Stommel run (``_steady_run``) on the n × n Stommel basin."""
+    return _steady_run(_gyre_params(n), tol)
+
+
+def _steady_run(p, tol=1e-5):
+    """Linear run from rest on JAX at max_stable_dt, continued in blocks of
+    ⌈1/(rΔt)⌉ steps until ‖Δψ‖₂/‖ψ‖₂ over one block < ``tol``.
+    Cached per (p, tol) (the Sverdrup and overshoot tests reuse the n = 128
+    runs)."""
+    if (p, tol) in _RUNS:
+        return _RUNS[(p, tol)]
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     jnp = jax.numpy
 
-    p = _gyre_params(n)
+    n = p.nx
     dt = max_stable_dt(p)
     block = math.ceil(1.0 / (p.r * dt))
     state = rest_state(p, jnp)
@@ -406,7 +419,7 @@ def _stommel_run(n, tol=1e-5):
         assert blocks < 60, f"n = {n}: no steady state after {blocks}/r (change {change:.2e})"
     out = dict(p=p, res=res, psi=psi, blocks=blocks, dt=dt, steps=blocks * block,
                wall=time.perf_counter() - t0, change=change)
-    _RUNS[(n, tol)] = out
+    _RUNS[(p, tol)] = out
     return out
 
 
@@ -482,3 +495,214 @@ def test_sverdrup_interior():
     T_ref = -p.H * float(gyre_reference(p, np.array([x0]), np.array([p.Ly / 2]), p.walls)[0, 0])
     assert T_model < 0 and T_ref < 0
     assert abs(T_model / T_ref - 1) < 5e-4, (T_model, T_ref)
+
+
+# ------------------------------------------------------------------ Munk
+
+DELTA_M = 125.0e3
+N_REF = 512  # 4 × the finest model n
+
+
+def _munk_params(n=32, walls="no-slip", **kw):
+    """Munk test basin (gate item 7): the Stommel basin with A = β·δ_M³
+    (δ_M = (A/β)^{1/3} = 125 km, A ≈ 3.9e4 m² s⁻¹: 4, 8, 16 cells at
+    n = 32, 64, 128) and a small drag r = 0.2·β·δ_M = 5e-7 s⁻¹ (also in the
+    references) so the spin-up ends in ~10/r."""
+    return _gyre_params(n, A=BETA * DELTA_M**3, r=0.2 * BETA * DELTA_M, walls=walls, **kw)
+
+
+def _rel_l2(a, b):
+    return float(np.linalg.norm(a - b) / np.linalg.norm(b))
+
+
+def test_munk_reference_manufactured():
+    """The finite-difference solve with the no-slip ghost closure
+    (ψ_{−1} = ψ_1 across each wall) converges at 2nd order to a manufactured
+    solution with ψ = ∂ψ/∂n = 0 on all walls,
+
+        ψ_e = sin²(πx/L_x) sin²(πy/L_y),
+
+    forced by A∇⁴ψ_e − r∇²ψ_e − β∂ψ_e/∂x evaluated analytically. The basin
+    is non-square (L_x = 1000 km, L_y = 600 km, n × n cells, so Δx ≠ Δy and
+    the β∂/∂x term is not symmetric in x and y): a transposed axis fails.
+    Measured relative L2 errors at n = 32, 64, 128: 6.12e-3, 1.53e-3,
+    3.82e-4, orders 2.00, 2.00 (max-norm orders 2.00, 2.00; bar ≥ 1.9)."""
+    p = _munk_params(walls="no-slip", Ly=6.0e5)
+    a, b = math.pi / p.Lx, math.pi / p.Ly
+    errs = []
+    for n in (32, 64, 128):
+        x = np.linspace(0.0, p.Lx, n + 1)[1:-1]
+        y = np.linspace(0.0, p.Ly, n + 1)[1:-1]
+        s = [np.sin(a * x) ** 2, a * np.sin(2 * a * x), 2 * a**2 * np.cos(2 * a * x),
+             None, -8 * a**4 * np.cos(2 * a * x)]
+        t = [np.sin(b * y) ** 2, None, 2 * b**2 * np.cos(2 * b * y), None,
+             -8 * b**4 * np.cos(2 * b * y)]
+
+        def outer(i, j):
+            return t[j][:, None] * s[i][None, :]
+
+        lap = outer(2, 0) + outer(0, 2)
+        bih = outer(4, 0) + 2 * outer(2, 2) + outer(0, 4)
+        forcing = p.A * bih - p.r * lap - p.beta * outer(1, 0)
+        psi = munk_fd_solve(p, n, "no-slip", forcing=forcing)
+        assert psi.shape == (n + 1, n + 1)
+        assert np.all(psi[0] == 0) and np.all(psi[-1] == 0)
+        assert np.all(psi[:, 0] == 0) and np.all(psi[:, -1] == 0)
+        errs.append(_rel_l2(psi[1:-1, 1:-1], outer(0, 0)))
+    orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
+    assert np.all(orders >= 1.9), (errs, orders)
+
+
+def test_munk_reference_free_slip_matches_analytic():
+    """With the free-slip ghost (ψ_{−1} = −ψ_1, ∇²ψ = 0 on the walls) the
+    same finite-difference solve converges at 2nd order to the separable
+    free-slip solution ``gyre_reference`` (Munk basin, A and r both on).
+    This checks the operator, the forcing and its sign against an exact
+    solution; the no-slip reference differs only in the ghost's sign.
+    Measured relative L2 errors at n = 64, 128, 256: 3.60e-4, 8.99e-5,
+    2.25e-5, orders 2.00, 2.00 (bar ≥ 1.9); solves 0.03, 0.07, 0.5 s."""
+    p = _munk_params(walls="free-slip")
+    errs = []
+    for n in (64, 128, 256):
+        psi = munk_fd_solve(p, n, "free-slip")
+        x = np.linspace(0.0, p.Lx, n + 1)
+        y = np.linspace(0.0, p.Ly, n + 1)
+        errs.append(_rel_l2(psi, gyre_reference(p, x, y, "free-slip")))
+    orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
+    assert np.all(orders >= 1.9), (errs, orders)
+
+
+_REF_LADDER = {}
+
+
+def _reference_ladder():
+    """The no-slip reference at n_ref = 128, 256, 512, each on the n = 128
+    model's corners (every n_ref/128-th reference node, so the bilinear
+    interpolation is exact there). Cached for the module."""
+    if not _REF_LADDER:
+        p = _munk_params(128, "no-slip")
+        t0 = time.perf_counter()
+        for n_ref in (128, 256, 512):
+            _REF_LADDER[n_ref] = munk_noslip_reference(p, n_ref)
+        _REF_LADDER["wall"] = time.perf_counter() - t0
+    return _REF_LADDER
+
+
+def test_munk_reference_self_converges():
+    """The no-slip reference converges at 2nd order with n_ref: on the
+    n = 128 corners, d₁ = ‖ψ₁₂₈ − ψ₂₅₆‖₂ and d₂ = ‖ψ₂₅₆ − ψ₅₁₂‖₂ (relative
+    to ‖ψ₅₁₂‖₂) give the order log₂(d₁/d₂). Measured: d₁ = 4.89e-4,
+    d₂ = 1.22e-4, order 2.00 (bar ≥ 1.9); the three solves take 8 s
+    (n_ref = 512: 261 121 unknowns, ≈ 7.5 s). Richardson estimate of the
+    n_ref = 512 error, d₂/(2^order − 1) = 4.1e-5;
+    ``test_munk_no_slip_converges`` checks it against the model's error at
+    n = 128."""
+    ref = _reference_ladder()
+    d1 = float(np.linalg.norm(ref[128] - ref[256]) / np.linalg.norm(ref[512]))
+    d2 = float(np.linalg.norm(ref[256] - ref[512]) / np.linalg.norm(ref[512]))
+    order = math.log2(d1 / d2)
+    assert order >= 1.9, (d1, d2, order)
+
+
+def _munk_error(run_):
+    """‖ψ − ψ_ref‖₂/‖ψ_ref‖₂ at the model's corners: free slip against
+    H·``gyre_reference``, no slip against H·``munk_noslip_reference`` at
+    n_ref = 512."""
+    p, psi = run_["p"], run_["psi"]
+    g = geometry(p)
+    if p.walls == "free-slip":
+        ref = gyre_reference(p, g.x_f, g.y_f, "free-slip")
+    else:
+        ref = munk_noslip_reference(p, N_REF)
+    return _rel_l2(psi, p.H * ref)
+
+
+@pytest.mark.slow
+@pytest.mark.jax
+def test_munk_free_slip_converges():
+    """Gate item 7, free slip: the linear model's steady ψ converges to the
+    separable free-slip Munk solution (with r = 0.2βδ_M) at 2nd order.
+
+    ψ is ``transport_streamfunction`` of the last step's flux at the
+    corners, against H·``gyre_reference``(walls="free-slip") there.
+    Measured (JAX CPU, Apple M3 Pro): n = 32, 64, 128 give relative L2
+    errors 4.116e-3, 1.027e-3, 2.570e-4, orders 2.00, 2.00 (bar ≥ 1.8;
+    max-norm orders 2.00, 2.00). Each run stopped after 6 blocks of 1/r
+    (block change 4.2e-6, 4.7e-6, 4.9e-6 < 1e-5): 24 654, 49 278, 98 544
+    steps at Δt = 487, 244, 122 s, wall 6.8, 42.7, 87.1 s; 124 s for the
+    test in the full suite. Steadiness margin: the transient left at the stop (≲ 1e-5) is
+    ≲ 4 % of the n = 128 error."""
+    errs = [_munk_error(_steady_run(_munk_params(n, "free-slip"))) for n in (32, 64, 128)]
+    orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
+    assert np.all(orders >= 1.8), (errs, orders)
+
+
+@pytest.mark.slow
+@pytest.mark.jax
+def test_munk_no_slip_converges():
+    """Gate item 7, no slip: the linear model's steady ψ converges to the
+    finite-difference no-slip reference (n_ref = 512) at 2nd order, and the
+    reference's own error is below 1/16 of the model's at n = 128.
+
+    Measured (JAX CPU, Apple M3 Pro): n = 32, 64, 128 give relative L2
+    errors 1.137e-2, 2.827e-3, 6.774e-4 against the n_ref = 512 reference,
+    orders 2.01, 2.06 (bar ≥ 1.8). The reference's error (Richardson
+    estimate 4.07e-5, ``test_munk_reference_self_converges``) is 1/16.6 of
+    the n = 128 error, so it inflates the last order slightly: against the
+    Richardson-extrapolated reference ψ₅₁₂ + (ψ₅₁₂ − ψ₂₅₆)/3 the errors are
+    1.141e-2, 2.867e-3, 7.178e-4, orders 1.99, 2.00 (not asserted). Each
+    run stopped after 3 blocks of 1/r (block change 2.3e-6, 2.3e-6, 2.2e-6
+    < 1e-5; the no-slip transient decays faster than 1/r): 12 327, 24 639,
+    49 272 steps, wall 5.0, 30.5, 44.0 s; 71 s for the test in the full
+    suite, with the reference solves."""
+    errs = [_munk_error(_steady_run(_munk_params(n, "no-slip"))) for n in (32, 64, 128)]
+    orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
+    assert np.all(orders >= 1.8), (errs, orders)
+    ref = _reference_ladder()
+    d1 = float(np.linalg.norm(ref[128] - ref[256]) / np.linalg.norm(ref[512]))
+    d2 = float(np.linalg.norm(ref[256] - ref[512]) / np.linalg.norm(ref[512]))
+    ref_err = d2 / (d1 / d2 - 1.0)
+    assert ref_err < errs[-1] / 16, (ref_err, errs)
+
+
+@pytest.mark.slow
+@pytest.mark.jax
+def test_munk_overshoot():
+    """In the n = 128 no-slip run, V at mid-basin (y = L_y/2) changes sign
+    east of the western boundary current, as in the reference, and
+    ``boundary_current_width`` matches the same diagnostic on the
+    reference's V = H∂ψ/∂x (differences of the reference at the model's
+    corners) within 15 %.
+
+    Measured: V peaks at x = 129 km (24.36 m² s⁻¹, 0.049 m s⁻¹), crosses
+    zero at 386.3 km (reference 386.3 km) and reaches −0.534·V_max at
+    715 km; width 235.44 km against the reference's 235.39 km (relative
+    difference 1.9e-4; 4.5e-3, 9.0e-4 at n = 32, 64). The whole mid-row V
+    agrees with the reference's to 1.9e-3 of max|V| (2.8e-2, 7.6e-3 at
+    n = 32, 64; bar 5e-3).
+
+    Caveat (reported to the controller): a sign change east of the current
+    is not specific to Munk; every closed western-intensified gyre has
+    southward interior flow (the Stommel solution with the same r,
+    δ_S = 25 km, changes sign 90 km from the wall). At δ_M/L_x = 1/8 the no-slip boundary layers fill the
+    basin: the mid-row V never falls below the Sverdrup value
+    k·∇×τ/(ρ₀β) = −15.3 m² s⁻¹ (minimum −13.0), so no Munk
+    counter-current separates from the interior flow here (the free-slip
+    reference dips to −17.5; the no-slip reference does at δ_M ≤ 60 km)."""
+    r = _steady_run(_munk_params(128, "no-slip"))
+    p = r["p"]
+    g = geometry(p)
+    jmid = p.ny // 2
+    assert g.y_f[jmid] == p.Ly / 2
+    V = np.asarray(r["res"].flux[1])
+    psi_ref = p.H * munk_noslip_reference(p, N_REF)
+    V_ref = (psi_ref[:, 1:] - psi_ref[:, :-1]) / g.dx
+    for row in (V[jmid], V_ref[jmid]):
+        imax = int(np.argmax(np.abs(row)))
+        east = row[imax:] / row[imax]
+        assert imax < p.nx // 4
+        assert east.min() < -0.05, east.min()
+    w, w_ref = boundary_current_width(V, p), boundary_current_width(V_ref, p)
+    assert abs(w / w_ref - 1.0) < 0.15, (w, w_ref)
+    diff = np.abs(V[jmid] - V_ref[jmid]).max() / np.abs(V_ref[jmid]).max()
+    assert diff < 5e-3, diff
