@@ -10,7 +10,13 @@ the [design spec](docs/superpowers/specs/2026-12-12-climt-fv-design.md).
 
 ## Installation
 
-From a clone (a PyPI release comes later):
+From GitHub, pinned to a release tag (valid once the repository is public):
+
+```bash
+pip install "git+https://github.com/CliMT/climt-fv@v0.1.0"
+```
+
+Or from a clone (a PyPI release comes later):
 
 ```bash
 pip install -e ".[jax]"   # or: pip install -e .   for NumPy only
@@ -48,3 +54,21 @@ Milestone 1 ([plan](docs/superpowers/plans/2026-12-12-climt-fv-milestone-1.md)).
 On the sphere, with Δt ∝ Δx, convergence in non-uniform flow (e.g. solid-body
 rotation over the poles) is only about first order, because the face-wind Courant
 numbers are first order in time; a fix is pending.
+
+## Validated
+
+The rotating shallow-water core (version 0.1.0) passes these tests:
+
+- Waves: inertia-gravity dispersion (discrete and converging to continuous), Kelvin
+  wave speed and decay, Rossby channel frequency, geostrophic balance drift
+  (`tests/test_sw_waves.py`).
+- Gyres: Stommel convergence, Sverdrup interior and transport, Munk boundary layer
+  (no-slip and free-slip convergence, overshoot, counter-current), streamfunction
+  closure (`tests/test_sw_gyres.py`).
+- Nonlinear equations: manufactured-solution convergence, mass conserved to
+  round-off, energy conserved to time-stepping error (`tests/test_sw_nonlinear.py`).
+- JAX: parity with NumPy for tendencies and runs, finite gradients through a run
+  (`tests/test_sw_model_jax.py`).
+
+Not yet validated: transport against CAM-FV (validation suite pending); Rossby
+adjustment, enstrophy conservation and the Fofonoff gyre (planned).
