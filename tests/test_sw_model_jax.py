@@ -115,8 +115,7 @@ def test_grad_through_run_finite():
 
 
 def test_wind_scale_matches_tau0():
-    """wind_scale=2 equals τ₀ doubled, NumPy and JAX (Review Focus 4: the
-    traced scale must not be compiled in)."""
+    """run with wind_scale=2 is equivalent to doubling τ₀, on NumPy and JAX."""
     p = SWParams(nx=14, ny=11)
     p2 = SWParams(nx=14, ny=11, tau0=2 * p.tau0)
     dt = max_stable_dt(p)

@@ -205,7 +205,10 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     so pass a new function instead. ``wind_scale`` multiplies the wind
     stress; under JAX it is traced (changing it neither recompiles nor goes
     stale) and ``jax.grad`` of a function of the result with respect to it
-    works (the h > 0 guard is skipped while tracing).
+    works. The guards after each chunk are skipped while tracing (jit, vmap,
+    grad, ...); the step-0 guard needs a concrete state, so grad with respect
+    to the initial state, or jit of ``run`` itself, raises a concretization
+    error.
 
     Raises ValueError before stepping if ``dt > max_stable_dt(p, safety=1.0)``,
     and FloatingPointError("step n: ...") if a field is non-finite or
