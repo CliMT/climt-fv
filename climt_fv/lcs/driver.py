@@ -128,7 +128,8 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
         secs = est["cell_steps"] * SECONDS_PER_CELL_STEP
         warnings.warn(
             f"this run takes {est['cell_steps']:.3g} cell-steps (budget {CELL_STEPS_BUDGET:.3g}), "
-            f"about {secs / 60:.0f} min on Colab's free CPU; shorten the run, coarsen the grid, "
+            f"about {secs / 60:.0f} min on Colab's free CPU with the JAX backend (several times "
+            "longer with NumPy); shorten the run, coarsen the grid, "
             "shrink the domain, or lower nu_h (a large nu_h shortens the time step).",
             UserWarning, stacklevel=2)
 
@@ -147,7 +148,15 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
         phys = mode.phys(nu_h)
         k = _steps_per_frame(p, mode, nu_h, frame_interval, safety)
         dt = frame_interval / k
-        state = to_backend(rest_state(p, phys=phys) if s0 is None else s0)
+        rest = rest_state(p, phys=phys)
+        if s0 is not None:
+            for name, a, b in zip(SWState._fields, s0, rest):
+                if np.shape(a) != np.shape(b):
+                    raise ValueError(
+                        f"initial state field {name} has shape {np.shape(a)}, but this domain's "
+                        f"grid needs {np.shape(b)}; build the initial state from the same Domain "
+                        "(same res and open sides) passed to run_modes")
+        state = to_backend(rest if s0 is None else s0)
         res = run(state, p, dt, k * n_frames, save_every=k, check_every=k, phys=phys,
                   snapshot=snapshot or book_frame(domain, mode))
         frames.append(tree_map(np.asarray, res.snapshots))

@@ -61,10 +61,10 @@ the first baroclinic mode:
 ```python
 from climt_fv.lcs import MODE1, Domain, equatorial_kelvin, run_mode
 
-dom = Domain(0.0, 80.0, -20.0, 20.0, 0.5, "equatorial")       # 0–80°E, 20°S–20°N, 0.5°
+dom = Domain(0.0, 80.0, -20.0, 20.0, 0.25, "equatorial")      # 0–80°E, 20°S–20°N, 0.25°
 res = run_mode(dom, MODE1, equatorial_kelvin(dom, MODE1, 20.0, 20.0),
                frame_interval=86400.0, n_frames=20, backend="numpy")
-print(res.frames[0]["d"].shape)      # (20, 80, 160): daily sea level (m)
+print(res.frames[0]["d"].shape)      # (20, 160, 320): daily sea level (m)
 ```
 
 The shallow-water core also gained general wind stress (`WindSpec`), damping
@@ -98,9 +98,10 @@ The LCS layer (version 0.2.0) passes these gates:
   predicts (`tests/test_sw_damping.py`).
 - Ekman drift and inertial oscillation under uniform stress, to RK3's amplitude
   loss (`tests/test_sw_wind.py`).
-- Sponge reflection: the smooth sponge reflects 1.2% of the 45-day Rossby packet
-  at an open west side and 2.7% of the equatorial Kelvin wave; the book sponge
-  reflects 8.4% and 0.05%, above the 5% target for the Rossby packet only
+- Sponge reflection (at 0.25°): the smooth sponge reflects 1.2% of the 45-day
+  Rossby packet at an open west side and 3.0% of the equatorial Kelvin wave at an
+  open east side; the book sponge reflects 8.4% and 0.01%, above the 5% target
+  for the 45-day Rossby packet only (`regime_warnings` says so)
   (`tests/test_lcs_wave_gates.py`).
 - Kelvin waves: coastal and equatorial speed and offshore e-folding scale, within
   0.6% at 0.25° (`tests/test_lcs_wave_gates.py`).

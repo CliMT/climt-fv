@@ -134,3 +134,9 @@ def test_bad_arguments():
         run_modes(d, [MODE1, MODE2], [None], frame_interval=DAY, n_frames=1, backend="numpy")
     with pytest.raises(ValueError, match="mode"):
         run_modes(d, [], frame_interval=DAY, n_frames=1, backend="numpy")
+    # An initial state built on another grid (here: another res) is refused
+    # before stepping, naming the field and both shapes.
+    other = Domain(d.lon_w, d.lon_e, d.lat_s, d.lat_n, 2 * d.res, d.coriolis)
+    wrong = rest_state(other.params(MODE1), phys=MODE1.phys(0.0))
+    with pytest.raises(ValueError, match="grid needs"):
+        run_modes(d, [MODE1], [wrong], frame_interval=DAY, n_frames=1, backend="numpy")

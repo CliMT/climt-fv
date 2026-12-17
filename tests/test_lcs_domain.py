@@ -114,17 +114,25 @@ def test_wind_patch_warnings():
     # Equatorial β, so that the resolution check (R₀ is 12 cells at 0.25°) stays quiet; on a
     # mid-latitude β-plane up to 20°N, c/|f| at the poleward edge is only 1.9 cells.
     d = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial", open_west=True, open_east=True)
+    # The book sponge on an open west side warns on its own (gate 3); the
+    # wind checks are what is left after that warning.
+    base = d.regime_warnings(MODE1)
+    assert len(base) == 1 and "smooth" in base[0]
+
+    def wind_msgs(w):
+        return [m for m in d.regime_warnings(MODE1, winds=(w,)) if m not in base]
+
     inside = d.wind("x", lon_m=70.0, dlon=20.0, lat_m=5.0, dlat=10.0)
-    assert d.regime_warnings(MODE1, winds=(inside,)) == []
+    assert wind_msgs(inside) == []
     into = d.wind("x", lon_m=105.0, dlon=20.0)  # 95–115°E; sponge from 106.5°E
-    msgs = d.regime_warnings(MODE1, winds=(into,))
+    msgs = wind_msgs(into)
     assert len(msgs) == 1 and "sponge" in msgs[0]
     flat = d.wind("x", lon_m=70.0, dlon=20.0, x_flat="west")
-    assert any("sponge" in m for m in d.regime_warnings(MODE1, winds=(flat,)))
+    assert any("sponge" in m for m in wind_msgs(flat))
     out_x = d.wind("x", lon_m=130.0, dlon=10.0)
-    assert any("outside" in m for m in d.regime_warnings(MODE1, winds=(out_x,)))
+    assert any("outside" in m for m in wind_msgs(out_x))
     out_y = d.wind("y", lon_m=70.0, dlon=10.0, lat_m=40.0, dlat=10.0)
-    msgs = d.regime_warnings(MODE1, winds=(out_y,))
+    msgs = wind_msgs(out_y)
     assert len(msgs) == 1 and "outside" in msgs[0]
     # A closed basin has no sponge to reach.
     closed = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial")
@@ -158,3 +166,17 @@ def test_p_h_roundtrip():
     np.testing.assert_allclose(gprime * (h - m.H), p, rtol=1e-15)
     np.testing.assert_allclose(h_from_p(p, m), h, rtol=1e-15)
     np.testing.assert_allclose(sea_level(p), p / G, rtol=1e-15)
+
+
+def test_book_sponge_west_warning():
+    """The book sponge reflects 8.4% of a 45-day Rossby packet at an open
+    west side (gate 3, 0.25°), above the 5% target: regime_warnings points
+    to the smooth sponge. An open east side (Kelvin waves, 0.01%) and the
+    smooth sponge on the west (1.2%) stay quiet."""
+    west = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial", open_west=True)
+    msgs = west.regime_warnings(MODE1)
+    assert len(msgs) == 1 and "sponge='smooth'" in msgs[0]
+    east = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial", open_east=True)
+    assert east.regime_warnings(MODE1) == []
+    smooth = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial", open_west=True, sponge="smooth")
+    assert smooth.regime_warnings(MODE1) == []

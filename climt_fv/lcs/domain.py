@@ -398,6 +398,10 @@ class Domain:
         reach = max(xj for xj, _ in ramps)
         book_reach = max(xj for xj, _ in book_ramps)
         if L_d >= book_L and reach >= book_reach:
+            if self.sponge == "book" and self.open_west:
+                return ["the 'book' sponge on the open west side reflects about 8% of an "
+                        "intraseasonal (P = 45 d) Rossby packet, above the 5% target (gate 3); "
+                        "use sponge='smooth' (1.2%) when short-period Rossby waves reach it."]
             return []
         return [f"the {self.sponge!r} sponge ({L_d:g}° wide, damping over {reach / _KM:.0f} km) is "
                 f"narrower than the book's ({book_L:g}°, {book_reach / _KM:.0f} km): waves leaving "
@@ -412,7 +416,9 @@ class Domain:
           ("equatorial") below ``MIN_CELLS_PER_EQUATORIAL_RADIUS`` cells. Below
           these, Kelvin-wave speeds and decay scales are off by more than the
           measured bars of gate 5.
-        - A sponge narrower (L_d or ramp reach) than the book's, on an open side.
+        - A sponge narrower (L_d or ramp reach) than the book's, on an open side;
+          or the book sponge on an open west side, which reflects ~8% of
+          intraseasonal Rossby waves (gate 3).
         - Wind patches: a patch that reaches into a sponge is damped there,
           and one that misses the interior forces nothing that is shown."""
         out = self._resolution_warnings(mode) + self._sponge_warnings()

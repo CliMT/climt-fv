@@ -230,3 +230,19 @@ def test_packet_envelope(which):
         assert inside.sum() > 10
         X = np.cos(np.pi * xr[inside] / (2 * half))[None, :]
         assert np.abs(a[:, inside] - b[:, inside] * X).max() <= 1e-12 * peak
+
+
+@pytest.mark.parametrize("build, ratio", [
+    (lambda d: waves.rossby_packet(d, MODE, d0=0.10, envelope=False), 0.2136),
+    (lambda d: waves.yanai_packet(d, MODE, d0=0.10, envelope=False), math.sqrt(2.0) * math.pi ** -0.25 * math.exp(-0.5)),
+])
+def test_packet_peak_sea_level(build, ratio):
+    """d0 of the packets is the coefficient p₀/g, not their peak sea level
+    (module docstring). Measured 2026-12-18 at 0.25°, mode 1, no envelope:
+    peak/d0 = 0.21359 (j = 1 Rossby, P = 45 d) and 0.64400 (Yanai; the
+    analytic value is max ψ₁ = √2·π^{−1/4}e^{−1/2} = 0.64396). Bar 0.5% of
+    the ratio, which the grid sampling of the structure's peak sets."""
+    d = Domain(0.0, 120.0, -20.0, 20.0, 0.25, "equatorial", periodic_x=True)
+    s = build(d)
+    peak = np.abs(p_from_h(s.h, MODE)).max() / G
+    assert abs(peak / 0.10 - ratio) < 5e-3 * ratio

@@ -18,12 +18,19 @@ Book checks (recorded for the plan):
   Fig. 8.2: "multiplying the Φ structures by σ₀/σ"), and the Video 8.1a
   caption reads p₀/g = (σ₀/σ)cV₁/g = 10 cm. We follow the book: Rossby
   V = g·d0·ω/(σ₀c). For the Yanai wave (8.25) gives u₀ = i(ω/σ₀)Vψ₁/√2,
-  p₀ = cu₀ (derived here from the x-momentum and continuity equations; the
-  text's factor 0.64 at P = 15 d is ω/σ₀ = 0.62); so p₀/g = (ω/σ₀)cV/(√2 g)
-  = d0, V = √2 g d0 σ₀/(ωc). The Video 8.2a caption reads
-  p₀/g = (σ₀/σ)cV₀/(√2 g), which is inconsistent with (8.25). Ruling: follow
-  (8.25), so that d0 is the actual sea-level amplitude of the Yanai packet
-  (to be confirmed by Joy).
+  p₀ = cu₀ (derived here from the x-momentum and continuity equations); so
+  p₀/g = (ω/σ₀)cV/(√2 g) = d0, V = √2 g d0 σ₀/(ωc). The Video 8.2a caption
+  reads p₀/g = (σ₀/σ)cV₀/(√2 g), which is inconsistent with (8.25); the two
+  differ in V by (σ₀/ω)² ≈ 2.6 at P = 15 d. Ruling: follow (8.25) (to be
+  confirmed by Joy). The text's factor 0.64 at P = 15 d is not settled by
+  this: ω/σ₀ = 0.62, while the peak of ψ₁, √2·π^{−1/4}e^{−1/2} = 0.644,
+  matches it more closely.
+- d0 is the coefficient p₀/g, not the peak sea level of a packet. The
+  meridional structures peak below 1, so (measured at 0.25°, mode 1, no
+  envelope) the peak sea level is 0.21·d0 for the j = 1 Rossby packet at
+  P = 45 d and 0.64·d0 = max ψ₁·d0 for the Yanai packet (any P). The
+  dynamics are linear, so this sets only the amplitude, not the solution's
+  shape. ``cosine_bump`` and the Kelvin states do peak at d0.
 
 Initial states return an ``SWState`` (h = H + pH/c²) at C-grid positions in
 the extended domain.
@@ -233,7 +240,8 @@ def rossby_packet(domain: Domain, mode: Mode, period_days=45.0, lon_m=90.0, dlon
     """Equatorial Rossby packet of Video 8.1a: the real parts of (8.12) with
     ω = 2π/P, k = k⁽¹⁾ ("long") or k⁽²⁾ ("short") from (15.3b), amplitude
     p₀/g = (σ₀/ω)cV/g = d0 (σ₀ = (βc)^{1/2}; see the module docstring), times
-    the envelope cos(π(x − x_m)/Δx) for |x − x_m| < Δx/2 if ``envelope``."""
+    the envelope cos(π(x − x_m)/Δx) for |x − x_m| < Δx/2 if ``envelope``.
+    d0 is a coefficient: the peak sea level is 0.21·d0 at P = 45 d, j = 1."""
     _need_equatorial(domain, "rossby_packet")
     omega = 2.0 * math.pi / (period_days * _DAY)
     k = k_of_omega(omega, j, mode.c, BETA_EQ, branch)
@@ -246,7 +254,8 @@ def yanai_packet(domain: Domain, mode: Mode, period_days=15.0, lon_m=30.0, dlon=
                  envelope=True):
     """Yanai packet of Video 8.2a: (8.25) with k from (8.24) and
     p₀/g = (ω/σ₀)cV/(√2 g) = d0 (see the module docstring), times the
-    envelope if ``envelope``."""
+    envelope if ``envelope``. d0 is a coefficient: the peak sea level is
+    max ψ₁·d0 = 0.644·d0."""
     _need_equatorial(domain, "yanai_packet")
     omega = 2.0 * math.pi / (period_days * _DAY)
     k = yanai_k(omega, mode.c, BETA_EQ)
