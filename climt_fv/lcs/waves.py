@@ -20,8 +20,10 @@ Book checks (recorded for the plan):
   V = g·d0·ω/(σ₀c). For the Yanai wave (8.25) gives u₀ = i(ω/σ₀)Vψ₁/√2,
   p₀ = cu₀ (derived here from the x-momentum and continuity equations; the
   text's factor 0.64 at P = 15 d is ω/σ₀ = 0.62); so p₀/g = (ω/σ₀)cV/(√2 g)
-  = d0, V = √2 g d0 σ₀/(ωc). The extracted caption of Video 8.2a is garbled
-  at this ratio; we take the orientation that makes p₀/g the p amplitude.
+  = d0, V = √2 g d0 σ₀/(ωc). The Video 8.2a caption reads
+  p₀/g = (σ₀/σ)cV₀/(√2 g), which is inconsistent with (8.25). Ruling: follow
+  (8.25), so that d0 is the actual sea-level amplitude of the Yanai packet
+  (to be confirmed by Joy).
 
 Initial states return an ``SWState`` (h = H + pH/c²) at C-grid positions in
 the extended domain.
@@ -128,6 +130,12 @@ def free_wave_fields(xp, y, t, V, k, omega, j, c, beta):
 # ------------------------------------------------------------------ helpers
 
 
+def _need_equatorial(domain, what):
+    if domain.coriolis != "equatorial":
+        raise ValueError(f"{what} uses β = BETA_EQ and needs domain.coriolis == 'equatorial', "
+                         f"got {domain.coriolis!r}")
+
+
 def _grid(domain, mode):
     p = domain.params(mode)
     return p, geometry(p)
@@ -167,7 +175,9 @@ def coastal_kelvin(domain: Domain, mode: Mode, lon_m, dlon, d0=0.10, with_u=True
     """Kelvin wave on the southern wall (7.4a): p = g·d0·X(x)e^{−(y − y_wall)/R},
     u = p/c, R = c/|f| at the wall, X = cos(π(x − x_m)/Δx) for |x − x_m| < Δx/2."""
     p, g = _grid(domain, mode)
-    f_wall = abs(p.f0 + p.beta * (0.0 - p.y0))
+    f_wall = p.f0 + p.beta * (0.0 - p.y0)
+    if not f_wall > 0:
+        raise ValueError("a southern-wall Kelvin wave needs f > 0 at the wall (Northern Hemisphere)")
     R = mode.c / f_wall
     dx = dlon * _M_PER_DEG
 
@@ -185,6 +195,7 @@ def coastal_kelvin(domain: Domain, mode: Mode, lon_m, dlon, d0=0.10, with_u=True
 def equatorial_kelvin(domain: Domain, mode: Mode, lon_m, dlon, d0=0.102, with_u=True):
     """Equatorial Kelvin wave (8.3a): p = g·d0·X(x)e^{−η²/2}, η = y/R₀,
     R₀ = (c/β)^{1/2}, u = p/c, X the compact cosine of ``coastal_kelvin``."""
+    _need_equatorial(domain, "equatorial_kelvin")
     p, g = _grid(domain, mode)
     R0 = math.sqrt(mode.c / BETA_EQ)
     dx = dlon * _M_PER_DEG
@@ -223,6 +234,7 @@ def rossby_packet(domain: Domain, mode: Mode, period_days=45.0, lon_m=90.0, dlon
     ω = 2π/P, k = k⁽¹⁾ ("long") or k⁽²⁾ ("short") from (15.3b), amplitude
     p₀/g = (σ₀/ω)cV/g = d0 (σ₀ = (βc)^{1/2}; see the module docstring), times
     the envelope cos(π(x − x_m)/Δx) for |x − x_m| < Δx/2 if ``envelope``."""
+    _need_equatorial(domain, "rossby_packet")
     omega = 2.0 * math.pi / (period_days * _DAY)
     k = k_of_omega(omega, j, mode.c, BETA_EQ, branch)
     sigma0 = math.sqrt(BETA_EQ * mode.c)
@@ -235,6 +247,7 @@ def yanai_packet(domain: Domain, mode: Mode, period_days=15.0, lon_m=30.0, dlon=
     """Yanai packet of Video 8.2a: (8.25) with k from (8.24) and
     p₀/g = (ω/σ₀)cV/(√2 g) = d0 (see the module docstring), times the
     envelope if ``envelope``."""
+    _need_equatorial(domain, "yanai_packet")
     omega = 2.0 * math.pi / (period_days * _DAY)
     k = yanai_k(omega, mode.c, BETA_EQ)
     sigma0 = math.sqrt(BETA_EQ * mode.c)

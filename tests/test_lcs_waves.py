@@ -13,6 +13,8 @@ from climt_fv.shallow_water import SWState, geometry, tendency
 DAY = 86400.0
 C = 2.64
 MODE = Mode(C, 278.6)
+BAR_COASTAL_MEAS = 1.97e-2  # max at the window's kinked edges
+BAR_EQK_MEAS = 7.7e-4  # max at the window's kinked edges
 
 
 def test_hermite_orthonormal():
@@ -50,10 +52,9 @@ def test_dispersion_roundtrip():
     assert abs(oy**3 / C**2 - (ky**2 + BETA_EQ / C) * oy - BETA_EQ * ky) < 1e-10 * oy**3 / C**2
 
 
-@pytest.mark.parametrize("j,branch,P", [(1, "rossby", None), (2, "rossby", None),
-                                        (1, "gravity_east", None), (1, "gravity_west", None),
-                                        (0, "yanai", None)])
-def test_group_velocity_fd(j, branch, P):
+@pytest.mark.parametrize("j,branch", [(1, "rossby"), (2, "rossby"), (1, "gravity_east"),
+                                      (1, "gravity_west"), (0, "yanai")])
+def test_group_velocity_fd(j, branch):
     """(2k + β/ω)/(2ω/c² + βk/ω²) vs a centred difference of ω(k) with
     δk = 1e-4 k: measured rel. error ≤ 4e-10; bar 1e-6."""
     k = -2 * math.pi / 5.0e6 if branch in ("rossby", "gravity_west") else 2 * math.pi / 5.0e6
@@ -149,18 +150,75 @@ def test_bump_amplitude():
     assert not s.u.any() and not s.v.any()
 
 
+def _p_at_u(pc, g):
+    """Centre p linearly interpolated to the u faces, row by row."""
+    return np.array([np.interp(g.x_f, g.x_c, row) for row in pc])
+
+
 def test_coastal_kelvin_balance():
-    """u·c == p on the row next to the southern wall (exact in construction;
-    bar 1e-12 relative); p decays northward."""
+    """u·c against p (from s.h via p_from_h) interpolated to the u points on
+    the wall row: measured max error 1.97e-2 of the peak (linear interpolation
+    across the window's kinked edges at 0.25°); bar 1.5× that. p decays northward; f ≤ 0 at the wall
+    raises."""
     d = Domain(0.0, 40.0, 20.0, 40.0, 0.25, "beta")
     s = waves.coastal_kelvin(d, MODE, 20.0, 10.0)
     pc = p_from_h(s.h, MODE)
     g = geometry(d.params(MODE))
-    pp = d.params(MODE)
-    R = MODE.c / abs(pp.f0 + pp.beta * (0.0 - pp.y0))
-    dx = 10.0 * math.pi / 180.0 * 6.37e6
-    x_rel = g.x_f - d.x_of(20.0)
-    X = np.where(np.abs(x_rel) < dx / 2, np.cos(np.pi * x_rel / dx), 0.0)
-    p_u = G * 0.10 * X * math.exp(-g.y_c[0] / R)
-    np.testing.assert_allclose(s.u[0] * MODE.c, p_u, rtol=1e-12, atol=1e-15)
+    err = np.max(np.abs(s.u[0] * MODE.c - _p_at_u(pc, g)[0])) / pc.max()
+    assert err < 1.5 * BAR_COASTAL_MEAS
     assert pc[0].max() > pc[10].max() > 0
+    with pytest.raises(ValueError, match="f > 0"):
+        waves.coastal_kelvin(Domain(0.0, 40.0, -40.0, -20.0, 0.25, "beta"), MODE, 20.0, 10.0)
+
+
+def test_equatorial_kelvin_structure():
+    """Peak sea level d0·e^{−η²/2} = 0.102 m × 0.99975 on the rows next to the
+    equator (a v row, so the centres sit at η = (Δ/2)/R₀; to rounding, bar
+    1e-12 m); u·c matches p interpolated to u
+    points (measured max error 7.7e-4 of the peak, at the window edges; bar
+    1.5×); p symmetric
+    about y0 (exact, bar 1e-12 relative). Non-equatorial domains raise."""
+    d = Domain(0.0, 40.0, -10.0, 10.0, 0.25, "equatorial")
+    s = waves.equatorial_kelvin(d, MODE, 20.125, 10.0)
+    pc = p_from_h(s.h, MODE)
+    g = geometry(d.params(MODE))
+    j_eq = int(np.argmin(np.abs(g.y_c - d.params(MODE).y0)))
+    # the equator is a v row, so the nearest centres sit at η = (Δ/2)/R₀
+    R0 = math.sqrt(MODE.c / BETA_EQ)
+    eta = (g.y_c[j_eq] - d.params(MODE).y0) / R0
+    assert abs(pc.max() / G - 0.102 * math.exp(-0.5 * eta**2)) < 1e-12
+    assert pc.max() / G <= 0.102 and np.argmax(pc.max(axis=1)) in (j_eq, j_eq - 1, j_eq + 1)
+    err = np.max(np.abs(s.u * MODE.c - _p_at_u(pc, g))) / pc.max()
+    assert err < 1.5 * BAR_EQK_MEAS
+    np.testing.assert_allclose(pc, pc[::-1], rtol=0, atol=1e-12 * pc.max())
+    for fn, args in ((waves.equatorial_kelvin, (20.0, 10.0)), (waves.rossby_packet, ()),
+                     (waves.yanai_packet, ())):
+        with pytest.raises(ValueError, match="equatorial"):
+            fn(Domain(0.0, 40.0, -10.0, 10.0, 0.25, "beta"), MODE, *args)
+
+
+@pytest.mark.parametrize("which", ["rossby", "yanai"])
+def test_packet_envelope(which):
+    """envelope=True: u, v, p vanish for |x′| ≥ Δx/2 (measured ≤ 2e-16 of the
+    peak, from the edge column at |x′| = Δx/2 to rounding; bar 1e-12) and u
+    equals the unenveloped u on the face at x′ = 0 (exact; bar 1e-12); v, p
+    on the nearest centre column (x′ = Δ/2) equal the unenveloped fields
+    times cos(πx′/Δx)."""
+    d = Domain(0.0, 200.0, -15.0, 15.0, 0.5, "equatorial", periodic_x=True)
+    fn = waves.rossby_packet if which == "rossby" else waves.yanai_packet
+    lon_m, dlon = (90.0, 100.0) if which == "rossby" else (30.0, 60.0)
+    on, off = fn(d, MODE, lon_m=lon_m, dlon=dlon), fn(d, MODE, lon_m=lon_m, dlon=dlon, envelope=False)
+    g = geometry(d.params(MODE))
+    half = dlon * math.pi / 180.0 * 6.37e6 / 2
+    for xs, a, b in ((g.x_f, on.u, off.u), (g.x_c, on.v, off.v), (g.x_c, on.h, off.h)):
+        if a is on.h:
+            a, b = p_from_h(a, MODE), p_from_h(b, MODE)
+        xr = xs - d.x_of(lon_m)
+        outside = np.abs(xr) >= half
+        # the edge column sits at |x′| = Δx/2 to rounding, where cos gives ~1e-16
+        assert outside.any() and np.abs(a[:, outside]).max() <= 1e-12 * np.abs(b).max()
+        # x′ = 0 lies on a u face; centre fields are checked at the nearest column
+        i0 = [int(np.argmin(np.abs(xr)))]
+        X = np.cos(np.pi * xr[i0] / (2 * half))
+        b = b * X if xs is g.x_c else b
+        np.testing.assert_allclose(a[:, i0], b[:, i0], rtol=1e-12, atol=1e-12 * np.abs(b).max())
