@@ -59,3 +59,20 @@ def test_snapshot_hook_jax():
     assert cut.snapshots.shape == (4, p.ny)
     np.testing.assert_array_equal(np.asarray(cut.snapshots), np.asarray(full.snapshots.h[:, :, 0]))
 
+
+@pytest.mark.parametrize("nonlinear", [False, True])
+def test_gamma_h_parity(nonlinear):
+    """h damping γ_h > 0: the jitted tendency matches NumPy to 1e-12, and a
+    JAX run with γ_h passed through phys matches the NumPy run with it in p
+    (measured max relative difference ~1e-15)."""
+    from climt_fv.shallow_water import tendency
+    from tests.helpers import numpy_vs_jax
+
+    p = SWParams(nx=14, ny=11, Lx=1.4e6, Ly=1.65e6, nonlinear=nonlinear, gamma_h=5.0e-6)
+    s0 = _random_state(p)
+    numpy_vs_jax(tendency, (s0,), {"p": p})
+    p0 = dataclasses.replace(p, gamma_h=0.0)
+    dt = max_stable_dt(p)
+    got = run(_to_jax(s0), p0, dt, 12, check_every=4, phys=p.phys())
+    ref = run(s0, p, dt, 12, check_every=4)
+    assert_tree_allclose(got.state, ref.state, rtol=1e-12)

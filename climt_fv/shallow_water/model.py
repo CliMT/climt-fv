@@ -2,7 +2,7 @@
 
     du/dt = Cu − ∂B/∂x + τ_x/(ρ₀ h_u) − r u + Vu
     dv/dt = Cv − ∂B/∂y              − r v + Vv
-    dh/dt = −(∂U/∂x + ∂V/∂y)
+    dh/dt = −(∂U/∂x + ∂V/∂y)        − γ_h (h − H)
 
 with (Cu, Cv) the PV flux, B the Bernoulli function, (U, V) the mass fluxes
 and (Vu, Vv) the viscous terms of ``operators``; h_u is H in linear mode.
@@ -53,7 +53,7 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     ``forcing(t) -> SWState`` (e.g. for manufactured solutions) is added to
     the tendency if given; ``wind_scale`` multiplies the wind stress (a
     traced scalar under JAX, so gradients with respect to τ₀ flow through it);
-    ``phys`` (an ``SWPhys``; None means ``p.phys()``) supplies g′, H, r and A,
+    ``phys`` (an ``SWPhys``; None means ``p.phys()``) supplies g′, H, r, γ_h and A,
     and may hold traced scalars; wall-face tendencies are set to 0 last."""
     g = _geometry(p)
     ph = resolve_phys(p, phys)
@@ -68,7 +68,7 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     du = (Cu - _diff_to_faces(xp, B, -1, p.periodic_x, g.dx)
           + wind_scale * g.tau_u / (p.rho0 * h_u) - ph.r * u + Vu)
     dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - ph.r * v + Vv
-    dh = -divergence(U, V, p, g)
+    dh = -divergence(U, V, p, g) - ph.gamma_h * (h - ph.H)
     if forcing is not None:
         F = forcing(t)
         du, dv, dh = du + F.u, dv + F.v, dh + F.h
@@ -99,7 +99,7 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
 def max_stable_dt(p, safety=0.9, phys=None):
     """Largest stable RK3 time step, times ``safety``.
 
-    safety · min(√3/ω_max, 2.51/(r + 4A(1/dx² + 1/dy²))), with
+    safety · min(√3/ω_max, 2.51/(max(r, γ_h) + 4A(1/dx² + 1/dy²))), with
     ω_max = √(f_max² + 4g′H(1/dx² + 1/dy²)) the fastest C-grid inertia–gravity
     frequency and f_max = max |f| over the basin: RK3's limits on the
     imaginary axis (√3) and on the real axis (≈2.51). The nonlinear advective
@@ -123,13 +123,16 @@ def max_stable_dt(p, safety=0.9, phys=None):
     in the Munk cases (the Stommel cases have A = 0, so ω_max/r > 10³),
     outside that range.
 
-    g′, H, r and A come from ``phys`` if given (concrete floats)."""
+    r damps u and v, γ_h damps h − H; each acts on its own field, so the
+    real-axis rate takes the larger of the two, not their sum.
+
+    g′, H, r, γ_h and A come from ``phys`` if given (concrete floats)."""
     g = _geometry(p)
     ph = resolve_phys(p, phys)
     s = 1.0 / g.dx**2 + 1.0 / g.dy**2
     f_max = float(np.max(np.abs(g.f_v)))
     w_max = math.sqrt(f_max**2 + 4.0 * float(ph.gprime) * float(ph.H) * s)
-    damp = float(ph.r) + 4.0 * float(ph.A) * s
+    damp = max(float(ph.r), float(ph.gamma_h)) + 4.0 * float(ph.A) * s
     limit = math.sqrt(3.0) / w_max
     if damp > 0:
         limit = min(limit, 2.51 / damp)
@@ -251,7 +254,7 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     error.
 
     ``phys`` (an ``SWPhys`` of concrete scalars; None means ``p.phys()``)
-    replaces g′, H, r and A of ``p``. Under JAX it is passed to the chunk as
+    replaces g′, H, r, γ_h and A of ``p``. Under JAX it is passed to the chunk as
     traced float64 scalars, so runs that differ only in ``phys`` share one
     compiled chunk. ``snapshot(state) -> pytree`` is applied to each saved
     state on the host, and ``RunResult.snapshots`` stacks its outputs

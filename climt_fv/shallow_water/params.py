@@ -38,6 +38,7 @@ class SWParams:
     wind: str = "single"
     r: float = 2.0e-6
     A: float = 2.0e4
+    gamma_h: float = 0.0
     walls: str = "no-slip"
     nonlinear: bool = False
     pv_scheme: str = "energy"
@@ -58,7 +59,7 @@ class SWParams:
                 raise ValueError(f"{name} must be an integer, got {n!r}")
             if n < 4:
                 raise ValueError(f"{name} must be >= 4, got {getattr(self, name)!r}")
-        for name in ("r", "A"):
+        for name in ("r", "A", "gamma_h"):
             if not getattr(self, name) >= 0:
                 raise ValueError(f"{name} must be >= 0, got {getattr(self, name)!r}")
         if self.periodic_y and self.beta != 0:
@@ -66,7 +67,7 @@ class SWParams:
 
     def phys(self) -> "SWPhys":
         """The physical scalars of ``self`` as an ``SWPhys``."""
-        return SWPhys(gprime=self.gprime, H=self.H, r=self.r, gamma_h=0.0, A=self.A)
+        return SWPhys(gprime=self.gprime, H=self.H, r=self.r, gamma_h=self.gamma_h, A=self.A)
 
 
 class SWPhys(NamedTuple):
