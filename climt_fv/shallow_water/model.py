@@ -11,7 +11,8 @@ at every RK stage.
 
 ``run`` takes NumPy or JAX states. Under JAX one jitted chunk function (a
 ``lax.scan`` of at most ``check_every`` steps; ``p``, ``forcing`` and the
-chunk length static; state, dt and step counters traced) is reused for every
+chunk length static; state, dt, step counters, wind scale and the physical
+scalars ``SWPhys`` traced) is reused for every
 chunk of a run; between chunks the host checks that the fields are finite
 and h > 0, and takes snapshots.
 """
@@ -34,7 +35,7 @@ from climt_fv.shallow_water.operators import (
     pv_flux,
     viscous,
 )
-from climt_fv.shallow_water.params import SWParams, SWState, geometry
+from climt_fv.shallow_water.params import SWParams, SWPhys, SWState, geometry, resolve_phys
 
 
 @functools.lru_cache(maxsize=32)
@@ -46,25 +47,27 @@ def _geometry(p: SWParams):
 # ------------------------------------------------------------------ tendency
 
 
-def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0):
+def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     """(d/dt of ``state`` as an SWState, mass fluxes (U, V)).
 
     ``forcing(t) -> SWState`` (e.g. for manufactured solutions) is added to
     the tendency if given; ``wind_scale`` multiplies the wind stress (a
     traced scalar under JAX, so gradients with respect to τ₀ flow through it);
-    wall-face tendencies are set to 0 last."""
+    ``phys`` (an ``SWPhys``; None means ``p.phys()``) supplies g′, H, r and A,
+    and may hold traced scalars; wall-face tendencies are set to 0 last."""
     g = _geometry(p)
+    ph = resolve_phys(p, phys)
     u, v, h = state
     xp = namespace(u, v, h)
-    U, V = mass_fluxes(state, p)
-    q = potential_vorticity(state, p, g)
+    U, V = mass_fluxes(state, p, ph)
+    q = potential_vorticity(state, p, g, ph)
     Cu, Cv = pv_flux(q, U, V, p)
-    B = bernoulli(state, p)
-    Vu, Vv = viscous(u, v, p, g)
-    h_u = h_at_u(h, p) if p.nonlinear else p.H
+    B = bernoulli(state, p, ph)
+    Vu, Vv = viscous(u, v, p, g, ph)
+    h_u = h_at_u(h, p) if p.nonlinear else ph.H
     du = (Cu - _diff_to_faces(xp, B, -1, p.periodic_x, g.dx)
-          + wind_scale * g.tau_u / (p.rho0 * h_u) - p.r * u + Vu)
-    dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - p.r * v + Vv
+          + wind_scale * g.tau_u / (p.rho0 * h_u) - ph.r * u + Vu)
+    dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - ph.r * v + Vv
     dh = -divergence(U, V, p, g)
     if forcing is not None:
         F = forcing(t)
@@ -74,7 +77,7 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0):
     return SWState(du, dv, dh), (U, V)
 
 
-def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0):
+def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     """One SSP-RK3 step from time ``t``; returns (new state, step flux (U, V)).
 
     The pytree (state, t) is integrated with dt/dt = 1, so the three stages
@@ -83,7 +86,7 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0):
 
     def rhs(y):
         s, tt = y
-        tend, flux = tendency(s, p, tt, forcing, wind_scale)
+        tend, flux = tendency(s, p, tt, forcing, wind_scale, phys)
         return (tend, 1.0), flux
 
     (new, _), flux = ssp_rk3((state, t), rhs, dt)
@@ -93,7 +96,7 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0):
 # ------------------------------------------------------------------ stability
 
 
-def max_stable_dt(p, safety=0.9):
+def max_stable_dt(p, safety=0.9, phys=None):
     """Largest stable RK3 time step, times ``safety``.
 
     safety · min(√3/ω_max, 2.51/(r + 4A(1/dx² + 1/dy²))), with
@@ -118,12 +121,15 @@ def max_stable_dt(p, safety=0.9):
     slow gyre tests in ``test_sw_gyres`` run 10⁴–2·10⁵ steps at
     ``max_stable_dt(p)`` with ω_max/(r + 4A(1/dx² + 1/dy²)) = 2.5–76
     in the Munk cases (the Stommel cases have A = 0, so ω_max/r > 10³),
-    outside that range."""
+    outside that range.
+
+    g′, H, r and A come from ``phys`` if given (concrete floats)."""
     g = _geometry(p)
+    ph = resolve_phys(p, phys)
     s = 1.0 / g.dx**2 + 1.0 / g.dy**2
     f_max = float(np.max(np.abs(g.f_v)))
-    w_max = math.sqrt(f_max**2 + 4.0 * p.gprime * p.H * s)
-    damp = p.r + 4.0 * p.A * s
+    w_max = math.sqrt(f_max**2 + 4.0 * float(ph.gprime) * float(ph.H) * s)
+    damp = float(ph.r) + 4.0 * float(ph.A) * s
     limit = math.sqrt(3.0) / w_max
     if damp > 0:
         limit = min(limit, 2.51 / damp)
@@ -177,7 +183,7 @@ def _guard(n, finite, hmin, dt):
     )
 
 
-def _check_args(p, dt, nsteps, save_every, check_every):
+def _check_args(p, dt, nsteps, save_every, check_every, phys):
     if not isinstance(p, SWParams):
         raise TypeError(f"p must be SWParams, got {type(p).__name__}")
     for name, val in (("nsteps", nsteps), ("check_every", check_every), ("save_every", save_every)):
@@ -194,13 +200,17 @@ def _check_args(p, dt, nsteps, save_every, check_every):
     dt = float(dt)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {dt!r}")
-    limit = max_stable_dt(p, safety=1.0)
+    limit = max_stable_dt(p, safety=1.0, phys=phys)
     if dt > limit:
         raise ValueError(
             f"dt = {dt:.6g} s exceeds the stability limit max_stable_dt(p, safety=1.0) = "
-            f"{limit:.6g} s; use dt <= max_stable_dt(p) = {max_stable_dt(p):.6g} s."
+            f"{limit:.6g} s; use dt <= max_stable_dt(p) = {max_stable_dt(p, phys=phys):.6g} s."
         )
     return dt
+
+
+def _identity(state):
+    return state
 
 
 def _stack(xp, states, like):
@@ -209,8 +219,20 @@ def _stack(xp, states, like):
     return tree_map(lambda x: xp.zeros((0,) + x.shape, dtype=x.dtype), like)
 
 
+def _concrete_phys(p, phys):
+    """``phys`` (or ``p.phys()``) as an SWPhys of Python floats."""
+    phys = resolve_phys(p, phys)
+    if not isinstance(phys, SWPhys):
+        raise TypeError(f"phys must be SWPhys or None, got {type(phys).__name__}")
+    try:
+        return SWPhys(*(float(x) for x in phys))
+    except Exception as err:  # a tracer or a non-scalar
+        raise TypeError("phys must hold concrete scalars (Python floats or 0-d arrays); "
+                        "it is traced inside run, not passed in traced") from err
+
+
 def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
-        wind_scale=1.0):
+        wind_scale=1.0, phys=None, snapshot=None):
     """Advance ``state`` by ``nsteps`` RK3 steps of ``dt`` from t = 0.
 
     NumPy inputs run a Python loop; JAX inputs run a jitted ``lax.scan`` in
@@ -228,30 +250,41 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     to the initial state, or jit of ``run`` itself, raises a concretization
     error.
 
+    ``phys`` (an ``SWPhys`` of concrete scalars; None means ``p.phys()``)
+    replaces g′, H, r and A of ``p``. Under JAX it is passed to the chunk as
+    traced float64 scalars, so runs that differ only in ``phys`` share one
+    compiled chunk. ``snapshot(state) -> pytree`` is applied to each saved
+    state on the host, and ``RunResult.snapshots`` stacks its outputs
+    (default: the whole state).
+
     Raises ValueError before stepping if ``dt > max_stable_dt(p, safety=1.0)``,
     and FloatingPointError("step n: ...") if a field is non-finite or
     min(h) ≤ 0 at a check (at step 0 and at least every ``check_every``
     steps, so n is at most check_every steps after the failure). A transient
     h ≤ 0 that recovers between two checks goes unseen."""
-    dt = _check_args(p, dt, nsteps, save_every, check_every)
+    phys = _concrete_phys(p, phys)
+    dt = _check_args(p, dt, nsteps, save_every, check_every, phys)
+    if snapshot is None:
+        snapshot = _identity
     state = SWState(*state)
     use_jax = any(is_jax_array(x) for x in state)
     xp = namespace(*state)
     _guard(0, *_health(xp, state), dt)
     stops = _stop_points(nsteps, save_every, check_every)
     if use_jax:
-        return _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale)
+        return _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale, phys,
+                        snapshot)
 
     snaps, flux, n = [], None, 0
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         for stop in stops:
             while n < stop:
-                state, flux = step(state, p, dt, n * dt, forcing, wind_scale)
+                state, flux = step(state, p, dt, n * dt, forcing, wind_scale, phys)
                 n += 1
             _guard(n, *_health(np, state), dt)
             if save_every is not None and n % save_every == 0:
-                snaps.append(state)
-    snapshots = None if save_every is None else _stack(np, snaps, state)
+                snaps.append(snapshot(state))
+    snapshots = None if save_every is None else _stack(np, snaps, None if snaps else snapshot(state))
     return RunResult(state, snapshots, flux, nsteps * dt)
 
 
@@ -268,10 +301,10 @@ def _jax_chunk():
     import jax
     import jax.numpy as jnp
 
-    def chunk(state, flux, offset, n_active, dt, wind_scale, *, p, forcing, length):
+    def chunk(state, flux, offset, n_active, dt, wind_scale, phys, *, p, forcing, length):
         def body(carry, i):
             t = (offset + i).astype(jnp.float64) * dt
-            new = step(carry[0], p, dt, t, forcing, wind_scale)
+            new = step(carry[0], p, dt, t, forcing, wind_scale, phys)
             keep = i < n_active
             return tree_map(lambda a, b: jnp.where(keep, a, b), new, carry), None
 
@@ -282,7 +315,7 @@ def _jax_chunk():
     return jax.jit(chunk, static_argnames=("p", "forcing", "length"))
 
 
-def _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale):
+def _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale, phys, snapshot):
     import jax
     import jax.numpy as jnp
 
@@ -293,18 +326,19 @@ def _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale):
     gaps = [b - a for a, b in zip([0] + stops[:-1], stops)]
     length = max(gaps, default=1)
     state = SWState(*(jnp.asarray(x, dtype=jnp.float64) for x in state))
-    flux = tuple(jnp.zeros_like(x) for x in mass_fluxes(state, p))
+    flux = tuple(jnp.zeros_like(x) for x in mass_fluxes(state, p, phys))
     dt_j = jnp.asarray(dt, dtype=jnp.float64)
     ws = jnp.asarray(wind_scale, dtype=jnp.float64)
+    phys_j = SWPhys(*(jnp.asarray(x, dtype=jnp.float64) for x in phys))
     snaps, n = [], 0
     for stop in stops:
         state, flux, finite, hmin = chunk(
             state, flux, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64),
-            dt_j, ws, p=p, forcing=forcing, length=length)
+            dt_j, ws, phys_j, p=p, forcing=forcing, length=length)
         n = stop
         if not isinstance(finite, jax.core.Tracer):  # skipped under jax.grad
             _guard(n, finite, hmin, dt)
         if save_every is not None and n % save_every == 0:
-            snaps.append(state)
-    snapshots = None if save_every is None else _stack(jnp, snaps, state)
+            snaps.append(snapshot(state))
+    snapshots = None if save_every is None else _stack(jnp, snaps, None if snaps else snapshot(state))
     return RunResult(state, snapshots, flux if nsteps > 0 else None, nsteps * dt)

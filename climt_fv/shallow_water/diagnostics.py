@@ -16,7 +16,7 @@ import math
 import numpy as np
 
 from climt_fv.shallow_water.operators import corner_vorticity, h_at_q, h_at_u, h_at_v
-from climt_fv.shallow_water.params import SWParams, SWState, geometry
+from climt_fv.shallow_water.params import SWParams, SWState, geometry, resolve_phys
 
 __all__ = [
     "analytic_widths",
@@ -173,7 +173,7 @@ def total_mass(state, p: SWParams) -> float:
     return float(h.sum() * (p.Lx / p.nx) * (p.Ly / p.ny))
 
 
-def energy(state, p: SWParams) -> float:
+def energy(state, p: SWParams, phys=None) -> float:
     """Σ(½h_u u²)·ΔxΔy + Σ(½h_v v²)·ΔxΔy + Σ(½g′h²)·ΔxΔy (m⁵ s⁻²).
 
     Kinetic energy on the faces with h_u, h_v the model's thickness on faces
@@ -183,14 +183,15 @@ def energy(state, p: SWParams) -> float:
     energy his eq. (3) conserves; with u = 0 on wall faces it also equals
     Σ_centres h·½(avg_x u² + avg_y v²).
     The potential energy includes the rest state's ½g′H² per cell, a
-    constant under mass conservation."""
+    constant under mass conservation. g′ and H come from ``phys`` if given."""
+    ph = resolve_phys(p, phys)
     u, v, h = _np_state(state)
-    hu, hv = (h_at_u(h, p), h_at_v(h, p)) if p.nonlinear else (p.H, p.H)
-    e = (0.5 * hu * u**2).sum() + (0.5 * hv * v**2).sum() + (0.5 * p.gprime * h**2).sum()
+    hu, hv = (h_at_u(h, p), h_at_v(h, p)) if p.nonlinear else (ph.H, ph.H)
+    e = (0.5 * hu * u**2).sum() + (0.5 * hv * v**2).sum() + (0.5 * ph.gprime * h**2).sum()
     return float(e * (p.Lx / p.nx) * (p.Ly / p.ny))
 
 
-def potential_enstrophy(state, p: SWParams) -> float:
+def potential_enstrophy(state, p: SWParams, phys=None) -> float:
     """Σ ½·h_q·q²·ΔxΔy over all corners, q = (f + ζ)/h_q.
 
     Sadourny's (1975, p. 682) Z = ½Σ η²·avg_y(avg_x(P)), the quantity his
@@ -203,10 +204,11 @@ def potential_enstrophy(state, p: SWParams) -> float:
     the diagnostic sees the flow). In linear mode this is a diagnostic only,
     not a conserved quantity of the linear model: the linearised PV,
     (f + ζ)/H − f(h − H)/H², is not what is summed here. Every corner,
-    including wall corners, counts with the full ΔxΔy."""
+    including wall corners, counts with the full ΔxΔy. H comes from ``phys``
+    if given."""
     u, v, h = _np_state(state)
     g = geometry(p)
     zeta = corner_vorticity(u, v, p, g)
-    hq = h_at_q(h, p) if p.nonlinear else p.H
+    hq = h_at_q(h, p) if p.nonlinear else resolve_phys(p, phys).H
     q = (g.f_q + zeta) / hq
     return float((0.5 * hq * q**2).sum() * g.dx * g.dy)

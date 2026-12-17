@@ -64,6 +64,30 @@ class SWParams:
         if self.periodic_y and self.beta != 0:
             raise ValueError("periodic_y requires beta == 0 (f must be periodic in y)")
 
+    def phys(self) -> "SWPhys":
+        """The physical scalars of ``self`` as an ``SWPhys``."""
+        return SWPhys(gprime=self.gprime, H=self.H, r=self.r, gamma_h=0.0, A=self.A)
+
+
+class SWPhys(NamedTuple):
+    """The physical scalars a run may change without recompiling under JAX.
+
+    Each field is a Python float or a 0-d array: g′ (m s⁻²), H (m), r (s⁻¹),
+    gamma_h (s⁻¹, damping of h − H) and A (m² s⁻¹). ``SWParams.phys()``
+    gives the values of a parameter set; functions that take ``phys=None``
+    read these scalars from it instead of from ``p``."""
+
+    gprime: Any
+    H: Any
+    r: Any
+    gamma_h: Any
+    A: Any
+
+
+def resolve_phys(p, phys):
+    """``phys`` if given, else ``p.phys()``."""
+    return p.phys() if phys is None else phys
+
 
 class SWState(NamedTuple):
     """Prognostic fields: u (ny, nxu), v (nyv, nx), h (ny, nx)."""
@@ -128,11 +152,13 @@ def geometry(p: SWParams) -> SWGeometry:
     return SWGeometry(dx, dy, x_c, y_c, x_f, y_f, f_u, f_v, f_q, tau_u, wall_u, wall_v, grid)
 
 
-def rest_state(p: SWParams, xp=np) -> SWState:
-    """State at rest: u = v = 0, h = H (float64 arrays from ``xp``)."""
+def rest_state(p: SWParams, xp=np, phys=None) -> SWState:
+    """State at rest: u = v = 0, h = H (float64 arrays from ``xp``); H from
+    ``phys`` if given."""
     nxu, nyv = _face_counts(p)
+    H = resolve_phys(p, phys).H
     return SWState(
         u=xp.zeros((p.ny, nxu), dtype=xp.float64),
         v=xp.zeros((nyv, p.nx), dtype=xp.float64),
-        h=xp.full((p.ny, p.nx), p.H, dtype=xp.float64),
+        h=xp.full((p.ny, p.nx), H, dtype=xp.float64),
     )

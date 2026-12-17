@@ -27,6 +27,7 @@ import numpy as np
 
 from climt_fv._xp import namespace
 from climt_fv.flux import flux_divergence
+from climt_fv.shallow_water.params import resolve_phys
 
 
 # ------------------------------------------------------------------ helpers
@@ -117,11 +118,12 @@ def h_at_q(h, p):
     return _to_faces(xp, hx, -2, p.periodic_y, existing=True)
 
 
-def mass_fluxes(state, p):
+def mass_fluxes(state, p, phys=None):
     """(U, V) = (h_u u, h_v v); h_u = h_v = H when ``p.nonlinear`` is False."""
     if p.nonlinear:
         return h_at_u(state.h, p) * state.u, h_at_v(state.h, p) * state.v
-    return p.H * state.u, p.H * state.v
+    H = resolve_phys(p, phys).H
+    return H * state.u, H * state.v
 
 
 # ------------------------------------------------------------------ derivatives
@@ -157,7 +159,7 @@ def corner_vorticity(u, v, p, g):
     return zeta
 
 
-def potential_vorticity(state, p, g):
+def potential_vorticity(state, p, g, phys=None):
     """q at corners, (nyv, nxu): (f + ζ)/h_q when nonlinear, f/H when linear.
 
     h_q is ``h_at_q`` (mean of the existing cells around a corner) and ζ is
@@ -167,15 +169,15 @@ def potential_vorticity(state, p, g):
         zeta = corner_vorticity(state.u, state.v, p, g)
         return (xp.asarray(g.f_q) + zeta) / h_at_q(state.h, p)
     nyv, nxu = state.v.shape[-2], state.u.shape[-1]
-    return xp.broadcast_to(xp.asarray(g.f_q) / p.H, (nyv, nxu))
+    return xp.broadcast_to(xp.asarray(g.f_q) / resolve_phys(p, phys).H, (nyv, nxu))
 
 
-def bernoulli(state, p):
+def bernoulli(state, p, phys=None):
     """B at centres: g′h + ½(avg_x(u²) + avg_y(v²)) nonlinear, g′h linear.
 
     Sadourny's (1975, p. 682) H = P + ½(avg_x(u²) + avg_y(v²)), P = g′h."""
     xp = namespace(state.u, state.v, state.h)
-    B = p.gprime * state.h
+    B = resolve_phys(p, phys).gprime * state.h
     if not p.nonlinear:
         return B
     ke = 0.5 * (_to_centres(xp, state.u**2, -1, p.periodic_x)
@@ -228,7 +230,7 @@ def pv_flux(q, U, V, p):
 # ------------------------------------------------------------------ viscosity
 
 
-def viscous(u, v, p, g):
+def viscous(u, v, p, g, phys=None):
     """Laplacian viscosity A∇²u in vector-invariant form (spec §4.4).
 
     ∇²u = ∇(∇·u) − k × ∇ζ, as in MITgcm:
@@ -245,6 +247,7 @@ def viscous(u, v, p, g):
     dDdy = _diff_to_faces(xp, D, -2, p.periodic_y, g.dy)
     dzdy = flux_divergence(zeta, axis=-2, periodic=p.periodic_y) / g.dy
     dzdx = flux_divergence(zeta, axis=-1, periodic=p.periodic_x) / g.dx
-    Vu = _mask_walls(xp, p.A * (dDdx - dzdy), -1, p.periodic_x)
-    Vv = _mask_walls(xp, p.A * (dDdy + dzdx), -2, p.periodic_y)
+    A = resolve_phys(p, phys).A
+    Vu = _mask_walls(xp, A * (dDdx - dzdy), -1, p.periodic_x)
+    Vv = _mask_walls(xp, A * (dDdy + dzdx), -2, p.periodic_y)
     return Vu, Vv
