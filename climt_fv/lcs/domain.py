@@ -45,53 +45,57 @@ _SPONGES = {"book": BOOK_SPONGE, "smooth": SMOOTH_SPONGE}
 MIN_CELLS_PER_DEFORMATION_RADIUS = 3.1
 """Fewest cells per deformation radius c/|f| (at the poleward interior edge)
 at which a coastal Kelvin wave keeps its speed and offshore decay within the
-bars of gate 5 (tests/test_lcs_wave_gates.py: speed 0.50%, e-fold 0.87%, each
-1.5× the error of Video 7.4a at 0.25°).
+bars of gate 5 (tests/test_lcs_wave_gates.py, Video 7.4a at 0.25°: speed
+−0.108% to −0.036%, e-fold |err| ≤ 0.87%).
 
 Measured 2026-12-17 on the 7.4a set-up at res = 0.25°, moving the f-plane
-(and the wall) in latitude to change c/f; relative errors:
+(and the wall) in latitude to change c/f; relative errors (speed: the
+x-centroid of p² on the wall row):
 
-| wall lat. | cells per c/f | speed   | e-fold  |
-|-----------|---------------|---------|---------|
-| 5°N       | 7.50          | −0.114% | −0.171% |
-| 7.5°N     | 5.01          | −0.203% | −0.285% |
-| 10°N      | 3.76          | −0.333% | −0.580% |
-| 11°N      | 3.43          | −0.392% | −0.704% |
-| 12°N      | 3.14          | −0.457% | −0.831% |
-| 12.5°N    | 3.02          | −0.492% | −0.901% |
-| 13°N      | 2.91          | −0.528% | −0.976% |
-| 15°N      | 2.53          | −0.686% | −1.30%  |
-| 20°N      | 1.91          | −1.16%  | −2.31%  |
-| 30°N      | 1.31          | −2.40%  | −5.06%  |
+| wall lat. | cells per c/f | speed    | e-fold  |
+|-----------|---------------|----------|---------|
+| 5°N       | 7.50          | −0.0730% | −0.171% |
+| 7.5°N     | 5.01          | −0.0725% | −0.285% |
+| 10°N      | 3.76          | −0.0723% | −0.580% |
+| 11°N      | 3.43          | −0.0721% | −0.704% |
+| 12°N      | 3.14          | −0.0719% | −0.831% |
+| 12.5°N    | 3.02          | −0.0717% | −0.901% |
+| 13°N      | 2.91          | −0.0716% | −0.976% |
+| 15°N      | 2.53          | −0.0711% | −1.30%  |
+| 20°N      | 1.91          | −0.0701% | −2.31%  |
+| 30°N      | 1.31          | −0.0605% | −5.06%  |
 
-The e-fold error reaches its bar first, between 3.14 and 3.02 cells (3.07 by
-linear interpolation); the constant rounds that up. The res sweep of the gate
-(0.94, 1.88, 3.76 cells at 1°, 0.5°, 0.25°: e-fold −7.9%, −2.1%, −0.58%)
-agrees with the latitude sweep at equal cells."""
+The speed error is set by the packet's cells in x, not by c/f, and stays in
+its bar throughout. The e-fold error reaches its bar between 3.14 and 3.02
+cells (3.07 by linear interpolation); the constant rounds that up. The res
+sweep of the gate (0.94, 1.88, 3.76 cells at 1°, 0.5°, 0.25°: e-fold −7.9%,
+−2.1%, −0.58%) agrees with the latitude sweep at equal cells."""
 
 MIN_CELLS_PER_EQUATORIAL_RADIUS = 11.0
 """Fewest cells per equatorial deformation radius R₀ = (c/β)^{1/2} at which an
 equatorial Kelvin wave keeps its speed and meridional decay within the bars of
-gate 5 (speed 0.079%, R₀ 0.094%, each 1.5× the error of Video 8.3a at 0.25°).
+gate 5 (Video 8.3a at 0.25°: speed −0.0278% to −0.0093%, R₀ |err| ≤ 0.094%).
 
 Measured 2026-12-17 on the 8.3a set-up at res = 0.25°, changing c to change
-R₀; relative errors:
+R₀; relative errors (speed: the x-centroid of p² over |y| ≤ R₀):
 
 | c (m s⁻¹) | cells per R₀ | speed    | R₀       |
 |-----------|--------------|----------|----------|
-| 0.283     | 4.0          | −0.413%  | −0.350%  |
-| 0.637     | 6.0          | −0.188%  | −0.308%  |
-| 1.132     | 8.0          | −0.106%  | −0.155%  |
-| 1.433     | 9.0          | −0.0875% | −0.124%  |
-| 1.596     | 9.5          | −0.0800% | −0.108%  |
-| 1.769     | 10.0         | −0.0734% | −0.0939% |
-| 1.950     | 10.5         | −0.0673% | −0.0936% |
-| 2.140     | 11.0         | −0.0621% | −0.0784% |
-| 2.650     | 12.24        | −0.0529% | −0.0624% |
+| 0.283     | 4.0          | +0.0356% | −0.350%  |
+| 0.637     | 6.0          | −0.0310% | −0.308%  |
+| 1.132     | 8.0          | −0.0166% | −0.155%  |
+| 1.433     | 9.0          | −0.0180% | −0.124%  |
+| 1.596     | 9.5          | −0.0182% | −0.108%  |
+| 1.769     | 10.0         | −0.0183% | −0.0939% |
+| 1.950     | 10.5         | −0.0183% | −0.0936% |
+| 2.140     | 11.0         | −0.0184% | −0.0784% |
+| 2.650     | 12.24        | −0.0185% | −0.0624% |
 
-Both errors are within their bars from 11 cells up; at 10–10.5 cells the R₀
-error sits on its bar. Mode 1 at 0.25° has 12.2 cells; at 0.5° it has 6.1
-(errors 0.21% and 0.29%, past the bars)."""
+The speed leaves its bar below 8 cells; the R₀ error sits on its bar at
+10–10.5 cells and is inside it from 11 cells up, which sets the constant.
+Mode 1 at 0.25° has 12.2 cells; at 0.5° it has 6.1 (R₀ error 0.29%, past
+the bar)."""
+
 _CORIOLIS = ("f", "beta", "equatorial")
 _DAY = 86400.0
 
