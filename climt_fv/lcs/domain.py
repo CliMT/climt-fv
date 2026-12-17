@@ -41,12 +41,67 @@ BOOK_SPONGE = (20.0, ((500.0 * _KM, 1.0 / (86.2 * _KM)), (1500.0 * _KM, 1.0 / (7
 SMOOTH_SPONGE = (40.0, ((500.0 * _KM, 1.0 / (500.0 * _KM)), (4000.0 * _KM, 1.0 / (2000.0 * _KM))))
 """The smoothed variant some equatorial runs use: L_d = 40°, gentler ramps."""
 _SPONGES = {"book": BOOK_SPONGE, "smooth": SMOOTH_SPONGE}
+
+MIN_CELLS_PER_DEFORMATION_RADIUS = 3.1
+"""Fewest cells per deformation radius c/|f| (at the poleward interior edge)
+at which a coastal Kelvin wave keeps its speed and offshore decay within the
+bars of gate 5 (tests/test_lcs_wave_gates.py: speed 0.50%, e-fold 0.87%, each
+1.5× the error of Video 7.4a at 0.25°).
+
+Measured 2026-12-17 on the 7.4a set-up at res = 0.25°, moving the f-plane
+(and the wall) in latitude to change c/f; relative errors:
+
+| wall lat. | cells per c/f | speed   | e-fold  |
+|-----------|---------------|---------|---------|
+| 5°N       | 7.50          | −0.114% | −0.171% |
+| 7.5°N     | 5.01          | −0.203% | −0.285% |
+| 10°N      | 3.76          | −0.333% | −0.580% |
+| 11°N      | 3.43          | −0.392% | −0.704% |
+| 12°N      | 3.14          | −0.457% | −0.831% |
+| 12.5°N    | 3.02          | −0.492% | −0.901% |
+| 13°N      | 2.91          | −0.528% | −0.976% |
+| 15°N      | 2.53          | −0.686% | −1.30%  |
+| 20°N      | 1.91          | −1.16%  | −2.31%  |
+| 30°N      | 1.31          | −2.40%  | −5.06%  |
+
+The e-fold error reaches its bar first, between 3.14 and 3.02 cells (3.07 by
+linear interpolation); the constant rounds that up. The res sweep of the gate
+(0.94, 1.88, 3.76 cells at 1°, 0.5°, 0.25°: e-fold −7.9%, −2.1%, −0.58%)
+agrees with the latitude sweep at equal cells."""
+
+MIN_CELLS_PER_EQUATORIAL_RADIUS = 11.0
+"""Fewest cells per equatorial deformation radius R₀ = (c/β)^{1/2} at which an
+equatorial Kelvin wave keeps its speed and meridional decay within the bars of
+gate 5 (speed 0.079%, R₀ 0.094%, each 1.5× the error of Video 8.3a at 0.25°).
+
+Measured 2026-12-17 on the 8.3a set-up at res = 0.25°, changing c to change
+R₀; relative errors:
+
+| c (m s⁻¹) | cells per R₀ | speed    | R₀       |
+|-----------|--------------|----------|----------|
+| 0.283     | 4.0          | −0.413%  | −0.350%  |
+| 0.637     | 6.0          | −0.188%  | −0.308%  |
+| 1.132     | 8.0          | −0.106%  | −0.155%  |
+| 1.433     | 9.0          | −0.0875% | −0.124%  |
+| 1.596     | 9.5          | −0.0800% | −0.108%  |
+| 1.769     | 10.0         | −0.0734% | −0.0939% |
+| 1.950     | 10.5         | −0.0673% | −0.0936% |
+| 2.140     | 11.0         | −0.0621% | −0.0784% |
+| 2.650     | 12.24        | −0.0529% | −0.0624% |
+
+Both errors are within their bars from 11 cells up; at 10–10.5 cells the R₀
+error sits on its bar. Mode 1 at 0.25° has 12.2 cells; at 0.5° it has 6.1
+(errors 0.21% and 0.29%, past the bars)."""
 _CORIOLIS = ("f", "beta", "equatorial")
 _DAY = 86400.0
 
 
 def _deg_to_m(deg):
     return deg * (RE * math.pi / 180.0)
+
+
+def _lat_label(lat):
+    return f"{abs(lat):g}°{'N' if lat >= 0 else 'S'}"
 
 
 # ------------------------------------------------------------------ modes
@@ -299,12 +354,64 @@ class Domain:
 
     # -------------------------------------------------- regime checks
 
+    def _resolution_warnings(self, mode):
+        cell = _deg_to_m(self.res)
+        if self.coriolis == "equatorial":
+            R0 = math.sqrt(mode.c / BETA_EQ)
+            cells = R0 / cell
+            if cells < MIN_CELLS_PER_EQUATORIAL_RADIUS:
+                return [f"the equatorial deformation radius R₀ = (c/β)^½ = {R0 / _KM:.0f} km is "
+                        f"{cells:.1f} cells of {self.res:g}°, fewer than the "
+                        f"{MIN_CELLS_PER_EQUATORIAL_RADIUS:g} at which equatorial Kelvin waves keep "
+                        "their speed and meridional decay within the validated bars; use a finer res."]
+            return []
+        th = math.radians(self._theta0)
+        f0 = 2.0 * OMEGA * math.sin(th)
+        if self.coriolis == "f":
+            lat, f = self._theta0, f0
+        else:
+            beta, y0 = 2.0 * OMEGA * math.cos(th) / RE, self._y_row(self._theta0)
+            edges = ((self.lat_s, f0 + beta * (0.0 - y0)),
+                     (self.lat_n, f0 + beta * (_deg_to_m(self.lat_n - self.lat_s) - y0)))
+            lat, f = max(edges, key=lambda e: abs(e[1]))
+        if f == 0.0:
+            return []
+        R = mode.c / abs(f)
+        cells = R / cell
+        if cells >= MIN_CELLS_PER_DEFORMATION_RADIUS:
+            return []
+        where = "" if self.coriolis == "f" else ", or move the poleward edge equatorward"
+        return [f"the deformation radius c/|f| = {R / _KM:.0f} km at {_lat_label(lat)} is "
+                f"{cells:.1f} cells of {self.res:g}°, fewer than the {MIN_CELLS_PER_DEFORMATION_RADIUS:g} "
+                "at which coastal Kelvin waves keep their speed and offshore decay within the "
+                f"validated bars; use a finer res{where}."]
+
+    def _sponge_warnings(self):
+        if not (self.open_west or self.open_east):
+            return []
+        L_d, ramps = _SPONGES[self.sponge]
+        book_L, book_ramps = BOOK_SPONGE
+        reach = max(xj for xj, _ in ramps)
+        book_reach = max(xj for xj, _ in book_ramps)
+        if L_d >= book_L and reach >= book_reach:
+            return []
+        return [f"the {self.sponge!r} sponge ({L_d:g}° wide, damping over {reach / _KM:.0f} km) is "
+                f"narrower than the book's ({book_L:g}°, {book_reach / _KM:.0f} km): waves leaving "
+                "the open side may reflect more than with the book's sponge."]
+
     def regime_warnings(self, mode: Mode, nu_h: float = 0.0, winds=()) -> list:
         """Plain-language warnings about a run's set-up (empty when none apply).
 
-        Wind patches: a patch that reaches into a sponge is damped there,
-        and one that misses the interior forces nothing that is shown."""
-        out = []
+        - Resolution: the deformation radius c/|f| at the poleward interior
+          edge ("f", "beta"; f is constant on the f-plane) below
+          ``MIN_CELLS_PER_DEFORMATION_RADIUS`` cells, or R₀ = (c/β)^{1/2}
+          ("equatorial") below ``MIN_CELLS_PER_EQUATORIAL_RADIUS`` cells. Below
+          these, Kelvin-wave speeds and decay scales are off by more than the
+          measured bars of gate 5.
+        - A sponge narrower (L_d or ramp reach) than the book's, on an open side.
+        - Wind patches: a patch that reaches into a sponge is damped there,
+          and one that misses the interior forces nothing that is shown."""
+        out = self._resolution_warnings(mode) + self._sponge_warnings()
         x_lo, x_hi = self.x_of(self.lon_w), self.x_of(self.lon_e)
         y_lo, y_hi = 0.0, _deg_to_m(self.lat_n - self.lat_s)
         Lx = _deg_to_m(self._lon_E - self._lon_W)

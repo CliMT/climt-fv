@@ -111,7 +111,9 @@ def test_wind_in_degrees():
 
 
 def test_wind_patch_warnings():
-    d = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "beta", open_west=True, open_east=True)
+    # Equatorial β, so that the resolution check (R₀ is 12 cells at 0.25°) stays quiet; on a
+    # mid-latitude β-plane up to 20°N, c/|f| at the poleward edge is only 1.9 cells.
+    d = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial", open_west=True, open_east=True)
     inside = d.wind("x", lon_m=70.0, dlon=20.0, lat_m=5.0, dlat=10.0)
     assert d.regime_warnings(MODE1, winds=(inside,)) == []
     into = d.wind("x", lon_m=105.0, dlon=20.0)  # 95–115°E; sponge from 106.5°E
@@ -125,7 +127,7 @@ def test_wind_patch_warnings():
     msgs = d.regime_warnings(MODE1, winds=(out_y,))
     assert len(msgs) == 1 and "outside" in msgs[0]
     # A closed basin has no sponge to reach.
-    closed = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "beta")
+    closed = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial")
     assert closed.regime_warnings(MODE1, winds=(d.wind("x"),)) == []
 
 
