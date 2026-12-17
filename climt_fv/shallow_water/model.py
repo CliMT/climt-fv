@@ -5,7 +5,9 @@
     dh/dt = −(∂U/∂x + ∂V/∂y)        − γ_h (h − H)
 
 with (Cu, Cv) the PV flux, B the Bernoulli function, (U, V) the mass fluxes
-and (Vu, Vv) the viscous terms of ``operators``; h_u is H in linear mode.
+and (Vu, Vv) the viscous terms of ``operators``; h_u is H in linear mode;
+plus, from ``p.winds``, Σ T(t) τ/(ρ₀ h_face) on u (τˣ) or v (τʸ), and from
+``p.sponges``, −c σ u and −c σ (h − H) with c = √(g′H) (book eq. C.3).
 Wall-face tendencies are exactly 0, so the normal velocity on a wall stays 0
 at every RK stage.
 
@@ -30,6 +32,7 @@ from climt_fv.shallow_water.operators import (
     bernoulli,
     divergence,
     h_at_u,
+    h_at_v,
     mass_fluxes,
     potential_vorticity,
     pv_flux,
@@ -69,6 +72,18 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
           + wind_scale * g.tau_u / (p.rho0 * h_u) - ph.r * u + Vu)
     dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - ph.r * v + Vv
     dh = -divergence(U, V, p, g) - ph.gamma_h * (h - ph.H)
+    if g.tau_terms:
+        h_v = h_at_v(h, p) if p.nonlinear else ph.H
+        for comp, tau, time, omega in g.tau_terms:
+            T = xp.sin(omega * t) if time == "sin" else 1.0
+            if comp == "x":
+                du = du + wind_scale * T * tau / (p.rho0 * h_u)
+            else:
+                dv = dv + wind_scale * T * tau / (p.rho0 * h_v)
+    if p.sponges:
+        c = xp.sqrt(ph.gprime * ph.H)
+        du = du - c * g.sponge_u * u
+        dh = dh - c * g.sponge_h * (h - ph.H)
     if forcing is not None:
         F = forcing(t)
         du, dv, dh = du + F.u, dv + F.v, dh + F.h
@@ -124,7 +139,8 @@ def max_stable_dt(p, safety=0.9, phys=None):
     outside that range.
 
     r damps u and v, γ_h damps h − H; each acts on its own field, so the
-    real-axis rate takes the larger of the two, not their sum.
+    real-axis rate takes the larger of the two, not their sum. A sponge adds
+    c·max(sponge) (c = √(g′H)) to the rate of u and of h − H.
 
     g′, H, r, γ_h and A come from ``phys`` if given (concrete floats)."""
     g = _geometry(p)
@@ -132,7 +148,10 @@ def max_stable_dt(p, safety=0.9, phys=None):
     s = 1.0 / g.dx**2 + 1.0 / g.dy**2
     f_max = float(np.max(np.abs(g.f_v)))
     w_max = math.sqrt(f_max**2 + 4.0 * float(ph.gprime) * float(ph.H) * s)
-    damp = max(float(ph.r), float(ph.gamma_h)) + 4.0 * float(ph.A) * s
+    c = math.sqrt(float(ph.gprime) * float(ph.H))
+    sp_u = c * float(np.max(g.sponge_u)) if p.sponges else 0.0
+    sp_h = c * float(np.max(g.sponge_h)) if p.sponges else 0.0
+    damp = max(float(ph.r) + sp_u, float(ph.gamma_h) + sp_h) + 4.0 * float(ph.A) * s
     limit = math.sqrt(3.0) / w_max
     if damp > 0:
         limit = min(limit, 2.51 / damp)

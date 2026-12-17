@@ -11,7 +11,17 @@ from climt_fv.shallow_water.diagnostics import (
     transport_streamfunction,
 )
 from climt_fv.shallow_water.model import RunResult, max_stable_dt, run, step, tendency
-from climt_fv.shallow_water.params import SWGeometry, SWParams, SWPhys, SWState, geometry, rest_state
+from climt_fv.shallow_water.params import (
+    SpongeSpec,
+    SWGeometry,
+    SWParams,
+    SWPhys,
+    SWState,
+    WindSpec,
+    geometry,
+    rest_state,
+    wind_profile,
+)
 
 __all__ = [
     "RunResult",
@@ -19,6 +29,8 @@ __all__ = [
     "SWParams",
     "SWPhys",
     "SWState",
+    "SpongeSpec",
+    "WindSpec",
     "analytic_widths",
     "boundary_current_width",
     "energy",
@@ -33,4 +45,5 @@ __all__ = [
     "tendency",
     "total_mass",
     "transport_streamfunction",
+    "wind_profile",
 ]
