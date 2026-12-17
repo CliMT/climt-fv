@@ -13,7 +13,7 @@ the [design spec](docs/superpowers/specs/2026-12-12-climt-fv-design.md).
 From GitHub, pinned to a release tag (valid once the repository is public):
 
 ```bash
-pip install "git+https://github.com/CliMT/climt-fv@v0.1.0"
+pip install "git+https://github.com/CliMT/climt-fv@v0.2.0"
 ```
 
 Or from a clone (a PyPI release comes later):
@@ -48,6 +48,28 @@ Complete examples, with `--L`, `--days` and `--plot` options:
 `examples/deformational_flow.py` (Nair–Lauritzen non-divergent flow, Lauritzen
 et al. 2012).
 
+## LCS layer
+
+`climt_fv.lcs` sets up the linear continuously stratified (LCS) model of
+McCreary & Shetye's North Indian Ocean book: each vertical mode is a linear
+1½-layer shallow-water run on a lat-lon `Domain`, with open sides closed by
+sponges (`BOOK_SPONGE` or `SMOOTH_SPONGE`). `run_modes` steps several modes to
+common frame times, and `climt_fv.lcs.waves` builds the free-wave initial
+states (Kelvin waves, Rossby and Yanai packets). An equatorial Kelvin wave of
+the first baroclinic mode:
+
+```python
+from climt_fv.lcs import MODE1, Domain, equatorial_kelvin, run_mode
+
+dom = Domain(0.0, 80.0, -20.0, 20.0, 0.5, "equatorial")       # 0–80°E, 20°S–20°N, 0.5°
+res = run_mode(dom, MODE1, equatorial_kelvin(dom, MODE1, 20.0, 20.0),
+               frame_interval=86400.0, n_frames=20, backend="numpy")
+print(res.frames[0]["d"].shape)      # (20, 80, 160): daily sea level (m)
+```
+
+The shallow-water core also gained general wind stress (`WindSpec`), damping
+of h, a free Coriolis reference latitude and sponges.
+
 ## Status
 
 Milestone 1 ([plan](docs/superpowers/plans/2026-12-12-climt-fv-milestone-1.md)).
@@ -69,6 +91,22 @@ The rotating shallow-water core (version 0.1.0) passes these tests:
   round-off, energy conserved to time-stepping error (`tests/test_sw_nonlinear.py`).
 - JAX: parity with NumPy for tendencies and runs, finite gradients through a run
   (`tests/test_sw_model_jax.py`).
+
+The LCS layer (version 0.2.0) passes these gates:
+
+- Damping: h damping γ_h and u damping r decay as the RK3 amplification factor
+  predicts (`tests/test_sw_damping.py`).
+- Ekman drift and inertial oscillation under uniform stress, to RK3's amplitude
+  loss (`tests/test_sw_wind.py`).
+- Sponge reflection: the smooth sponge reflects 1.2% of the 45-day Rossby packet
+  at an open west side and 2.7% of the equatorial Kelvin wave; the book sponge
+  reflects 8.4% and 0.05%, above the 5% target for the Rossby packet only
+  (`tests/test_lcs_wave_gates.py`).
+- Kelvin waves: coastal and equatorial speed and offshore e-folding scale, within
+  0.6% at 0.25° (`tests/test_lcs_wave_gates.py`).
+- Group velocity: j = 1 Rossby (−2.8%, the packet's own spread of wavenumbers;
+  −0.07% for a broad envelope) and Yanai (+0.3%) packets at 0.25°
+  (`tests/test_lcs_wave_gates.py`).
 
 Not yet validated: transport against CAM-FV (validation suite pending); Rossby
 adjustment, enstrophy conservation and the Fofonoff gyre (planned).
