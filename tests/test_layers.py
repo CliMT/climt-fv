@@ -20,8 +20,13 @@ def _is_module(name):
     parts = name.split(".")[1:]
     if len(parts) == 1 and parts[0] in LAYERS:
         return True
-    path = PACKAGE.joinpath(*parts)
-    return path.is_dir() or path.with_suffix(".py").is_file()
+    # Compared with the directory listing, since is_dir() and is_file() ignore case on some filesystems.
+    parent = PACKAGE
+    for part in parts:
+        if not parent.is_dir() or part not in {p.stem for p in parent.iterdir() if p.is_dir() or p.suffix == ".py"}:
+            return False
+        parent = parent / part
+    return True
 
 
 def _imports(path):
@@ -95,6 +100,7 @@ import os
 import climt_fv.flux
 import climt_fv.grids.latlon as latlon
 from climt_fv.lcs.domain import Domain
+from climt_fv.lcs import Domain
 from climt_fv import transport, HALO
 from climt_fv import driver
 from climt_fv.shallow_water import params
@@ -111,7 +117,7 @@ def late():
     path.parent.mkdir(parents=True)
     path.write_text(source, encoding="utf-8")
     assert _imports(path) == {
-        "climt_fv", "climt_fv.flux", "climt_fv.grids.latlon", "climt_fv.lcs.domain", "climt_fv.transport",
-        "climt_fv.driver", "climt_fv.shallow_water.params", "climt_fv.lcs.waves", "climt_fv.cgrid",
-        "climt_fv.planet", "climt_fv.limiters",
+        "climt_fv", "climt_fv.flux", "climt_fv.grids.latlon", "climt_fv.lcs", "climt_fv.lcs.domain",
+        "climt_fv.transport", "climt_fv.driver", "climt_fv.shallow_water.params", "climt_fv.lcs.waves",
+        "climt_fv.cgrid", "climt_fv.planet", "climt_fv.limiters",
     }
