@@ -20,7 +20,6 @@ document records the decisions.
 - **Momentum:** the model carries A = r cos φ (u + Ω r cos φ), the axial angular momentum per unit mass, and B = r v.
 - **Conservation:** in the continuous equations mass, energy, angular momentum and potential vorticity (for uniform composition). In
   the discrete model, mass, energy and angular momentum together, exactly in space, for all four models. Angular momentum is also exact in time.
-  **The discrete form shown is wrong next to the poles and needs a repair first (§6).**
 - **One system:** two switches give the four models, with no second code path. The quasi-hydrostatic model needs no equation for w.
 
 ## 2. Notation
@@ -159,9 +158,11 @@ h_c, both ways.
   models (*measured*: below 10⁻¹⁶ of the summed terms, on random states over terrain).
 - *Against:* it does not control potential enstrophy, as the vector-invariant form can. `cgrid` needs these operators; the
   existing Sadourny ones stay for the shallow-water model. Long runs near the grid scale and rest over mountains are untested.
-- *Defect:* for flow across a pole the error in ∂v/∂t on the first row edge grows as 1/Δφ (*measured*: 1.5, 3.3 and 6.7 U²/a at 16, 32 and 64 rows). The parallel work on
-  horizontal grids found it and reports a repair, tested in shallow water only, that keeps both budgets. **Gate:** the shallow-water phase on the sphere must show the
-  repaired form converging for flow over the poles, with both budgets at round-off, before any 3-D code depends on it.
+- *Next to the poles* the plain averages are wrong for flow that crosses a pole, by an error that grows as 1/Δφ. Three changes repair it and leave both budgets exact:
+  the face value R₁R₂(ū/R̄ + Ω) for A, a zonal flux of A in the polar row that does no work, and v² weighted by edge length in the kinetic energy.
+  *Measured* in the 3-D prototype for smooth flow across the poles: the ∂v/∂t error falls with resolution. The ∂u/∂t error in the polar row
+  is bounded but does not shrink, at about half that of `cgrid`'s vector-invariant operators. **Gate:** the shallow-water phase on the sphere must confirm this with the
+  polar filter and in long runs, with both budgets at round-off, before any 3-D code depends on it.
 - *Fallback:* the vector-invariant form in A and B keeps everything else in this document and conserves energy. Its spurious torque is
   second order in smooth flow: *measured* 8×10⁻⁵ N m⁻² on Earth and 1×10⁻³ N m⁻² on Titan at 64 × 32 × 30.
 
@@ -258,5 +259,5 @@ claiming it is new.
 
 ## 12. Left to the next phases
 
-The repair of §6's momentum form next to the poles, and its stability in long runs near the grid scale (shallow water on the sphere); the torque inside the
+§6's momentum form with the polar filter, and its stability in long runs near the grid scale (shallow water on the sphere); the torque inside the
 acoustic sub-steps, off-centring, divergence damping and sub-step count (vertical slice); rest over mountains (vertical slice).

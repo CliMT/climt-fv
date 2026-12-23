@@ -4,7 +4,8 @@
     python run.py resolution Earth 64 32 30      spurious torque and correction heat in smooth flow: planet, nx, ny, nz
     python run.py step Earth 120 flux centred    one day of RK3: planet, dt, torque, momentum
     python run.py column                         whether the hydrostatic heights are a minimum of the energy
-    python run.py pole                           steady flow across the poles: a known defect of the scheme"""
+    python run.py pole                           tendencies of steady flow across the poles, plain and repaired
+    python run.py crossing 16 3 12               the same flow for some days: rows, days, repairs ("none" or "12")"""
 
 import sys
 from functools import partial
@@ -83,48 +84,75 @@ def column():
             print(f"{name:11s} {depth:2d} scale heights: {lowest:.2f}")
 
 
+def rigid(ny, nz, weighted=True):
+    """Rigid rotation about an axis in the equatorial plane, no planetary rotation, shallow, isothermal: steady."""
+    p, U, g = s.EARTH._replace(Omega=0., deep=False), 30., s.Grid(2 * ny, ny, nz, weighted)
+    edge = .5 * (g.phi[1:] + g.phi[:-1])[:, None]
+    u = np.broadcast_to(U * np.sin(g.phi[:, None]) * np.cos(g.lam + .5 * g.dlam), g.shape)
+    v = np.broadcast_to(-U * np.sin(g.lam) * np.ones_like(edge), (nz, ny - 1, 2 * ny))
+    speed2 = U**2 * (np.sin(g.phi[:, None])**2 * np.cos(g.lam)**2 + np.sin(g.lam)**2)
+    return p, U, g, s.state(u, v, np.full(g.shape, p.T_ref), 1e5 * np.exp(.5 * speed2 / (p.Rg * p.T_ref)),
+                            np.zeros(g.shape[1:]), g, p)
+
+
 def pole():
-    print("rigid rotation over the poles, no planetary rotation, shallow, isothermal: the exact tendency is zero")
-    p, U = s.EARTH._replace(Omega=0., deep=False), 30.
-    for ny in (16, 32, 64):
-        g = s.Grid(2 * ny, ny, 3)
-        edge = .5 * (g.phi[1:] + g.phi[:-1])[:, None]
-        u = np.broadcast_to(U * np.sin(g.phi[:, None]) * np.cos(g.lam + .5 * g.dlam), g.shape)
-        v = np.broadcast_to(-U * np.sin(g.lam) * np.ones_like(edge), (3, ny - 1, 2 * ny))
-        speed2 = U**2 * (np.sin(g.phi[:, None])**2 * np.cos(g.lam)**2 + np.sin(g.lam)**2)
-        A, B, M, S, z, b = s.state(u, v, np.full(g.shape, p.T_ref), 1e5 * np.exp(.5 * speed2 / (p.Rg * p.T_ref)),
-                                   np.zeros(g.shape[1:]), g, p)
-        v_t = np.abs(np.asarray(s.tendencies(A, B, M, S, z, None, g, p, b)["B"])) / U**2
-        print(f"{ny:3d} rows: largest |dv/dt| in U^2/a: {v_t.max():.1f} on row edge {v_t.max((0, 2)).argmax() + 1}, "
-              f"{v_t[:, ny // 4:-ny // 4].max():.2f} away from the poles")
+    print("steady flow over the poles; largest |dv/dt| and |du/dt| in U^2/a")
+    for repairs, weighted, nz in (("", False, 24), ("12", True, 3), ("12", True, 24)):
+        for ny in (16, 32, 64):
+            p, U, g, (A, B, M, S, z, b) = rigid(ny, nz, weighted)
+            t = s.tendencies(A, B, M, S, z, None, g, p, b, repairs=repairs)
+            v_t, u_t = np.abs(np.asarray(t["B"])) / U**2, np.abs(np.asarray(t["A"]) / g.cos) / U**2
+            name = "repaired" if weighted else "plain"
+            print(f"{name:8s} {ny:3d} rows, {nz:2d} layers: v {v_t.max():.3f}, u {u_t.max():.3f}")
 
 
-def step(name, dt, torque, momentum):
-    p, g, dt = PLANETS[name], s.Grid(24, 12, 8), float(dt)
-    A, B, M, S, z, b = s.smooth_state(g, p, 1)
+def unpack(y):
+    return (y[0] / (.5 * (y[2] + s.east(y[2]))),) + tuple(y[1:])
 
-    def unpack(y):
-        return (y[0] / (.5 * (y[2] + s.east(y[2]))),) + tuple(y[1:])
 
+def rk3(y, z, g, p, b, dt, steps, **options):
     def rhs(y, z):
         z = s.hydrostatic_heights(*unpack(y), z, g, p, 2)
-        t = s.tendencies(*unpack(y), z, None, g, p, b, torque=torque, momentum=momentum)
+        t = s.tendencies(*unpack(y), z, None, g, p, b, **options)
         return (t["MA"], t["B"], t["M"], t["S"]), z
 
-    def rk3(carry, _):
+    def one(carry, _):
         y, z = carry
         k, z_new = rhs(y, z)
         for divisor in (3., 2.):
             k, z_new = rhs(jax.tree.map(lambda q, d: q + dt / divisor * d, y, k), z_new)
         return (jax.tree.map(lambda q, d: q + dt * d, y, k), z_new), None
 
-    def total_energy(y, z):
-        return float(s.energy(*unpack(y), s.hydrostatic_heights(*unpack(y), z, g, p, 5), None, g, p))
+    return jax.lax.scan(one, (y, z), None, length=steps)[0]
 
+
+def total_energy(y, z, g, p):
+    return float(s.energy(*unpack(y), s.hydrostatic_heights(*unpack(y), z, g, p, 5), None, g, p))
+
+
+def crossing(rows, days, repairs):
+    """The same steady flow, integrated in time without filter or damping."""
+    ny, plain = int(rows), repairs == "none"
+    p, U, g, (A, B, M, S, z, b) = rigid(ny, 3, not plain)
+    mass_u, dt = .5 * (M + s.east(M)), 1920. * 4 / ny**2 * 4                             # the polar cells set the step
+    y, start = (mass_u * A, B, M, S), total_energy((mass_u * A, B, M, S), z, g, p)
+    line, now = f"{ny} rows, {'plain' if plain else 'repaired'}, dt={dt:.0f} s: largest error of v / U", y
+    for day in range(int(days)):
+        now, z = rk3(now, z, g, p, b, dt, int(round(86400 / dt)), repairs="" if plain else "12")
+        line += f"  day {day + 1}: {float(jnp.max(jnp.abs(now[1] - B))) / p.a / U:.3f}"
+    drift = (total_energy(now, z, g, p) - start) / float(jnp.sum(g.area) * 2 * ny) / 86400 / int(days)
+    scale = float(jnp.sum(jnp.abs(y[0])))
+    change = float(jnp.sum(now[0] - y[0])) / scale
+    print(line + f"; energy drift {drift:+.0e} W/m2, angular momentum {change:+.0e}")
+
+
+def step(name, dt, torque, momentum):
+    p, g, dt = PLANETS[name], s.Grid(24, 12, 8), float(dt)
+    A, B, M, S, z, b = s.smooth_state(g, p, 1)
     mass_u = .5 * (M + s.east(M))
     start = (mass_u * A, B, M, S)
-    (end, z_end), _ = jax.lax.scan(rk3, (start, z), None, length=int(round(86400 / dt)))
-    dE = (total_energy(end, z_end) - total_energy(start, z)) / float(jnp.sum(g.area * jnp.ones((12, 24)))) / 86400
+    end, z_end = rk3(start, z, g, p, b, dt, int(round(86400 / dt)), torque=torque, momentum=momentum)
+    dE = (total_energy(end, z_end, g, p) - total_energy(start, z, g, p)) / float(jnp.sum(g.area) * 24) / 86400
     wind_part = float(jnp.sum(mass_u * (A - p.Omega * (p.a * g.cos)**2)))
     dL = float(jnp.sum(end[0]) - jnp.sum(start[0]))
     print(f"{name} dt={dt:4.0f} s, torque={torque}, momentum={momentum}: energy drift {dE:+.1e} W/m2, "
@@ -132,4 +160,5 @@ def step(name, dt, torque, momentum):
 
 
 if __name__ == "__main__":
-    {"exact": exact, "resolution": resolution, "step": step, "column": column, "pole": pole}[sys.argv[1]](*sys.argv[2:])
+    {"exact": exact, "resolution": resolution, "step": step, "column": column, "pole": pole,
+     "crossing": crossing}[sys.argv[1]](*sys.argv[2:])

@@ -11,7 +11,7 @@ The reasons, in the order they matter for climate and giant-planet runs:
 | | True radius, carrying angular momentum | Fixed radius per level |
 |---|---|---|
 | Continuous equations | conserve mass, energy, angular momentum, potential vorticity (section 4) | the same (section 7) |
-| Discrete model | energy and angular momentum both exact in space, for all four models; the scheme shown is **wrong next to the poles** and needs a repair (section 6) | not worked out |
+| Discrete model | energy and angular momentum both exact in space, for all four models (section 6) | not worked out |
 | Accuracy | exactly the published equations (section 3) | its deep-atmosphere terms miss part of the vertical motion: 26 % on Earth at 1/k = 1000 km (section 7) |
 | Cost | r is a three-dimensional factor that changes in time; no extra equation (section 5) | constant factors, but an extra column integral |
 
@@ -275,11 +275,11 @@ one day with RK3 (24 × 12 × 8 cells, quasi-hydrostatic, no filter or damping):
 
 | | time step | energy drift | change in the winds' angular momentum |
 |---|---|---|---|
-| Earth | 240 s | −7.6×10⁻⁴ W m⁻² | round-off (10⁻¹³) |
+| Earth | 240 s | −7.5×10⁻⁴ W m⁻² | round-off (10⁻¹³) |
 | Earth | 120 s | −9.4×10⁻⁵ W m⁻² | round-off |
-| Earth, upwind A | 120 s | −1.2×10⁻⁴ W m⁻² | round-off |
-| Titan | 120 s | −5.1×10⁻³ W m⁻² | round-off |
-| Earth, the energy's own pressure force, no returned heat | 120 s | −1.3×10⁻² W m⁻² | −4×10⁻⁴ of it |
+| Earth, upwind A | 120 s | −1.3×10⁻⁴ W m⁻² | round-off |
+| Titan | 120 s | −5.2×10⁻³ W m⁻² | round-off |
+| Earth, the energy's own pressure force, no returned heat | 120 s | −1.7×10⁻² W m⁻² | −4×10⁻⁴ of it |
 
 **How large the correction is.** In smooth waves of 10 m/s on a jet, its rms is a small and second-order fraction of the adiabatic heating:
 
@@ -301,30 +301,70 @@ A has no such term.
 - Entropy is no longer exactly conserved without heating: it receives the remainder of step 4.
 - A polar filter or damping must act on the tendency of M × A and keep its zonal mean, never on velocity. Its energy loss has to
   be returned as heat.
-- Not tested: noise near the grid scale over long runs, an atmosphere at rest over mountains, and acoustic sub-steps.
+- Not tested: the polar filter with this scheme, noise near the grid scale over long runs, an atmosphere at rest over mountains, and acoustic sub-steps.
 
-**A defect: flow across the poles.** Exact budgets do not make a scheme accurate. For rigid rotation over the poles, a steady state without planetary
-rotation, the exact tendency is zero. The scheme gives an error on the row edge next to each pole that doubles when the grid is refined
-(`run.py pole`):
+**Flow across the poles.** Exact budgets do not make a scheme accurate. In steps 1 and 2 as written, the error next to each pole doubles
+when the grid is refined, for any flow that crosses the pole. Zonal jets do not show it. The parallel work on horizontal grids found this,
+and the first two of the three repairs below. There is room for them because the budgets are exact for *any* face value of A and *any*
+formula for the energy.
 
-| rows | largest error in ∂v/∂t, in units of U²/a |
-|---|---|
-| 16 | 1.5 |
-| 32 | 3.3 |
-| 64 | 6.7 |
-
-There are two causes, each of size 1/Δφ. The curvature force of step 2 uses the product of the two angular velocities, which is 4/3 of the right
-value where the distance from the axis goes from half a row to one and a half rows:
+*Repair 1: the face value of A.* With the mean, the curvature force is 4/3 of the right value where R goes from half a row to one and a half rows.
+Take the face value R₁R₂(ū/R̄ + Ω) instead, with ū and R̄ the means of u and R. The force is then exactly the metric term
+(R₂ − R₁)(ū²/R̄ + 2Ωū):
 
 ```python
-force = (work / flux).subs({Om: 0, l1: 1 / R1, l2: 1 / R2})          # u = 1 on both rows
-exact_force = (R2 - R1) / ((R1 + R2) / 2)                            # u^2 dR/R
-assert sp.simplify((force / exact_force).subs({R1: sp.Rational(1, 2), R2: sp.Rational(3, 2)})) == sp.Rational(4, 3)
+def force(face):                                     # the work per unit flux, less the change of kinetic energy
+    return l1 * (face - ang(l1, R1)) + l2 * (ang(l2, R2) - face) - (kin(l2, R2) - kin(l1, R1))
+
+
+R_mean, u_mean = (R1 + R2) / 2, (l1 * R1 + l2 * R2) / 2
+metric_term = (R2 - R1) * (u_mean**2 / R_mean + 2 * Om * u_mean)
+face = R1 * R2 * (u_mean / R_mean + Om)
+assert zero(force((ang(l1, R1) + ang(l2, R2)) / 2) - work / flux)                # step 2 again
+assert zero(force(face) - metric_term)
+uniform = (work / flux / metric_term).subs({Om: 0, l1: 1 / R1, l2: 1 / R2})      # u = 1 on both rows
+assert uniform.subs({R1: sp.Rational(1, 2), R2: sp.Rational(3, 2)}) == sp.Rational(4, 3)
 ```
 
-And v is taken as zero at the pole, so the meridional kinetic energy of the polar cell is half of what it should be. Zonal jets do not show either error, and none
-of the tests above does. **The scheme can't be used on a sphere until this is repaired.** The parallel work on horizontal grids found the
-defect, and reports a repair that keeps both budgets exact in shallow water. It has not been checked here or in three dimensions.
+*Repair 2: a zonal flux in the polar row.* That face value is too small, by the same amount on every row edge near the pole, because R₁R₂ is
+R̄² − (R₂ − R₁)²/4. The missing flux cancels between the two edges of a row, except in the polar row, which has only one. A zonal flux
+of A in that row, proportional to (ω₁² + ω₁ω₂ + ω₂²)/6 with ω the angular velocity, makes up for it. It telescopes, so it exerts no torque. Its
+work is a difference of ω³/6, so it does none:
+
+```python
+assert zero(R1 * R2 - (R_mean**2 - (R2 - R1)**2 / 4))
+assert zero((l1**2 + l1 * l2 + l2**2) / 6 * (l2 - l1) - (l2**3 - l1**3) / 6)
+```
+
+*Repair 3: the kinetic energy of v.* The edge at the pole has length zero, so a plain mean of v² gives the polar cell half of what it should have.
+Weight each edge's v² by its length, cos φ at the edge over cos φ at the centre, as `cgrid.kinetic_energy` does. This only changes the formula for the energy, and everything
+else follows from its derivatives.
+
+All 16 cases above include the repairs. For steady flow over the poles (rigid rotation about an equatorial axis, no planetary rotation) the exact tendency is
+zero. The largest errors on 24 layers, in units of U²/a (`run.py pole`):
+
+| rows | ∂v/∂t, before | ∂v/∂t, repaired | ∂u/∂t, repaired |
+|---|---|---|---|
+| 16 | 1.5 | 0.012 | 0.059 |
+| 32 | 3.3 | 0.009 | 0.030 |
+| 64 | 6.7 | 0.008 | 0.015 |
+
+The part of the ∂v/∂t error that stays comes from the layers: it is 0.045 with 3 of them. Run in time on 16 rows without filter or damping, v is wrong by 62 % of U after one day before the
+repair. After it, the largest error is 1.9 %, and it is 0.7 % on day 5 (`run.py crossing`).
+
+For general smooth flow across the poles, with divergence and vertical motion, the exact answer is the limit of the scheme at infinite horizontal resolution, found by automatic
+differentiation ([`horizontal_limit.py`](superpowers/specs/evidence/2026-12-23-discrete-budgets/horizontal_limit.py)). Errors in 10⁻⁴ m s⁻², largest and (in brackets) rms, for winds of about
+12 m/s without planetary rotation, where the rms of ∂v/∂t itself is 2.4:
+
+| | ∂u/∂t, 32 rows | ∂u/∂t, 64 rows | ∂v/∂t, 32 rows | ∂v/∂t, 64 rows |
+|---|---|---|---|---|
+| before | 3.5 (0.087) | 3.6 (0.042) | 8.7 (0.30) | 17.7 (0.31) |
+| repaired | 1.6 (0.037) | 1.6 (0.016) | 0.85 (0.037) | 0.50 (0.011) |
+| `cgrid`'s vector-invariant operators | 3.0 (0.075) | 2.8 (0.037) | 0.86 (0.035) | 0.77 (0.014) |
+
+Leaving out any one of the three brings back an error that grows, in u or in v. The same holds for the deep model, on Earth and Titan.
+**One error remains:** in the row next to the pole, ∂u/∂t has an error that does not shrink. It is of the size of the advection itself there, about half of that of the library's
+operators. It covers an area that shrinks as the square of the row spacing, so the rms converges.
 
 I have not found this combination published for these equations. Schemes that conserve momentum and kinetic energy together through
 the average of the flux and advective forms are established in computational fluid dynamics (Morinishi 2010, not read).

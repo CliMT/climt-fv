@@ -38,13 +38,17 @@ TITAN = Planet(2.575e6, 4.56e-6, 1.35, 290., 1040., 1e4, 130.)
 
 
 class Grid:
-    def __init__(self, nx, ny, nz):
+    def __init__(self, nx, ny, nz, weighted=True):
         self.shape = (nz, ny, nx)
         self.dlam, self.dphi = 2 * np.pi / nx, np.pi / ny
         self.phi = -np.pi / 2 + (np.arange(ny) + .5) * self.dphi
         self.lam = np.arange(nx) * self.dlam
         self.cos = np.cos(self.phi)[:, None]
         self.area = self.cos * self.dlam * self.dphi
+        # Weights of the v^2 of a cell's southern and northern edge in its kinetic energy. If they are 1, a polar cell
+        # misses half of v^2, because its edge at the pole has length zero.
+        edge = np.cos(-np.pi / 2 + np.arange(ny + 1) * self.dphi)[:, None]
+        self.south, self.north = (edge[:-1] / self.cos, edge[1:] / self.cos) if weighted else (1. + 0 * self.cos,) * 2
 
 
 def east(q):
@@ -93,7 +97,7 @@ def energy(A, B, M, S, z, w, g, p):
     R = r * g.cos
     u_e, u_w = A / R - p.Omega * R, west(A) / R - p.Omega * R
     Bp = with_poles(B)
-    kinetic = .25 * (u_e**2 + u_w**2) + .25 * (Bp[:, 1:]**2 + Bp[:, :-1]**2) / r**2
+    kinetic = .25 * (u_e**2 + u_w**2) + .25 * (g.north * Bp[:, 1:]**2 + g.south * Bp[:, :-1]**2) / r**2
     potential = .5 * (geopotential(z[1:], p) + geopotential(z[:-1], p))
     internal = (p.cp - p.Rg) * thermo(M, S, z, g, p)[1]
     H = jnp.sum(M * (kinetic + potential + internal)) + p.p_top * jnp.sum(g.area * volume(z[0], p))
@@ -125,13 +129,16 @@ def hydrostatic_heights(A, B, M, S, z, g, p, iterations):
     return jnp.concatenate([x, ground])
 
 
-def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momentum="centred"):
+def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momentum="centred",
+               repairs="12"):
     """Time derivatives, with b_k the layers' fixed shares of the column mass.
 
     torque   "flux":   the pressure torque is a difference of face values: angular momentum is exact, and the work it
                        fails to do, with that of vertical transport, is returned as heat, so energy is exact too.
              "energy": the pressure force from the energy's derivatives: energy is exact but for vertical transport.
-    tracer, momentum:  "centred" or "upwind" face values of sigma, and of A in the horizontal."""
+    tracer, momentum:  "centred" or "upwind" face values of sigma, and of A in the horizontal.
+    repairs  which of two repairs for flow across the poles to use, "" for none. The third is Grid's ``weighted``. All
+             three are needed for accuracy; the budgets are exact with any of them."""
     H_A, H_B, H_M, H_S, H_z = derivatives(A, B, M, S, z, w, g, p)
     F, G = H_A / g.dlam, with_poles(H_B / g.dphi)                  # mass fluxes across u- and v-edges
     s = S / M
@@ -149,20 +156,38 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
     S_t = -(Fs - west(Fs)) - (Gs[:, 1:] - Gs[:, :-1]) - (Ws[1:] - Ws[:-1])
     heat = jnp.zeros_like(M)
 
-    M_u, M_v = .5 * (M + east(M)), .5 * (M[:, 1:] + M[:, :-1])
+    M_u, M_v = .5 * (M + east(M)), .5 * ((g.south * M)[:, 1:] + (g.north * M)[:, :-1])
     lam_t, phi_t = F * g.dlam / M_u, G[:, 1:-1] * g.dphi / M_v     # angular velocities
 
     # For each face of a momentum cell: flux x difference is the advection, mean velocity x difference is its work.
     # Faces of u-cells are at cell centres, corners and interfaces.
     dA_x, dA_y, dA_z = A - west(A), A[:, 1:] - A[:, :-1], A[1:] - A[:-1]
     flux_x, flux_y = .5 * (F + west(F)), .5 * (G + east(G))[:, 1:-1]
-    a_x, a_y = flux_x * dA_x, with_poles(flux_y * dA_y)
+    R = (p.a + (.25 * (z[1:] + z[:-1] + east(z[1:] + z[:-1])) if p.deep else 0 * M)) * g.cos       # of the u-edges
+    R_s, R_n, spin = R[:, :-1], R[:, 1:], A / R**2 - p.Omega
+    # Any face value of A conserves both. The mean makes the curvature force 4/3 too large next to a pole.
+    A_y = .5 * (A[:, 1:] + A[:, :-1])
+    if "1" in repairs:
+        A_y = R_s * R_n * ((R_s * spin[:, :-1] + R_n * spin[:, 1:]) / (R_s + R_n) + p.Omega)
+    a_x, to_n, to_s = flux_x * dA_x, with_poles(flux_y * (A_y - A[:, :-1])), with_poles(flux_y * (A[:, 1:] - A_y))
     a_z = with_ends(.5 * (W + east(W))[1:-1] * dA_z)
-    advect_A = .5 * (a_x + east(a_x) + a_y[:, 1:] + a_y[:, :-1] + a_z[1:] + a_z[:-1])
-    work_x, work_y = .5 * (lam_t + west(lam_t)) * dA_x, .5 * (lam_t[:, 1:] + lam_t[:, :-1]) * dA_y
+    advect_A = .5 * (a_x + east(a_x) + a_z[1:] + a_z[:-1]) + to_n[:, 1:] + to_s[:, :-1]
+    work_x = .5 * (lam_t + west(lam_t)) * dA_x
+    work_y = lam_t[:, :-1] * (A_y - A[:, :-1]) + lam_t[:, 1:] * (A[:, 1:] - A_y)
+    if "2" in repairs:
+        # That face value misses a flux of A that is the same on every row edge, except at the pole, where there is
+        # none. A zonal flux in the polar row makes up for it: it telescopes, and its work is a difference of cubes.
+        cap = np.array([0, -1])
+        weight = jnp.mean(M[:, cap], -1, keepdims=True) / g.area[cap] * g.cos[cap]**2
+        weight = weight * jnp.mean(R[:, cap]**2, -1, keepdims=True)
+        l_w, l_e = west(lam_t[:, cap]), lam_t[:, cap]
+        flux = weight * (l_w**2 + l_w * l_e + l_e**2) / 6
+        advect_A = advect_A.at[:, cap].add(-(east(flux) - flux))
     work_z = .5 * (lam_t[1:] + lam_t[:-1]) * dA_z
     if momentum == "upwind":
         d_x, d_y = -.5 * jnp.abs(flux_x) * dA_x, -.5 * jnp.abs(flux_y) * dA_y          # flux minus centred flux
+        if "1" in repairs:
+            d_y = -.5 * jnp.abs(flux_y) * R_s * R_n * (spin[:, 1:] - spin[:, :-1])
         advect_A = advect_A + east(d_x) - d_x + with_poles(d_y)[:, 1:] - with_poles(d_y)[:, :-1]
         heat = heat - d_x * (lam_t - west(lam_t))
         q = with_poles(d_y * (lam_t[:, 1:] - lam_t[:, :-1]))
