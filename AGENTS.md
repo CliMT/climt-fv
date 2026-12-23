@@ -69,8 +69,9 @@ memory. Errors say what failed, where, and what to change.
 ## Refactors
 
 A refactor does not move results. Before the first edit, save the outputs of the base commit for a fixed input as
-`.npz` golden fixtures under `tests/golden/` (float64, unbalanced state), and check them to rtol 1e-12 (1e-10 when
-kernels are reordered). Never regenerate a fixture to make a refactor pass. Keep no test-only twin of the old code.
+`.npz` golden fixtures under `tests/golden/` (float64, unbalanced state), and check them to 1e-12 of each
+field's maximum (1e-10 when kernels are reordered). Never regenerate a fixture to make a refactor pass. Keep no
+test-only twin of the old code.
 
 ## Working rules
 

@@ -4,7 +4,8 @@ A model supplies three module-level functions:
 
 - ``step(state, t, dt, traced, static) -> (state, flux)``, one time step. ``flux`` is a pytree of arrays; a model
   without one returns ``()``, not None.
-- ``health(xp, state) -> tuple of scalars``, computed where the state lives (``xp`` is numpy or jax.numpy).
+- ``health(xp, state) -> tuple of scalars``, computed where the state lives (``xp`` is numpy or jax.numpy). Combine the
+  checks of all fields into one boolean: one value per field can break ``jax.vmap`` (see ``run``).
 - ``guard(n, dt, *health_values) -> None``, called on the host; raises FloatingPointError naming step ``n`` if the
   state is no longer usable.
 
@@ -86,12 +87,14 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
     each passed through ``snapshot(state) -> pytree`` on the host (default: the whole state) and stacked.
 
     ``guard`` is called at step 0 and at every stop point (``stop_points``), so a failure is reported at most
-    ``check_every`` steps late, and one that recovers between two checks goes unseen. After a chunk it is skipped
-    if every health value is a tracer; at step 0 it always runs. With jax 0.10: under ``jax.grad`` a boolean health
-    value is concrete, so the guard runs, while a float one may be a tracer, which can be compared but not passed to
-    ``float``; under ``jax.vmap`` over ``traced`` the guard after a chunk is skipped; ``jax.jit`` of a function that
-    calls ``run``, and ``jax.vmap`` over the state, raise a concretization error at step 0 if the guard needs concrete
-    values.
+    ``check_every`` steps late, and one that recovers between two checks goes unseen. After a chunk it is skipped if
+    every health value is a tracer; at step 0 it always runs. With jax 0.10: under ``jax.grad`` a boolean health value
+    is concrete, so the guard runs, while a float one may be a tracer, which can be compared but not passed to
+    ``float``; under ``jax.vmap`` over ``traced`` the guard after a chunk is skipped if every health value depends on
+    the mapped input. A value that does not, such as the check of a field that ``traced`` leaves alone, stays
+    concrete: the guard then runs, and ``bool`` of the others raises TracerBoolConversionError. One boolean for all
+    fields avoids this. ``jax.jit`` of a function that calls ``run``, and ``jax.vmap`` over the state, raise a
+    concretization error at step 0 if the guard needs concrete values.
 
     Raises ValueError for a bad ``nsteps``, ``save_every`` or ``check_every``. The stability limit on ``dt`` is the
     model's to check."""

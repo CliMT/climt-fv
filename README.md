@@ -86,9 +86,11 @@ of h, a free Coriolis reference latitude and sponges.
 ## Status
 
 Milestone 1 ([plan](docs/superpowers/plans/2026-12-12-climt-fv-milestone-1.md)).
-On the sphere, with Δt ∝ Δx, convergence in non-uniform flow (e.g. solid-body
-rotation over the poles) is only about first order, because the face-wind Courant
-numbers are first order in time; a fix is pending.
+On the sphere, with Δt ∝ Δx, transport converges at second order or better in flow
+that stays away from the poles (2.3 from L = 64 to 128 in solid-body rotation
+along the equator and in deformational flow). Over the poles the order is only about
+1.5 (1.2 for a path 0.05 rad off the pole), because of the error made in the polar
+cap; this is open (`tests/test_sphere_transport.py`).
 
 ## Validated
 

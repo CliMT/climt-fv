@@ -48,6 +48,8 @@ jobs:
           python-version: "3.12"
       - run: pip install "setuptools>=77"
       - run: pip install -e ".[test,jax]"
+      # A broken JAX must fail here: the JAX tests skip themselves when the import fails.
+      - run: python -c "import jax"
       - run: pytest -q -m "not slow"
 
   slow:
@@ -61,4 +63,6 @@ jobs:
           python-version: "3.12"
       - run: pip install "setuptools>=77"
       - run: pip install -e ".[test,jax]"
+      # A broken JAX must fail here: the JAX tests skip themselves when the import fails.
+      - run: python -c "import jax"
       - run: pytest -q -m slow

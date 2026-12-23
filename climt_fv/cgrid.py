@@ -266,8 +266,9 @@ def pv_flux(q, U, V, m, scheme):
 def laplacian_vector(u, v, m, A, *, walls="no-slip"):
     """A∇²(u, v) on u- and v-faces in vector-invariant form, for a uniform viscosity ``A`` (m² s⁻¹).
 
-    ∇²u is ∇(∇·u) − k × ∇ζ, as in MITgcm. On a sphere this is one of several vector Laplacians: it damps solid-body
-    rotation at the rate 2A/r², which a viscosity made from the stress tensor leaves alone. In components:
+    ∇²u is ∇(∇·u) + k × ∇ζ, with k × ∇ζ = (−∂ζ/∂y, ∂ζ/∂x), as in MITgcm. On a sphere this is one of
+    several vector Laplacians: it damps solid-body rotation at the rate 2A/r², which a viscosity made from the stress
+    tensor leaves alone. In components:
 
         V_u = A(∂D/∂x − ∂ζ/∂y),   V_v = A(∂D/∂y + ∂ζ/∂x),
 
@@ -277,7 +278,7 @@ def laplacian_vector(u, v, m, A, *, walls="no-slip"):
     On a "gl" grid the error in the rows nearest the poles can grow with L: for the rotational flow of streamfunction
     U r cos²φ cos 2λ it reaches 26, 51 and 102 AU/r² at L = 32, 64 and 128. On "dh" it does not grow (0.46, 0.23 and
     0.11 for that flow), but in the row next to the pole it does not vanish for every flow: it stays at 0.5 AU/r² for
-    solid rotation at speed U about an equatorial axis."""
+    solid rotation at speed U about an equatorial axis, and at 9.8 AU/r² for the streamfunction U r cos³φ cos 3λ."""
     xp = namespace(u, v, A, *m)
     D = divergence(u, v, m)
     zeta = corner_vorticity(u, v, m, walls=walls)
