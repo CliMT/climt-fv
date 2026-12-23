@@ -153,6 +153,7 @@ it brings to a cell; one function turns them into a change of S.*
 | vapour diffusion, flux J | 0 | −∇·J | −∇·[(c_pv − c_pd) T J] |
 | conduction, sensible heat | 0 | 0 | −∇·(heat flux) |
 | viscosity, drag | 0 | 0 | 0 (what friction takes from the winds stays as heat) |
+| radiation (reference cases of §6.1) | 0 | 0 | −c_p M (T − 200 K)/40 days |
 
 With rain carried, the condensate r is part of the mass: R = (1 − q − r)R_d + qR_v, c_p = (1 − q − r)c_pd + qc_pv + rc_c, and
 the equation of state keeps its form. J = ρ r V with a fall speed V. **The heat of the rain's drag, g J per metre, needs
@@ -163,7 +164,8 @@ For rain that leaves at once this reproduces the equation set's c_p DT/Dt = L C 
 *Measured* in a vigorous case (381 mm day⁻¹): the difference is −106 W m⁻² for the temperature and 14 W m⁻² for the
 height. **Dilute:** S_M = 0, rain carries no energy, evaporation brings L₀E_v.
 
-C = (q − q_s)₊/τ with τ ≥ Δt. Evaporation in one step never exceeds the slab's water. The slab holds energy E_s = c_s
+Rates, all arguments: C = (q − q_s)₊/τ with τ ≥ Δt; rain evaporates at r (1 − H)₊ × 10⁻³ s⁻¹ and falls at V = 5 m s⁻¹, both my
+calls and not from a source; V Δt must stay below the thinnest layer. Evaporation in one step never exceeds the slab's water. The slab holds energy E_s = c_s
 T_s + W_s h_c(T_s) and water W_s, both prognostic, and receives the opposite of every surface term.
 
 **Time.** `ws_rk3`, explicit, sources held at their values at the start of the step, as the dycore's design has it.
