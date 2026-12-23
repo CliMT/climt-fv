@@ -14,9 +14,9 @@ jax = pytest.importorskip("jax")
 pytestmark = pytest.mark.jax
 jax.config.update("jax_enable_x64", True)
 
+from climt_fv.driver import _jax_chunk  # noqa: E402
 from climt_fv.lcs import MODE1, Domain, Mode  # noqa: E402
 from climt_fv.lcs.driver import run_modes  # noqa: E402
-from climt_fv.shallow_water.model import _jax_chunk  # noqa: E402
 
 DAY = 86400.0
 REPO_ROOT = Path(__file__).resolve().parents[1]

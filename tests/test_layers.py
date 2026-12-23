@@ -94,6 +94,15 @@ def test_package_init_imports_core_only():
     assert not above
 
 
+def test_one_run_loop():
+    """``lax.scan`` appears in the shared run loop only."""
+    users = {path.relative_to(PACKAGE.parent).as_posix() for path in PACKAGE.rglob("*.py")
+             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+             if (isinstance(node, ast.Attribute) and node.attr == "scan")
+             or (isinstance(node, ast.Name) and node.id == "scan")}
+    assert users == {"climt_fv/driver.py"}
+
+
 def test_import_parser(tmp_path):
     source = """\
 import os
