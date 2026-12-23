@@ -224,10 +224,10 @@ The climt rule "one implementation per formula" applied to climt-fv:
 | Equation set | one `tendency`/`fast_step` with the two switches | all four models |
 
 A refactor that moves code into one of these places must not move results: save the outputs on the base commit
-for a fixed input first, then check them after the change to round-off (rtol 1e-12, or 1e-10 when kernels are
+for a fixed input first, then check them after the change to round-off (1e-12 of each field's maximum, or 1e-10 when kernels are
 reordered; climt `AGENTS.md`, "Changing behaviour"). The golden outputs are kept as `.npz` fixtures under
 `tests/golden/`. They replace any copy of the old code in the tests: a test-only twin of a refactored function is not
-kept. Two properties make a fixture usable at rtol 1e-12, on CI's Linux as well as on the machine that made it:
+kept. Two properties make a fixture usable at that bar, on CI's Linux as well as on the machine that made it:
 - it is float64 (`lcs.book_frame` returns float32, so the LCS fixture uses a full-state snapshot);
 - its state is not balanced, so that no tendency is a small residual of large terms. *Measured:* changing the input
   by one unit in the last place moves dv/dt by 2×10⁻¹¹ (relative) for a geostrophic bump, against 8×10⁻¹⁵ for an
@@ -499,7 +499,7 @@ parallel after a shared start (hygiene and golden fixtures): one for the refacto
 (layer test, `driver`, `cgrid`), one for CI and the additions that don't (`fast_step`, deep metrics, polar filter).
 - climt-fv `AGENTS.md`, CI, layer test, golden fixtures.
 - `driver` extracted from `shallow_water.model`; `cgrid` extracted from `shallow_water.operators`, made
-  metric-aware (§8). Both to rtol 1e-12 against the golden fixtures.
+  metric-aware (§8). Both to 1e-12 of each field's maximum against the golden fixtures.
 - WS-RK3 `fast_step` hook (§8), with the time-mean mass flux of the final stage returned for tracers.
 - Deep metrics on `LatLonGrid` (interface areas from per-level radii), tested with non-constant radius.
 - Polar Fourier filter (NumPy and JAX).
@@ -632,4 +632,8 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
 - File-level layout inside `dycore/` beyond §7.
 - Bars for each gate, taken from the cited paper or reference run, written into the test with their source.
 - The default sub-step count, starting from the acoustic Courant limit in the WRF-ARW technical note, §3.3.2, and
-  confirmed by the builder. How the count is split over the stages is fixed (§8).
+  confirmed by the builder. How the count is split over the stages is fixed (§8). The Courant limit alone is not enough
+  with rotation and no divergence damping: *measured* on a resting rotating sphere (linear, `dh`, L = 24, filter on both,
+  6 sub-steps, limit 9657 s), the fastest mode grows by 1e-4, 0.02, 0.34 and 0.74 per day at Δt = 2400, 3600, 4800 and
+  7200 s. The semi-discrete operator is neutral, so the growth comes from the time stepping. Damping was not tried; decide
+  on it together with the count.
