@@ -471,11 +471,11 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
     moves the tracers. *Measured* in linear gravity waves on `dh` (L = 32, 20 steps): a uniform tracer departs from 1 by
     4.4×10⁻³ near the pole, against 2.4×10⁻¹⁵ with filtered fluxes.
   - Energy and angular momentum: filtering mass × acceleration keeps each row's sum, so there is no torque; filtering the
-    acceleration does not. The work that the filter withholds is returned as heat, and energy is then exact in space. In
-    time it still drifts at the order of the scheme.
-  - *Provisional:* the mass flux, not the velocity before it is multiplied by the mass. Filtering the velocity is exact
-    without returned heat, but the step then falls as the square of the spacing when wind crosses the pole (equation set
-    §6; `docs/sphere_gate.md`, section 3). A comparison in 3-D at 48 or more rows is to confirm or reverse this.
+    acceleration does not. Energy can then be exact in space. In time it still drifts at the order of the scheme.
+  - *Open:* whether the filter acts on the velocity before it is multiplied by the mass, or on the mass flux. The first is
+    exact without returned heat, but its step falls as the square of the spacing when wind crosses the pole. The second
+    avoids that only if entropy, and probably all that the flux carries, is filtered too (equation set §6;
+    `docs/sphere_gate.md`, section 3).
 
 Divergence damping and the polar filter are the only numerical terms added to the dynamics by default; both are
 configuration fields.

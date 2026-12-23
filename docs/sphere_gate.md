@@ -10,7 +10,7 @@ prototype.
 | Condition | If it is not met | Section |
 |---|---|---|
 | Next to the poles, balance v² with one **sum around the pole**, not with weights by edge length | false heating of ±8 K/day at 1° for 30 m/s over the pole, growing as W³/Δφ | 2 |
-| Filter the **mass flux** and all momentum tendencies, and return the withheld work as heat | the time step falls as Δ², to 28 s at 1° for 60 m/s over the pole | 3 |
+| Filter the momentum tendencies as **mass × acceleration**, and the velocity *or* the mass flux. **Which one is open** | a torque; and with either one, as tested, the time step in 3-D falls as Δ², to 28 s at 1° for 60 m/s over the pole | 3 |
 | Use **upwind-biased** face values, as the equation-set spec allows | grid-scale noise; a transonic layer empties, with or without the filter | 4 |
 | In any vector-invariant model on the sphere, average h to corners **by area** | thin layers under a jet blow up in 20–30 days | 5 |
 
@@ -132,7 +132,10 @@ In random flows the largest error, in the row next to the pole, is bounded and d
 round-off in all 16 cases (`gate.py three_d`). The defaults of `scheme.py` are still the older choice, so that the tables of
 `dycore_equations.md` stay reproducible.
 
-## 3. The filter: three wishes that shallow water cannot grant together
+## 3. The filter: three wishes that are not yet granted together
+
+**Correction (2026-12-23).** An earlier version of this section said that three dimensions can have all three wishes below, by filtering the mass flux. That is wrong. It lengthens the
+step for mass but not for entropy, which shallow water does not have. An [independent check](superpowers/specs/evidence/2026-12-23-polar-checks/README.md) found this.
 
 The pages and the design give different rules for S. The question is what to multiply by the mass, before or after filtering.
 
@@ -165,14 +168,14 @@ Largest stable RK3 step in seconds, from the fastest eigenvalue about steady flo
 | HD 209458b, flux filtered | 2000 | 1720 | 827 | **404** |
 | √3 a Δφ Δλ / 2W, HD 209458b | 2000 | 700 | 175 | 44 |
 
-With the wind filtered, the step is the one at which W crosses the first cell, √3 a Δφ Δλ / 2W. It falls as the **square** of the spacing. On Earth at 1°
+In shallow water, with the wind filtered, the step is the one at which W crosses the first cell, √3 a Δφ Δλ / 2W. It falls as the **square** of the spacing. On Earth at 1°
 with 60 m/s over the pole that is 28 s. With the flux filtered the step falls as the spacing, to about 170 s there if the table is extrapolated. On hot Jupiters, where
 the day–night flow crosses the poles at km/s, the factor is 9 already at 96 rows. Filtering the advection as well but keeping M S(u) (`filtered="tendencies"`) gains almost
 nothing: the limit is in the mass equation.
 
-**Three dimensions can have all three, because there is heat.** Filter the mass fluxes and the whole tendency of the two momenta. Each row keeps its sum,
+**In three dimensions heat can close the budget.** Filter the mass fluxes and the whole tendency of the two momenta. Each row keeps its sum,
 so there is still no torque. The work that the filter withholds from each edge goes into the entropy of the two cells beside it, as the other
-remainders already do. This is the option `polar` of `scheme.tendencies`:
+remainders already do. This grants wishes 1 and 2, and wish 3 for mass only. It is the option `polar` of `scheme.tendencies`:
 
 ```python
 s3 = gate.s3
@@ -202,11 +205,40 @@ In time (`gate.py run_3d`), five days of the same flow on 16 rows without dampin
 | filter | 450 s | −4.6×10⁻³ W m⁻² | −3×10⁻¹³ |
 | no filter | 900 s | fails | fails |
 
-Halving the step divides the drift by eight, as expected of RK3. At 900 s it is above the spec's bound of 0.01 W m⁻², at 450 s below it.
+At this resolution and wind the limit from crossing a cell is about 7000 s, so these runs only show that the filter slows gravity waves. Halving the step divides the drift by eight, as expected of RK3. At 900 s it is above the spec's bound of 0.01 W m⁻², at 450 s below it.
 
-**Provisional.** The steps in the table come from eigenvalues of linear shallow water. The limit is in the mass equation, which is the same with layers, but the two
-filters have not been compared directly in three dimensions, where the only run in time is the one above, on 16 rows. A comparison at 48 or more rows is to
-settle the choice. `scheme.tendencies` has both: `smooth` filters the velocity, `polar` the mass flux.
+**But the long step is lost again, to entropy.** The flux filter carries σ with S(M u) σ. For a short wave in σ, S(M u) is the smooth mean flux over the pole, which passes the
+filter. So σ is carried across the narrow cells unfiltered and meets the limit that mass just lost. Largest stable step in seconds:
+
+| | 48 rows, 60 m/s | 96 rows, 60 m/s |
+|---|---|---|
+| √3 a Δφ Δλ / 2W | 394 | 98 |
+| entropy alone, with no filter, the wind filtered or the flux filtered (`gate.py entropy_step`) | 407, 407, 407 | 100, 100, 100 |
+| full model, wind filtered | 344 | 95 |
+| full model, flux filtered | 334 | 85 |
+| full model, flux filtered, σ held uniform | 688 | |
+| full model, flux filtered, with the two changes below | 688 | 336 |
+
+The full-model rows are from the [independent check](superpowers/specs/evidence/2026-12-23-polar-checks/README.md), and I reproduced them. Any other quantity carried by S(M u), such as vapour, should bring
+the same limit.
+
+**The returned heat also feeds disturbances.** The withheld work u S(F) − S(u) F, with F the force on a row, has a part linear in a disturbance of a smooth flow. It has no sign, so it can feed what
+caused it: 1.7 e-foldings per day at 48 rows and 60 m/s, against 0.1 with the wind filtered and 0.0 with the heat left out.
+
+**A repair, tested in the same check:** return the heat to the whole row in proportion to mass, and carry entropy with S(M u S(σ)). Both budgets stay at round-off and the step is that of gravity waves. Without
+damping it is the least robust form, failing within 60 h with eddies of 10 m/s; with first-order upwind faces it runs five days. Not tested: third-order faces, and vapour, w and z.
+
+**So two forms are left,** and the equation-set spec has to choose:
+
+| | velocity filtered (`smooth`) | mass flux filtered, repaired (`row` and `entropy` in the check) |
+|---|---|---|
+| budgets in space | exact | exact |
+| returned heat | none | spread over each row |
+| step at 60 m/s over the pole: 48, 96 rows | 344, 95 s | 688, 336 s |
+| falls with the spacing as | its square | itself |
+| needs | nothing more | the same treatment for vapour, w and z, and damping |
+
+The mass flux filtered without the repair has no advantage left in three dimensions.
 
 In shallow water there is no such reservoir. There one has to choose: M S(u) for exact energy, or S(M u) for the time step and a measured energy error.
 
@@ -330,15 +362,16 @@ not cover that. Thin layers give no reason to prefer one form over the other.
 |---|---|---|
 | `dycore_equations.md`, section 6, repair 3; the spec, §6 | weight v² by edge length | sum around the pole, kinetic energy with plain means |
 | `horizontal_grids.md`, section 8, "The polar filter" | filter the wind before multiplying by the mass | right for shallow water with an exact energy budget; it costs the time step |
-| the spec, §7, "Rules that keep them" | the filter acts on the mass fluxes and the pressure force alike | on the mass fluxes and the *whole* tendency of both momenta, with the withheld work returned as heat |
+| the spec, §7, "Rules that keep them" | the filter acts on the mass fluxes and the pressure force alike | on the *whole* tendency of both momenta; and on the velocity or the mass flux, which is open |
 | the design, §8, "Energy" | a filtered flux or tendency gives no guarantee for the energy | true of the filter alone; with the heat returned, energy is exact |
 | the design, phase 3 | `shallow_water` on the sphere through `cgrid` | the same, with h averaged to corners by area |
 | `horizontal_grids.md`, section 6, "Strong flow" | the filter is a suspect | the runs fail without it too; upwind faces and the filter on the flux cure all five |
 
-The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that point here. The filter's form is provisional (section 3).
+The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that point here. The filter's form is open (section 3).
 
 ## 7. Tried and dropped
 
+- **Filtering the mass flux alone in three dimensions.** Entropy keeps the short step, and the returned heat feeds disturbances (section 3).
 - **Weighting the mass fluxes of v like its energy**, to keep the weights by edge length in shallow water. Budgets exact, error growing with resolution (section 2).
 - **Filtering the advection but keeping M S(u).** At 96 rows and 60 m/s the step went from 92 s to 95 s (`gate.py time_step Earth`).
 - **Concluding from thin layers that the vector-invariant form is unstable.** The first control used the plain corner mean, and grew. The 3-D control did not. The
@@ -346,7 +379,7 @@ The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that p
 
 ## 8. What is not shown
 
-- The two forms of the filter side by side in 3-D at 48 or more rows, where they should differ (section 3).
+- The repaired flux filter with third-order faces, with vapour, or in the non-hydrostatic model (section 3).
 - Upwind faces for v, and third-order ones for a, in the 3-D prototype, with their lost energy returned as heat. The runs with upwind faces are shallow water.
 - Any 3-D run longer than five days, near the grid scale, or over mountains. No acoustic sub-steps.
 - How much upwind damping is right. A quarter was enough at 32 rows for one initial state; the cost in energy at climate resolution is not measured.

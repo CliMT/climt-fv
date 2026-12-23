@@ -389,10 +389,10 @@ The flow over the poles on 16 rows runs with a time step of 480 s, where the unf
 *On the mass flux.* Use the flux S(M ω). The torque is still Σ X, but the work no longer matches, and the difference has to be returned as heat, like the other remainders.
 Both budgets are then as exact.
 
-**The spec takes the second, provisionally,** because of the time step. S passes a smooth wind W over the pole untouched. With the velocity filtered, that wind carries mass
-anomalies across the narrow polar cells unfiltered, so the step is limited to √3 a Δφ Δλ/(2W), which falls as the square of the spacing. That is 7000 s for the run above, which
-cannot show it, but 98 s at 96 rows and 60 m/s. The largest stable steps there, from the eigenvalues of linear shallow water, are 92 s with the velocity filtered and 318 s with
-the mass flux filtered ([`sphere_gate.md`](sphere_gate.md), section 3). A direct comparison in three dimensions at 48 or more rows is still to be made.
+**Which one the spec takes is open.** S passes a smooth wind W over the pole untouched. With the velocity filtered, that wind carries mass anomalies across the narrow polar cells
+unfiltered, so the step is limited to √3 a Δφ Δλ/(2W), which falls as the square of the spacing. That is 7000 s for the run above, but 98 s at 96 rows and 60 m/s. Filtering the mass
+flux lifts this limit for mass. Entropy is then still carried by the smooth mean flux and has the same limit, so nothing is gained unless entropy is filtered as well.
+[`sphere_gate.md`](sphere_gate.md), section 3, compares the forms.
 
 A third way, S on the mass flux and on the *acceleration*, conserves energy but not angular momentum.
 
