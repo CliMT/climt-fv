@@ -26,6 +26,27 @@ def upwind_flux(qL, qR, mass_flux, *, axis=-1, periodic):
     return xp.moveaxis(F, -1, axis)
 
 
+def upwind_value(qL, qR, mass_flux, *, axis=-1, periodic):
+    """Face value of the upwind selection, so that ``upwind_flux`` = mass_flux·value.
+
+    qR[k−1] where the flux is positive, qL[k] where it is negative and their
+    mean where it is 0. The arguments are those of ``upwind_flux``; on a
+    bounded axis faces 0 and n are walls and hold exactly 0."""
+    xp = namespace(qL, qR, mass_flux)
+    L = xp.moveaxis(qL, axis, -1)
+    R = xp.moveaxis(qR, axis, -1)
+    M = xp.moveaxis(mass_flux, axis, -1)
+    if periodic:
+        below, above = xp.roll(R, 1, axis=-1), L  # qR[k-1], qL[k]
+    else:
+        below, above, M = R[..., :-1], L[..., 1:], M[..., 1:-1]
+    value = xp.where(M > 0, below, xp.where(M < 0, above, 0.5 * (below + above)))
+    if not periodic:
+        zero = xp.zeros_like(value[..., :1])
+        value = xp.concatenate([zero, value, zero], axis=-1)
+    return xp.moveaxis(value, -1, axis)
+
+
 def flux_divergence(F, *, axis=-1, periodic):
     """Net outflow F_{i+1} − F_i of each cell along ``axis``."""
     xp = namespace(F)
