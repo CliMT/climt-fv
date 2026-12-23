@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
+  on the faces that the method-of-lines fluxes advect: the mass flux times the
+  value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
+  the mean of the two edge values, and on walls it is 0.
 * **Added** — ``climt_fv.driver``, the run loop shared by the models: ``run``,
   ``RunResult``, ``check_schedule`` and ``stop_points``.
 * **Added** — ``climt_fv.cgrid``, C-grid operators with metrics for Cartesian
