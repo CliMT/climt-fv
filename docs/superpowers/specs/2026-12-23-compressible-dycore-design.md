@@ -465,8 +465,9 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   - Why the fluxes and not the mass tendency: a filtered mass tendency is no longer the divergence of the flux that
     moves the tracers. *Measured* in linear gravity waves on `dh` (L = 32, 20 steps): a uniform tracer departs from 1 by
     4.4×10⁻³ near the pole, against 2.4×10⁻¹⁵ with filtered fluxes.
-  - Energy: the filter removes variance from the field it is applied to. Applied to a tendency or a flux it gives no
-    such guarantee for the energy, so the energy budget has to be measured with the filter on.
+  - Energy and angular momentum: both stay exact if the filter acts on the velocity before it is multiplied by the mass
+    to give the flux, and on mass × acceleration afterwards (`docs/dycore_equations.md`, section 6). Filtering the mass
+    flux and the acceleration instead changes the angular momentum. In time, energy still drifts at the order of the scheme.
 
 Divergence damping and the polar filter are the only numerical terms added to the dynamics by default; both are
 configuration fields.

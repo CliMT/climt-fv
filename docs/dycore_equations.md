@@ -299,13 +299,13 @@ A has no such term.
 
 - The vector-invariant form's control of vorticity and potential enstrophy. This form does not have it.
 - Entropy is no longer exactly conserved without heating: it receives the remainder of step 4.
-- A polar filter or damping must act on the tendency of M × A and keep its zonal mean, never on velocity. Its energy loss has to
-  be returned as heat.
-- Not tested: the polar filter with this scheme, noise near the grid scale over long runs, an atmosphere at rest over mountains, and acoustic sub-steps.
+- Damping must act on the tendency of M × A and keep its zonal mean, never on the stored velocity. Its energy loss has to be returned as heat.
+  The polar filter is treated below.
+- Not tested: noise near the grid scale over long runs, an atmosphere at rest over mountains, and acoustic sub-steps.
 
 **Flow across the poles.** Exact budgets do not make a scheme accurate. In steps 1 and 2 as written, the error next to each pole doubles
 when the grid is refined, for any flow that crosses the pole. Zonal jets do not show it. The parallel work on horizontal grids found this,
-and the first two of the three repairs below. There is room for them because the budgets are exact for *any* face value of A and *any*
+and the first two of the three repairs below. It derives them in shallow water in section 5 of `docs/horizontal_grids.md`, a page that is still on its own branch. There is room for them because the budgets are exact for *any* face value of A and *any*
 formula for the energy.
 
 *Repair 1: the face value of A.* With the mean, the curvature force is 4/3 of the right value where R goes from half a row to one and a half rows.
@@ -360,11 +360,22 @@ differentiation ([`horizontal_limit.py`](superpowers/specs/evidence/2026-12-23-d
 |---|---|---|---|---|
 | before | 3.5 (0.087) | 3.6 (0.042) | 8.7 (0.30) | 17.7 (0.31) |
 | repaired | 1.6 (0.037) | 1.6 (0.016) | 0.85 (0.037) | 0.50 (0.011) |
+| repaired, with the polar filter | 0.83 (0.028) | 0.80 (0.010) | 0.79 (0.037) | 0.44 (0.011) |
 | `cgrid`'s vector-invariant operators | 3.0 (0.075) | 2.8 (0.037) | 0.86 (0.035) | 0.77 (0.014) |
 
 Leaving out any one of the three brings back an error that grows, in u or in v. The same holds for the deep model, on Earth and Titan.
 **One error remains:** in the row next to the pole, ∂u/∂t has an error that does not shrink. It is of the size of the advection itself there, about half of that of the library's
 operators. It covers an area that shrinks as the square of the row spacing, so the rms converges.
+
+**The polar filter keeps both budgets exact.** Let S be the filter: a symmetric linear map of each row that keeps the row's sum. Apply it to the
+velocity before that carries mass, so the mass flux is M S(ω), and to mass × acceleration at the end:
+
+$$M\frac{dA}{dt} = S(X) \qquad\text{in place of}\qquad M\frac{dA}{dt} = X .$$
+
+The work is then Σ ω S(X) = Σ S(ω) X, which is the work that the unfiltered scheme already balances with the flux M S(ω). The torque Σ S(X) = Σ X is unchanged. So nothing is
+lost, and no heat has to be returned. This too comes from the parallel work. In the prototype, with the library's own `polar_filter`, both budgets stay below 10⁻¹⁶ in the same 16 cases.
+The filter also does what it is for: the flow over the poles on 16 rows runs with a time step of 480 s, where the unfiltered scheme blows up, and with the same error as at 120 s (0.6 % of U
+at most). Filtering the mass flux M ω and the acceleration instead conserves energy but not angular momentum.
 
 I have not found this combination published for these equations. Schemes that conserve momentum and kinetic energy together through
 the average of the flux and advective forms are established in computational fluid dynamics (Morinishi 2010, not read).

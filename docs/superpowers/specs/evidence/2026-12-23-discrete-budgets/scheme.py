@@ -130,7 +130,7 @@ def hydrostatic_heights(A, B, M, S, z, g, p, iterations):
 
 
 def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momentum="centred",
-               repairs="12"):
+               repairs="12", smooth=None):
     """Time derivatives, with b_k the layers' fixed shares of the column mass.
 
     torque   "flux":   the pressure torque is a difference of face values: angular momentum is exact, and the work it
@@ -138,9 +138,15 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
              "energy": the pressure force from the energy's derivatives: energy is exact but for vertical transport.
     tracer, momentum:  "centred" or "upwind" face values of sigma, and of A in the horizontal.
     repairs  which of two repairs for flow across the poles to use, "" for none. The third is Grid's ``weighted``. All
-             three are needed for accuracy; the budgets are exact with any of them."""
+             three are needed for accuracy; the budgets are exact with any of them.
+    smooth   a polar filter: a symmetric linear map of each row that keeps its sum, on ny rows, or on ny + 1 with the
+             poles. It acts on the velocities before they carry mass, and on mass x acceleration at the end. The work
+             of the forces is the same either way, so both budgets stay exact."""
     H_A, H_B, H_M, H_S, H_z = derivatives(A, B, M, S, z, w, g, p)
     F, G = H_A / g.dlam, with_poles(H_B / g.dphi)                  # mass fluxes across u- and v-edges
+    M_u, M_v = .5 * (M + east(M)), .5 * ((g.south * M)[:, 1:] + (g.north * M)[:, :-1])
+    if smooth is not None:
+        F, G = M_u * smooth(F / M_u), with_poles(M_v * smooth(with_poles(G[:, 1:-1] / M_v))[:, 1:-1])
     s = S / M
     s_x, s_y, s_z = .5 * (s + east(s)), .5 * (s[:, 1:] + s[:, :-1]), .5 * (s[1:] + s[:-1])
 
@@ -156,7 +162,6 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
     S_t = -(Fs - west(Fs)) - (Gs[:, 1:] - Gs[:, :-1]) - (Ws[1:] - Ws[:-1])
     heat = jnp.zeros_like(M)
 
-    M_u, M_v = .5 * (M + east(M)), .5 * ((g.south * M)[:, 1:] + (g.north * M)[:, :-1])
     lam_t, phi_t = F * g.dlam / M_u, G[:, 1:-1] * g.dphi / M_v     # angular velocities
 
     # For each face of a momentum cell: flux x difference is the advection, mean velocity x difference is its work.
@@ -258,8 +263,10 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
         out["mountain_torque"] = -jnp.sum(g.area * on_slope[-1]) / g.dlam
         out["adiabatic"] = with_ends(W[1:-1] * .5 * (p.Rg * T[1:] / pressure[1:] + p.Rg * T[:-1] / pressure[:-1])
                                      * (pressure[1:] - pressure[:-1]))
-    out.update(A=-advect_A / M_u - force_A / g.dlam, B=-advect_B / M_v - force_B / g.dphi, M=M_t, S=S_t + heat / T,
-               heat=heat, W=W)
+    push_A, push_B = -advect_A - M_u * force_A / g.dlam, -advect_B - M_v * force_B / g.dphi
+    if smooth is not None:
+        push_A, push_B = smooth(push_A), smooth(with_poles(push_B))[:, 1:-1]
+    out.update(A=push_A / M_u, B=push_B / M_v, M=M_t, S=S_t + heat / T, heat=heat, W=W)
     out["MA"] = M_u * out["A"] + A * .5 * (M_t + east(M_t))        # tendency of the angular momentum of a u-cell
     return out
 

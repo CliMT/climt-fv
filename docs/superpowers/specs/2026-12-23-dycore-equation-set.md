@@ -161,8 +161,8 @@ h_c, both ways.
 - *Next to the poles* the plain averages are wrong for flow that crosses a pole, by an error that grows as 1/Δφ. Three changes repair it and leave both budgets exact:
   the face value R₁R₂(ū/R̄ + Ω) for A, a zonal flux of A in the polar row that does no work, and v² weighted by edge length in the kinetic energy.
   *Measured* in the 3-D prototype for smooth flow across the poles: the ∂v/∂t error falls with resolution. The ∂u/∂t error in the polar row
-  is bounded but does not shrink, at about half that of `cgrid`'s vector-invariant operators. **Gate:** the shallow-water phase on the sphere must confirm this with the
-  polar filter and in long runs, with both budgets at round-off, before any 3-D code depends on it.
+  is bounded but does not shrink, at about half that of `cgrid`'s vector-invariant operators. The polar filter halves it. **Gate:** the shallow-water phase on the sphere must confirm this
+  in long runs, with both budgets at round-off, before any 3-D code depends on it.
 - *Fallback:* the vector-invariant form in A and B keeps everything else in this document and conserves energy. Its spurious torque is
   second order in smooth flow: *measured* 8×10⁻⁵ N m⁻² on Earth and 1×10⁻³ N m⁻² on Titan at 64 × 32 × 30.
 
@@ -201,8 +201,9 @@ must have the flux form too. There is no reference atmosphere, so there is none 
 
 These bounds are my calls, not published ones.
 
-**Rules that keep them.** The polar filter, damping and any sponge act on tendencies of m A and keep their zonal mean, never on velocity. The filter acts on the
-mass fluxes and the pressure force alike, as `polar_filter` already asks. Kinetic energy they remove is returned as heat.
+**Rules that keep them.** The polar filter acts on the velocity before it is multiplied by the mass to give the flux, and on mass × acceleration at the end. Both budgets are then exact and it
+removes no energy (*measured* in the prototype). Damping and any sponge act on tendencies of m A, never on the stored velocity. Damping keeps the zonal mean, and the kinetic energy
+it removes is returned as heat.
 A sponge that drags the wind towards zero is an external torque and is reported as one.
 
 **Negative controls.** Replacing the flux-form torque by the energy's own force must show a spurious torque, and leaving out the returned heat
@@ -259,5 +260,5 @@ claiming it is new.
 
 ## 12. Left to the next phases
 
-§6's momentum form with the polar filter, and its stability in long runs near the grid scale (shallow water on the sphere); the torque inside the
+The stability of §6's momentum form in long runs near the grid scale (shallow water on the sphere); the torque inside the
 acoustic sub-steps, off-centring, divergence damping and sub-step count (vertical slice); rest over mountains (vertical slice).
