@@ -326,7 +326,7 @@ not cover that. Thin layers give no reason to prefer one form over the other.
 
 ## 6. What this changes
 
-| Where | It says | It should say |
+| Where | It said | It says now |
 |---|---|---|
 | `dycore_equations.md`, section 6, repair 3; the spec, §6 | weight v² by edge length | sum around the pole, kinetic energy with plain means |
 | `horizontal_grids.md`, section 8, "The polar filter" | filter the wind before multiplying by the mass | right for shallow water with an exact energy budget; it costs the time step |
@@ -335,7 +335,7 @@ not cover that. Thin layers give no reason to prefer one form over the other.
 | the design, phase 3 | `shallow_water` on the sphere through `cgrid` | the same, with h averaged to corners by area |
 | `horizontal_grids.md`, section 6, "Strong flow" | the filter is a suspect | the runs fail without it too; upwind faces and the filter on the flux cure all five |
 
-Notes at these places point here.
+The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that point here. The filter's form is provisional (section 3).
 
 ## 7. Tried and dropped
 
@@ -346,6 +346,7 @@ Notes at these places point here.
 
 ## 8. What is not shown
 
+- The two forms of the filter side by side in 3-D at 48 or more rows, where they should differ (section 3).
 - Upwind faces for v, and third-order ones for a, in the 3-D prototype, with their lost energy returned as heat. The runs with upwind faces are shallow water.
 - Any 3-D run longer than five days, near the grid scale, or over mountains. No acoustic sub-steps.
 - How much upwind damping is right. A quarter was enough at 32 rows for one initial state; the cost in energy at climate resolution is not measured.
