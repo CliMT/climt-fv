@@ -17,7 +17,8 @@ Imports point down only: apps use models and core, models use core.
 - **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
   latitude-longitude grids; `climt_fv.filters`, the polar Fourier filter.
 - **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it. A compressible dynamical
-  core is [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet.
+  core is [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet; its
+  [equations](docs/dycore_equations.md) are derived and checked with sympy.
 
 [AGENTS.md](AGENTS.md) has the rules for adding to each layer.
 

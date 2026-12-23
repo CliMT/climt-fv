@@ -4,6 +4,11 @@
 design (`2026-12-23-compressible-dycore-design.md`, "the design" below; its §5 lists what this document must decide).
 No model code is written before it is approved.
 
+**The choice of radius is open again (2026-12-23).** Two statements in the first draft that favoured the fixed profile were wrong
+and are corrected in §3.2 and §9: the profile does not reproduce the cos φ Coriolis effect on waves to first order, and the
+true radius does not need separate code for the quasi-hydrostatic model. The rest of this document still describes the profile
+system. `docs/dycore_equations.md` derives both options and has the evidence.
+
 **Checked by:** `tests/test_dycore_equations.py`, 23 sympy tests on arbitrary flows (2 s). Test names are given in
 brackets. Nine deliberate errors in the equations (a wrong factor, sign or gas constant, a dropped term) each made at
 least one test fail. *Measured* marks a number from a small prototype.
@@ -29,7 +34,7 @@ With the pressure force written as (R²/a²) ∂p/∂η, pressure exerts a spuri
 accelerates downward at 2R_gT/r [`atmosphere_at_rest`]. Either error is of relative size 2H/r (H the scale height), the same
 order as the deep-atmosphere effects themselves.
 
-| | H | 2H/r: error if volumes use the profile | Γ/g at the equator | (Γ/g)²: error of the chosen form |
+| | H | 2H/r: error if volumes use the profile | Γ/g at the equator | (Γ/g)²: error in thickness, not in waves (§3.2) |
 |---|---|---|---|---|
 | Earth (250 K, u = 30 m/s) | 7.3 km | 0.2 % | 0.05 % | 2×10⁻⁷ |
 | Titan (130 K, u = 100 m/s) | 28 km | 2 % | 0.4 % | 1×10⁻⁵ |
@@ -102,10 +107,13 @@ The shallow models are exact. Continuity (1) is White et al.'s (2.6) times (r/a)
 With r = a + z in place of R(η), w in place of R′η̇, and Γ in (4) instead of Φ̂ in (2)–(3), the system *is* their deep
 non-hydrostatic model [`true_radius_is_the_deep_nonhydrostatic_model`]. So the profile is the only approximation. Where
 surfaces sit still at the profile's heights, the two differ only in where Γ acts
-[`profile_differs_from_the_true_radius_only_in_the_centrifugal_term`], and to first order in Γ/g that makes no
-difference: thickness is −α g/(g − Γ) per unit pressure in their quasi-hydrostatic model, −α(1 + Γ/g) in ours
-[`centrifugal_term_agrees_to_first_order`]. This is a leading-order argument about balance, not a bound on a whole
-simulation. The deep baroclinic wave of Ullrich et al. (2014) is where that gets tested.
+[`profile_differs_from_the_true_radius_only_in_the_centrifugal_term`]. For the thickness of a layer of given pressure and
+temperature that makes no difference to first order in Γ/g: −α g/(g − Γ) per unit pressure in their quasi-hydrostatic model,
+−α(1 + Γ/g) in ours [`centrifugal_term_agrees_to_first_order`].
+
+*Corrected 2026-12-23.* That agreement does not extend to waves, where the surfaces move. The cos φ Coriolis force shifts the
+speed of hydrostatic waves on an isothermal atmosphere by an amount proportional to (1 − 2κ)/H in the exact equations and to
+1/H here, 2.3 times too much for a diatomic gas (`docs/dycore_equations.md`, §6). The error is of the same order as the effect.
 
 ### 3.3 Why Γ moves to the horizontal equation
 
@@ -251,10 +259,10 @@ cos φ Coriolis terms stays as the second control.
 ## 9. Alternatives rejected
 
 - **The true radius r = a + z everywhere**, as GMCORE and HOMME do. It is exactly White et al.'s deep model, and it is cheap here (a factor on
-  the fluxes, not new metrics, which corrects the design's risk 6). But the quasi-hydrostatic model then needs w from
-  a diagnostic equation that White et al. call "much more complicated", so the two deep models would need separate
-  code. If the planets phase finds (z − Z)/r or (Γ/g)² too large on a hot Jupiter, this is the fallback, for the
-  non-hydrostatic model only.
+  the fluxes, not new metrics, which corrects the design's risk 6). The first draft rejected it because the
+  quasi-hydrostatic model then needs w from a diagnostic equation that White et al. call "much more complicated".
+  *Corrected 2026-12-23:* only ∂z/∂t is needed, and it comes from the matrix that already solves for the heights, in one
+  or two passes (`docs/dycore_equations.md`, §4; shown in a linear slice). So this is a live option for all four models.
 - **The profile in the cell volumes too:** §1.
 - **g from the profile**, as the design has it. g(z) costs nothing and keeps the atmosphere at rest balanced on any surfaces
   [`atmosphere_at_rest`].

@@ -35,7 +35,9 @@ Unreleased
 * **Added** — a GitHub Actions workflow: lint and the fast tests, with and
   without JAX, on pull requests; the slow tests daily and on demand.
 * **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
-  tests of its reductions and conservation laws. No model code yet.
+  tests of its reductions and conservation laws. ``docs/dycore_equations.md``
+  derives them step by step; its code blocks run in the tests. No model code
+  yet.
 * **Changed** — ``shallow_water.run`` steps through ``climt_fv.driver.run``;
   its signature and results are the same. ``shallow_water.RunResult`` is now
   ``climt_fv.driver.RunResult``.
