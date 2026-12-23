@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
+  doubly periodic box: ``BoussinesqConfig``, ``divergence`` and ``project``, a
+  pressure projection (hydrostatic or not) that removes the divergence exactly
+  for the discrete operators.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
