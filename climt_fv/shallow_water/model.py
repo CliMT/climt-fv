@@ -25,9 +25,9 @@ import numpy as np
 
 from climt_fv import driver
 from climt_fv._xp import namespace
+from climt_fv.cgrid import grad_to_faces
 from climt_fv.integrate import ssp_rk3
 from climt_fv.shallow_water.operators import (
-    _diff_to_faces,
     bernoulli,
     divergence,
     h_at_u,
@@ -67,9 +67,9 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     B = bernoulli(state, p, ph)
     Vu, Vv = viscous(u, v, p, g, ph)
     h_u = h_at_u(h, p) if p.nonlinear else ph.H
-    du = (Cu - _diff_to_faces(xp, B, -1, p.periodic_x, g.dx)
+    du = (Cu - grad_to_faces(B, -1, g.metrics)
           + wind_scale * g.tau_u / (p.rho0 * h_u) - ph.r * u + Vu)
-    dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - ph.r * v + Vv
+    dv = Cv - grad_to_faces(B, -2, g.metrics) - ph.r * v + Vv
     dh = -divergence(U, V, p, g) - ph.gamma_h * (h - ph.H)
     if g.tau_terms:
         h_v = h_at_v(h, p) if p.nonlinear else ph.H
