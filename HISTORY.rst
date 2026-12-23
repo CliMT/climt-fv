@@ -27,6 +27,16 @@ Unreleased
   names, signatures and results (to round-off) are the same.
 * **Changed** — ``tests`` is a regular package, so ``tests.helpers`` imports
   even when another installed package also ships a ``tests`` package.
+* **Added** — ``fast_step`` and ``n_substeps`` keywords of ``ws_rk3``: acoustic
+  sub-steps inside each stage, with the step flux averaged over the sub-steps
+  of the final stage. Without them the results are unchanged.
+* **Added** — ``climt_fv.integrate.ws_rk3_substeps``, the number and size of the
+  sub-steps in each stage.
+* **Added** — ``LatLonGrid.interface_measure``, the areas of the cells' bottom
+  and top faces from one radius per interface, for deep-atmosphere geometry.
+* **Added** — ``climt_fv.filters.polar_filter``, a Fourier filter that damps
+  short zonal waves poleward of a cut-off latitude on a lat-lon grid. It
+  conserves each row's mean and removes variance.
 
 0.2.0
 -----
