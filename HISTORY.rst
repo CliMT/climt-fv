@@ -30,6 +30,9 @@ Unreleased
   model's grid.
 * **Added** — ``AGENTS.md``, the rules for adding to climt-fv: layers and
   imports, one place for each thing, testing tiers and the refactor rule.
+* **Added** — ``docs/horizontal_grids.md``, what latitude-longitude, hexagonal
+  and cubed-sphere grids can conserve, derived and checked by
+  ``tests/test_docs.py``, which runs the page's code.
 * **Added** — flake8 settings in ``setup.cfg``; the code, tests, examples and
   scripts pass them.
 * **Added** — a GitHub Actions workflow: lint and the fast tests, with and

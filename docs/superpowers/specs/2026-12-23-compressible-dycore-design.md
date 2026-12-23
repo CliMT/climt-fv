@@ -105,6 +105,11 @@ with the pressure gradient and the mass fluxes). These factors are ratios of the
 the eigenvalues of `cgrid`'s divergence of the gradient, not from a model run. The 1/57 in an earlier version is the Δx
 ratio for rows 2° apart with the first 1° from the pole, which is `dh` at L = 45. A quasi-uniform grid (HEALPix as 12 panels, climt-fv design §4.1, or a cubed sphere) needs non-orthogonal vector momentum and is phase 9.
 
+[What each horizontal grid can conserve](../../horizontal_grids.md) derives the energy and angular-momentum budgets of
+latitude–longitude, hexagonal and cubed-sphere grids. Hexagons are orthogonal, so they do not need the non-orthogonal
+momentum above. The page also shows that carrying angular momentum with plain averages fails next to the poles, and how
+to repair it.
+
 The alternative of starting on a quasi-uniform grid was dropped: it would put the hardest numerics (non-orthogonal
 C-grid momentum) in front of every equation-set question.
 
