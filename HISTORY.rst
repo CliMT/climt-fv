@@ -11,6 +11,11 @@ Unreleased
   scripts pass them.
 * **Changed** — ``tests`` is a regular package, so ``tests.helpers`` imports
   even when another installed package also ships a ``tests`` package.
+* **Added** — ``fast_step`` and ``n_substeps`` keywords of ``ws_rk3``: acoustic
+  sub-steps inside each stage, with the step flux averaged over the sub-steps
+  of the final stage. Without them the results are unchanged.
+* **Added** — ``climt_fv.integrate.ws_rk3_substeps``, the number and size of the
+  sub-steps in each stage.
 
 0.2.0
 -----
