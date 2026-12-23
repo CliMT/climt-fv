@@ -72,18 +72,40 @@ def test_deep_cell_measure_per_level(sampling):
     np.testing.assert_allclose(g.cell_measure.sum(axis=(1, 2)) * g.nlon, 4 * np.pi * RADII**2, rtol=1e-13)
 
 
+def _tilted_winds(g, radii, alpha=0.4):
+    """Solid-body rotation tilted by ``alpha`` rad with u, v ∝ r, one level per radius."""
+    lon, lat = g.lon[None, :], g.lat[:, None]
+    u0 = 2 * np.pi * A / (12 * 86400.0)
+    s = (np.asarray(radii) / A)[:, None, None]
+    u = s * u0 * (np.cos(lat) * np.cos(alpha) + np.sin(lat) * np.cos(lon) * np.sin(alpha))
+    v = s * (-u0 * np.sin(lon) * np.sin(alpha) + 0.0 * lat)
+    return u, v
+
+
+def _courant(g, radii, dt=1800.0):
+    u_x, v_y = g.faces_from_centres(*_tilted_winds(g, radii))
+    return g.courant_x(u_x, dt), g.courant_y(v_y, dt)
+
+
+@pytest.mark.parametrize("sampling", SAMPLINGS)
+def test_courant_equal_across_levels(sampling):
+    """With u, v ∝ r the Courant numbers do not depend on the level, and level 0 gives those of the
+    single-radius grid of radius a. A metric taken from the wrong level fails one of the two."""
+    cx, cy = _courant(_grid(sampling, radius=RADII[:, None, None]), RADII)
+    one_x, one_y = _courant(_grid(sampling, radius=A), RADII[:1])
+    for c, one in ((cx, one_x), (cy, one_y)):
+        tol = 1e-13 * np.abs(c[0]).max()
+        np.testing.assert_allclose(c, np.broadcast_to(c[0], c.shape), rtol=0, atol=tol)
+        np.testing.assert_allclose(c[0], one[0], rtol=0, atol=tol)
+
+
 @pytest.mark.parametrize("sampling", SAMPLINGS)
 def test_split_sweeps_deep_conserves_mass(sampling):
     """Solid-body rotation tilted by 0.4 rad with u, v ∝ r, 10 steps of 1800 s on radii a, 1.1a, 1.2a:
     tracer mass is conserved on every level and a uniform q stays uniform."""
     g = _grid(sampling, radius=RADII[:, None, None])
     lon, lat = g.lon[None, :], g.lat[:, None]
-    alpha, u0, dt = 0.4, 2 * np.pi * A / (12 * 86400.0), 1800.0
-    s = (RADII / A)[:, None, None]
-    u = s * u0 * (np.cos(lat) * np.cos(alpha) + np.sin(lat) * np.cos(lon) * np.sin(alpha))
-    v = s * (-u0 * np.sin(lon) * np.sin(alpha) + 0.0 * lat)
-    u_x, v_y = g.faces_from_centres(u, v)
-    cx, cy = g.courant_x(u_x, dt), g.courant_y(v_y, dt)
+    cx, cy = _courant(g, RADII)
 
     m = g.cell_measure * np.ones((3, g.nlat, g.nlon))
     bump = np.exp(-5 * (1 - np.cos(lat) * np.cos(lon)))
