@@ -17,7 +17,7 @@ Written 2026-12-24, to restart from a cleared context. Read this first, then the
 ## State
 
 - **Groundwork:** built and merged to `main` (pull request 1).
-- **Equation set:** third draft. The maintainer said it "looks fine" overall and chose the velocity polar filter. **Formal approval has not been given, and the spec
+- **Equation set:** third draft. The maintainer said it "looks fine" overall (relayed by another session) and chose the velocity polar filter. **Formal approval has not been given, and the spec
   says no model code before it.**
 - **Next phase:** vertical slice and Cartesian box (design §10). It has no plan yet.
 
