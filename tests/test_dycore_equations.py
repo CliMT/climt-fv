@@ -138,6 +138,39 @@ def test_continuity_in_the_mass_coordinate_is_exact(radius):
     assert zero(ours + M.Vz * D(z, eta) * white)
 
 
+def test_true_radius_in_wood_and_staniforths_mass_coordinate():
+    """The deep models are Wood & Staniforth's (2003) (4.4)-(4.6), (4.9), (4.11) and (4.13), with their Pi_eta = g0 m,
+    G = g0 and no sink."""
+    M, r = Model("true"), a + z
+    Pi_eta, rho = g0 * m, 1 / M.alpha
+    ratio = (r / a)**2 * D(p, eta) / Pi_eta
+    assert zero(g0 * D(r**3, eta) / (3 * a**2) + Pi_eta / rho)                                    # (4.11), d/deta
+    assert zero(D(M.zt(), etadot) + D(r, eta))                                                    # (4.13)
+    assert zero(M.zt() - (w - u / (r * c) * D(r, lam) - v / r * D(r, phi) - etadot * D(r, eta)))  # (4.13)
+    assert zero(g0 * M.mt().subs(C, 0) + (D(u / r * Pi_eta, lam) + D(v * c / r * Pi_eta, phi)) / c
+                + D(etadot * Pi_eta, eta))                                                        # (4.9)
+    assert zero(M.Du() - (u * v * s / (r * c) - u * w / r + 2 * Om * v * s - 2 * Om * w * c
+                          - (D(p, lam) / rho + ratio * D(g0 * r, lam)) / (r * c)))                # (4.4)
+    assert zero(M.Dv() - (-u**2 * s / (r * c) - v * w / r - 2 * Om * u * s
+                          - (D(p, phi) / rho + ratio * D(g0 * r, phi)) / r))                      # (4.5)
+    assert zero(M.vertical_force() - ((u**2 + v**2) / r + 2 * Om * u * c - M.g * (1 - g0 / M.g * ratio)))  # (4.6)
+
+
+def test_carried_momentum_in_tort_et_als_curl_form():
+    """In quasi-hydrostatic balance A and B obey Tort et al.'s (2015) (14) and (15). Off balance the two differ by the
+    vertical force times the slope of the surface."""
+    M, r = Model("true"), a + z
+    A, B = r * c * (u + Om * r * c), r * v
+    curl, K = D(B, lam) - D(A, phi), (u**2 + v**2) / 2
+    force = [-M.alpha * D(p, x) - D(p, eta) / m * D(M.V, x) for x in (lam, phi)]                  # (2), (3)
+    A_t = force[0] - M.adv(A)
+    B_t = force[1] - s / c * (u**2 + 2 * Om * r * c * u) - M.adv(B)
+    tort_A = -etadot * D(A, eta) + M.phidot * curl - D(M.Phi + K, lam) - M.alpha * D(p, lam)      # (14)
+    tort_B = -etadot * D(B, eta) - M.lamdot * curl - D(M.Phi + K, phi) - M.alpha * D(p, phi)      # (15)
+    assert zero(A_t - tort_A + M.vertical_force() * D(z, lam))
+    assert zero(B_t - tort_B + M.vertical_force() * D(z, phi))
+
+
 def test_shallow_is_the_shallow_model():
     """deep=False gives White et al.'s (3.8), (3.9) and (3.26); without Dw/Dt, (3.10)."""
     M = Model("shallow")

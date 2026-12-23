@@ -389,10 +389,10 @@ The flow over the poles on 16 rows runs with a time step of 480 s, where the unf
 *On the mass flux.* Use the flux S(M ω). The torque is still Σ X, but the work no longer matches, and the difference has to be returned as heat, like the other remainders.
 Both budgets are then as exact.
 
-**Which one the spec takes is open.** S passes a smooth wind W over the pole untouched. With the velocity filtered, that wind carries mass anomalies across the narrow polar cells
+**The spec takes the first** (the maintainer's choice, 2026-12-24). Its price is the time step. S passes a smooth wind W over the pole untouched. With the velocity filtered, that wind carries mass anomalies across the narrow polar cells
 unfiltered, so the step is limited to √3 a Δφ Δλ/(2W), which falls as the square of the spacing. That is 7000 s for the run above, but 98 s at 96 rows and 60 m/s. Filtering the mass
 flux lifts this limit for mass. Entropy is then still carried by the smooth mean flux and has the same limit, so nothing is gained unless entropy is filtered as well.
-[`sphere_gate.md`](sphere_gate.md), section 3, compares the forms.
+[`sphere_gate.md`](sphere_gate.md), section 3, compares the forms, with a third one from Tort et al. (2015).
 
 A third way, S on the mass flux and on the *acceleration*, conserves energy but not angular momentum.
 
@@ -583,9 +583,10 @@ The mass that leaves takes its angular momentum with it, C M A per cell, so the 
 
 Read: White et al. (2005), *Q. J. R. Meteorol. Soc.* 131, 2081–2107. Dubos et al. (2015), DYNAMICO, *Geosci. Model Dev. Discuss.* 8, 1749–1800.
 Taylor et al. (2020), an energy-consistent discretization for HOMME, preprint [arXiv:1908.04430](https://arxiv.org/abs/1908.04430), in part.
+Wood and Staniforth (2003), *Q. J. R. Meteorol. Soc.* 129, 1289–1300: the mass coordinate used here. Tort, Dubos and Melvin (2015), Energy-conserving
+finite-difference schemes for quasi-hydrostatic equations, *Q. J. R. Meteorol. Soc.* 141, 3056–3075: **the closest work to section 6.** It has the same variables, coordinate
+and energy. Its curl form conserves energy exactly, and angular momentum for axisymmetric flow with uniform surface mass (appendix B1).
 
 Quoted from the passages that concern angular momentum only: Toniazzo et al. (2020), Lora et al. (2015), Christie et al. (2024).
 
-Not read in full, known from abstracts and from Dubos et al. (2015): Dubos and Tort (2014), *Mon. Weather Rev.* 142; Tort, Dubos and Melvin
-(2015), Energy-conserving finite-difference schemes for quasi-hydrostatic equations, *Q. J. R. Meteorol. Soc.* 141. **The second is the closest
-work to section 6 and should be read before the deep model is built.** Morinishi (2010), *J. Comput. Phys.*, known by title.
+Not read, known from its abstract and from Dubos et al. (2015): Dubos and Tort (2014), *Mon. Weather Rev.* 142. Morinishi (2010), *J. Comput. Phys.*, known by title.

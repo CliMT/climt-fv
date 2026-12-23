@@ -462,8 +462,8 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   9.8 AU/r² for the streamfunction cos³φ cos 3λ. It is bounded and does not grow with L (on `gl` it can). A model that
   needs explicit diffusion near the poles will need another form.
 - *Polar filter.* On a C-grid v lives on the cell edges (nlat + 1 rows), so the filter works at `lat_edges` as well as
-  at the row centres. Filter the momentum tendencies, as mass × acceleration, and the mass fluxes U and V, and return
-  the filtered fluxes from `fast_step`.
+  at the row centres. Filter the momentum tendencies, as mass × acceleration, and the velocity before it is multiplied by
+  the mass, and return from `fast_step` the mass fluxes made with it.
   - Why both: the square of a gravity wave's frequency is a product of the gradient and the divergence, so filtering one
     of them leaves √σ. *Measured*, largest frequency on `dh` at L = 90 for unit radius and wave speed: 6530 unfiltered,
     725 with the mass tendency or the mass fluxes alone, 138 with both.
@@ -472,8 +472,8 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
     4.4×10⁻³ near the pole, against 2.4×10⁻¹⁵ with filtered fluxes.
   - Energy and angular momentum: filtering mass × acceleration keeps each row's sum, so there is no torque; filtering the
     acceleration does not. Energy can then be exact in space. In time it still drifts at the order of the scheme.
-  - *Open:* whether the filter acts on the velocity before it is multiplied by the mass, or on the mass flux. The first is
-    exact without returned heat, but its step falls as the square of the spacing when wind crosses the pole. The second
+  - Why the velocity and not the mass flux (the maintainer's choice, 2026-12-24): energy is exact without returned heat.
+    The price is a step that falls as the square of the spacing when wind crosses the pole. Filtering the mass flux
     avoids that only if entropy, and probably all that the flux carries, is filtered too (equation set §6;
     `docs/sphere_gate.md`, section 3).
 
@@ -555,7 +555,7 @@ What turned out different from the design, or was settled while building:
 Still open before phase 4's gate: the validation suite's merge and the split-step drift (last item of the list).
 
 **Phase 1: equation-set spec (S, written).** Write the four models in the total-mass coordinate as one system with
-the two switches, the mixture thermodynamics and the mass sink (§5). Read Wood & Staniforth (2003) in full; White
+the two switches, the mixture thermodynamics and the mass sink (§5). Wood & Staniforth (2003), White
 et al. (2005) and Pierrehumbert & Ding (2016) are read. Choose staggering, momentum form, energy variable and the
 conservation targets with bounds. Gate: sympy tests that each switch setting reduces to the published equations
 (White et al.'s, and Wood & Staniforth's for NHD), that q → 0 gives the dry set, and the user approves the spec.
