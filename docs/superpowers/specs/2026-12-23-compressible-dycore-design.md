@@ -523,7 +523,7 @@ maintainer's pull request. Until it is green there, phase 0 is not complete.
 | Energy on the sphere | Residual at most 3×10⁻¹⁸ of the summed sizes of its terms, on `gl` and `dh` at L = 32 (bar 10⁻¹³). |
 | Dispersion relation | The run matches the eigenvalues of the split scheme, and their error falls by 4.0 when Δt is halved. |
 | Polar filter | Response within 1.1×10⁻¹⁴ of the design, row means kept to 2×10⁻¹⁶. |
-| CI | Pending. The workflow's fast tests pass on the merged code when run by hand on macOS: Python 3.10 and 3.12 without JAX, 3.12 with jax 0.12. The slow tests ran with jax 0.10 only. |
+| CI | Passed on PR #1 (run 51266134721, Linux): lint; Python 3.10 and 3.12 without JAX, 589 passed and 27 skipped on each; with JAX, 894 passed. The golden fixtures made on macOS match on Linux. The slow tests do not run on pull requests and have run only by hand on macOS, with jax 0.10. |
 
 What turned out different from the design, or was settled while building:
 - *Sampling.* `dh` replaces `gl` for the sphere models (§8). It is the one decision here that changes later phases.
