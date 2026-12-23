@@ -1,7 +1,7 @@
 # A Rayleigh–Bénard hierarchy to stress test mass and energy conservation: design
 
-**Status:** second draft for review, 2026-12-24. The maintainer asked for the hierarchy and left the choices to me; §2 lists
-them. **Changed after the maintainer's comments:** squares or hexagons (choice 2), rain that falls and evaporates (4), no
+**Status:** second draft, 2026-12-24. The maintainer accepted the nine choices of §2 and the equation-set changes of §10 on
+2026-12-24; `climt_fv/dycore` is built by the dycore work, and the Boussinesq rungs come first. **Changed after the maintainer's comments:** squares or hexagons (choice 2), rain that falls and evaporates (4), no
 cube by default (7), no prescribed viscosity in the box (8), and an entropy budget to compare with Pauluis & Held (2002)
 (9; §6.1). Plans: `../plans/2026-12-23-benard-boussinesq.md`, then `../plans/2026-12-23-benard-box.md`. Evidence:
 `evidence/2026-12-23-benard-hierarchy/`. Numbers marked *measured* come from there.
@@ -340,15 +340,16 @@ than between 40 % and 80 % humidity. If so, data at these spacings teach the gri
 
 *Results.* c, the range over the three members, and the height the core reaches:
 
-| Humidity | 2 km | 500 m |
-|---|---|---|
-| 40 % | 0.70 (0.50–1.32), 3.8 km | 0.16 (0.12–0.26), 12.0 km |
-| 80 % | 0.67 (0.50–1.03), 12.9 km | 0.65 (0.59–0.73), 12.9 km |
+| Humidity | 2 km | 1 km | 500 m |
+|---|---|---|---|
+| 40 % | 0.70 (0.50–1.32), 3.8 km | 0.73 (0.07–1.12), 3.8 km | 0.16 (0.12–0.26), 12.0 km |
+| 80 % | 0.67 (0.50–1.03), 12.9 km | 0.57 (0.44–0.75), 12.9 km | 0.65 (0.59–0.73), 12.9 km |
 
 The prediction holds in dry air, where c changes by 0.54 with spacing, and fails in moist air, where it changes by 0.02. In dry air even the outcome changes: shallow
 convection at 2 km, deep at 500 m, though with little mass flux aloft. At 2 km c does not depend on humidity at all, so 2 km data cannot teach that law. 500 m is not shown to be converged. At
 500 m c is *smaller* in dry air, the opposite of the law assumed in climt-research's test. That may come from the diagnosis: only the least diluted air is still rising
-aloft, and in dry air that selects more strongly (conjecture). A passive tracer would settle it. The 1 km runs were not finished when this was written.
+aloft, and in dry air that selects more strongly (conjecture). A passive tracer would settle it. In dry air 1 km behaves like 2 km, so the change to deep
+convection comes between 1 km and 500 m. In moist air c stays within 0.57–0.67 at all three spacings, inside the scatter of the members.
 
 ## 9. Where the code goes
 

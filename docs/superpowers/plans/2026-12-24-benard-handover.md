@@ -10,8 +10,7 @@ For the session that takes this work forward. Written 2026-12-24. Everything is 
 
 ## What is decided, and what is not
 
-- **Not confirmed by the maintainer:** the nine choices of §2 in their revised form, and the start of either plan. Ask before writing model code.
-- The equation set's text was called fine overall. Formal approval has not been given, and that comment did not cover the changes in the design's §10.
+- **Confirmed by the maintainer on 2026-12-24:** the nine choices of §2, the equation set with the changes of the design's §10, and the start of the Boussinesq plan. The dycore work builds `climt_fv/dycore`; the box plan waits for it.
 - No push and no pull request without the maintainer's word.
 - The maintainer wants every prototype kept. Cleaning up, testing and improving them is the plan's job.
 
@@ -40,7 +39,7 @@ All in `../specs/evidence/2026-12-23-benard-hierarchy/`; each file's docstring g
 - Pauluis & Held's cases to equilibrium. Two runs of `lattice_runs.py equilibrium` (moist, 60 days; dry, 40 days; hydrostatic, 128 columns 2 km apart, 40 layers) were
   started on 2026-12-24 and take about two hours. They write to `/private/tmp/claude-501/s/734257811533/scratchpad/runs/moist.txt` and `dry.txt` there, a line per 5 days, which a reboot can
   clear; `lattice_runs.py equilibrium 60 20 1 1 128 40 4 upwind out.npz` repeats the moist one, `40 20 0 1 ...` the dry one. The dry run at day 20: sensible 106.2, radiation −112.8, production
-  11.67 W m⁻² (× 281.3 K), not yet in balance. The entrainment runs at 1 km write to `ent/dry.txt` and `ent/moist.txt` beside them (§8.1). Their results belong in the design's §6.1. A run is at equilibrium when sensible + latent
+  11.67 W m⁻² (× 281.3 K), not yet in balance. The entrainment runs at 1 km are done and in the design's §8.1. The results of the two equilibrium runs belong in the design's §6.1. A run is at equilibrium when sensible + latent
   heat balance radiation.
 - The non-hydrostatic box without viscosity, beyond 80 minutes of simulated time. Explicit sound limits its step to about 1 s for layers of 400 m.
 - Third-order faces make q and r slightly negative where the air is very dry. The budgets do not mind, but the microphysics did: saturation computed as q/H
