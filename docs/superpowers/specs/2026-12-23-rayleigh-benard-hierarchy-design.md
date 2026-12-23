@@ -336,8 +336,19 @@ heating: dh_core/dz = −(c/z)(h_core − h_around), h being moist static energy
 | Cost | 32 km square at 250 m with 40 levels: about 14 hours for 10 hours of model time at the prototype's speed, a week for 12 cases | The dycore's acoustic sub-steps, or a GPU |
 
 **The test that decides** (`entrainment.py`; two dimensions, three members, 5 hours). *Prediction, written before the results:* c changes more between 2 km and 500 m
-than between 40 % and 80 % humidity. If so, data at these spacings teach the grid's mixing and not the atmosphere's. The box is usable where
-the change on halving the spacing is well below the change with humidity.
+than between 40 % and 80 % humidity. If so, data at these spacings teach the grid's mixing and not the atmosphere's. The box is usable where the change on halving the spacing is well below the change with humidity.
+
+*Results.* c, the range over the three members, and the height the core reaches:
+
+| Humidity | 2 km | 500 m |
+|---|---|---|
+| 40 % | 0.70 (0.50–1.32), 3.8 km | 0.16 (0.12–0.26), 12.0 km |
+| 80 % | 0.67 (0.50–1.03), 12.9 km | 0.65 (0.59–0.73), 12.9 km |
+
+The prediction holds in dry air, where c changes by 0.54 with spacing, and fails in moist air, where it changes by 0.02. In dry air even the outcome changes: shallow
+convection at 2 km, deep at 500 m, though with little mass flux aloft. At 2 km c does not depend on humidity at all, so 2 km data cannot teach that law. 500 m is not shown to be converged. At
+500 m c is *smaller* in dry air, the opposite of the law assumed in climt-research's test. That may come from the diagnosis: only the least diluted air is still rising
+aloft, and in dry air that selects more strongly (conjecture). A passive tracer would settle it. The 1 km runs were not finished when this was written.
 
 ## 9. Where the code goes
 
