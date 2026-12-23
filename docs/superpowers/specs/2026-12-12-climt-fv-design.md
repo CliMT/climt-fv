@@ -39,7 +39,7 @@ The schemes live in their own repository so that a dycore, an ocean and a cloud 
 7. **Backends:** one implementation runs on NumPy (and so in Pyodide) and on JAX in float64, and is differentiable with `jax.grad`, `jit` and `vmap`.
 
 **Non-goals (for now)**
-- No dynamical core. The library transports given fields with given winds or mass fluxes. Momentum equations, pressure solvers and acoustic solvers belong to the models that use it.
+- No dynamical core in the transport core. Dynamical cores live in app subpackages (`shallow_water`, and `dycore` per `2026-12-23-compressible-dycore-design.md`) on top of it.
 - No GPU tuning, no domain decomposition and no MPI. JAX `vmap` and `shard_map` over a batch axis are the caller's business.
 - No numba path in milestone 1 (see §4.2).
 - No unstructured or icosahedral grids.

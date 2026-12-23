@@ -39,7 +39,7 @@ def _deformation_radius(p):
 # ------------------------------------------------------------------ inertia–gravity
 
 
-def cgrid_inertia_gravity_omega(k, l, p):
+def cgrid_inertia_gravity_omega(k, ell, p):
     """Frequency of the linear f-plane C-grid inertia–gravity wave (k, l).
 
     ω² = f₀² cos²(kΔx/2) cos²(lΔy/2)
@@ -49,15 +49,15 @@ def cgrid_inertia_gravity_omega(k, l, p):
     cos(kΔx/2) along x (cos(lΔy/2) along y), and the centred difference by
     2i sin(kΔx/2)/Δx; the Coriolis term averages over both axes."""
     dx, dy = p.Lx / p.nx, p.Ly / p.ny
-    cx, cy = math.cos(k * dx / 2), math.cos(l * dy / 2)
-    sx, sy = math.sin(k * dx / 2), math.sin(l * dy / 2)
+    cx, cy = math.cos(k * dx / 2), math.cos(ell * dy / 2)
+    sx, sy = math.sin(k * dx / 2), math.sin(ell * dy / 2)
     return math.sqrt((p.f0 * cx * cy) ** 2
                      + 4 * p.gprime * p.H * (sx**2 / dx**2 + sy**2 / dy**2))
 
 
-def inertia_gravity_omega(k, l, p):
+def inertia_gravity_omega(k, ell, p):
     """Continuous inertia–gravity frequency √(f₀² + g′H(k² + l²))."""
-    return math.sqrt(p.f0**2 + p.gprime * p.H * (k * k + l * l))
+    return math.sqrt(p.f0**2 + p.gprime * p.H * (k * k + ell * ell))
 
 
 # ------------------------------------------------------------------ Kelvin

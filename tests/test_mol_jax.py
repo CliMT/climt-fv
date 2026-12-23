@@ -23,7 +23,9 @@ MX[:, [0, -1]] = 0.0
 
 
 def one_step(tm, mass, my, mx, dt, *, scheme, limiter):
-    rhs = lambda s: mol_tendency(s, mass, (my, mx), GRID, axes=(-2, -1), scheme=scheme, limiter=limiter)
+    def rhs(s):
+        return mol_tendency(s, mass, (my, mx), GRID, axes=(-2, -1), scheme=scheme, limiter=limiter)
+
     return ssp_rk3(tm, rhs, dt)
 
 
@@ -41,7 +43,8 @@ def test_grad_matches_fd():
     def J(scale):
         tm = scale * jnp.asarray(TM) * jnp.cos(jnp.arange(12.0))[:, None]
         for _ in range(5):
-            tm, _ = one_step(tm, jnp.asarray(MASS), jnp.asarray(MY), jnp.asarray(MX), 0.5, scheme="upwind5", limiter=None)
+            tm, _ = one_step(tm, jnp.asarray(MASS), jnp.asarray(MY), jnp.asarray(MX), 0.5,
+                             scheme="upwind5", limiter=None)
         return jnp.sum(w * tm / jnp.asarray(MASS))
 
     s0, h = 1.3, 1.3e-6
@@ -71,8 +74,10 @@ def test_grad_finite_adversarial(scheme, limiter, flow, field):
     eps = 1e-12 if scheme == "weno5js" else None
 
     def J(tm):
-        rhs = lambda s: mol_tendency(s, jnp.ones((12, 10)), (my, mx), GRID, axes=(-2, -1),
-                                     scheme=scheme, limiter=limiter, eps=eps)
+        def rhs(s):
+            return mol_tendency(s, jnp.ones((12, 10)), (my, mx), GRID, axes=(-2, -1),
+                                scheme=scheme, limiter=limiter, eps=eps)
+
         new, _ = ssp_rk3(tm, rhs, 0.5)
         return jnp.sum(new**2)
 

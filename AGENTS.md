@@ -1,0 +1,87 @@
+# AGENTS.md
+
+Rules for anyone, person or agent, who adds to climt-fv. The design behind them is §6 of
+`docs/superpowers/specs/2026-12-23-compressible-dycore-design.md`. Some modules named here are not written yet; the
+rule says where the code goes when it is. The climt adapter follows
+[climt's AGENTS.md](https://github.com/CliMT/climt/blob/develop/AGENTS.md).
+
+## Layers and imports
+
+```
+apps:     shallow_water   lcs (on shallow_water's public API)   dycore
+models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   filters (polar)   planet
+core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity
+```
+
+- Imports point down only: core never imports a models module or an app; a models module never imports an app.
+- An app builds on another app only through its public `__init__`.
+- `climt_fv/__init__.py` imports core only, and `import climt_fv` loads NumPy only. Models and apps are imported by
+  module. The wheel stays pure Python. climt-fv never imports climt or sympl.
+- "Models" holds code that two or more apps need and that is not transport numerics.
+
+## One of each
+
+| Thing | The one place |
+|---|---|
+| Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` |
+| C-grid operators, taking metric arrays from the grid | `climt_fv.cgrid` |
+| Polar filter | `climt_fv.filters` |
+| Tridiagonal solve | `climt_fv.tridiagonal` |
+| Planet constants, passed in, never imported as literals | `climt_fv.planet` |
+| Each test case (initial state, parameters, reference values) | the app's `cases` module |
+| Equation set | one tendency and fast step, with switches |
+
+## Configuration, parameters and state
+
+| Kind | Type | jit |
+|---|---|---|
+| Configuration (shapes, switches, scheme choices) | frozen hashable dataclass | static |
+| Physical constants | NamedTuple of float64 scalars | traced |
+| Differentiable algorithmic parameters | NamedTuple of float64 scalars | traced |
+| State | NamedTuple of arrays | traced |
+| Forcing and physics | pytree of tendencies passed to `step` | traced |
+
+- No physical-constant literals in kernels, and no Earth default inside a kernel.
+- The configuration names the grid; it does not hold one. The planet's radius has one value.
+- An algorithmic parameter is never a planet field or a module constant.
+
+## What an app exposes
+
+`Config`/`Params` and `State` types; `cases.<name>(...) -> (config, params, state)`; `tendency`, `step`,
+`max_stable_dt`; `run`, a thin call into the shared run loop; budget and error diagnostics; `estimate` of cost and
+memory. Errors say what failed, where, and what to change.
+
+## Tests
+
+| Tier | Checks | Marker |
+|---|---|---|
+| Unit | one operator against an analytic or sympy result | none |
+| Parity | NumPy and JAX agree (rtol 1e-12) | `jax` |
+| Reduction | a switch reduces to a known model; a refactor matches its golden fixture | none |
+| Conservation | mass to round-off; energy, momentum and sinks within stated bounds | none, or `slow` |
+| Convergence | error falls at the designed order | `slow` |
+| Gate | a published benchmark, with the source of its bar | `slow`, `gate` |
+| Negative control | an inconsistent model fails the test the consistent one passes | `slow` |
+
+- Anything that changes mass or energy has a conservation test, and a docstring that says what does not conserve.
+- New behaviour is opt-in and has a reduction test.
+
+## Refactors
+
+A refactor does not move results. Before the first edit, save the outputs of the base commit for a fixed input as
+`.npz` golden fixtures under `tests/golden/` (float64, unbalanced state), and check them to rtol 1e-12 (1e-10 when
+kernels are reordered). Never regenerate a fixture to make a refactor pass. Keep no test-only twin of the old code.
+
+## Working rules
+
+- Experiment scripts go in `scripts/experiments/`, their figures in `debug_data/`.
+- Vertical profiles are plotted on a log-pressure axis.
+- Issues, pull requests and commit messages name phases and tasks in words, not by number or code.
+- Never push to `main` directly; work goes through a pull request.
+- Every added, renamed or removed public name goes in `HISTORY.rst`.
+
+```bash
+PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q -m "not slow"   # fast suite
+PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q                 # everything
+conda run -n climt-dev python -m flake8 climt_fv tests examples scripts    # lint
+```

@@ -115,8 +115,8 @@ def _random_winds(grid, rng, dt_target=0.4):
     lon = grid.lon[None, :]
     lat = grid.lat[:, None]
     u = 20 * np.cos(lat) + sum(rng.uniform(2, 6) * np.cos(k * lon + rng.uniform(0, 6))
-                                * np.cos(lat) ** k * np.sin((k + 1) * lat + rng.uniform(0, 6))
-                                for k in (1, 2))
+                               * np.cos(lat) ** k * np.sin((k + 1) * lat + rng.uniform(0, 6))
+                               for k in (1, 2))
     v = sum(rng.uniform(2, 6) * np.sin(k * lon + rng.uniform(0, 6))
             * np.cos(lat) * np.cos(k * lat + rng.uniform(0, 6)) for k in (1, 2, 3))
     u_x, v_y = grid.faces_from_centres(u, v)

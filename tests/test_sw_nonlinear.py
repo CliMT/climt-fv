@@ -84,7 +84,10 @@ def _continuous_rhs(u, v, h, p, x, y):
         absvort = f
         B = p.gprime * h
         hm = p.H
-    lap = lambda a: sp.diff(a, x, 2) + sp.diff(a, y, 2)
+
+    def lap(a):
+        return sp.diff(a, x, 2) + sp.diff(a, y, 2)
+
     ru = absvort * v - sp.diff(B, x) + tau_x / (p.rho0 * hm) - p.r * u + p.A * lap(u)
     rv = -absvort * u - sp.diff(B, y) - p.r * v + p.A * lap(v)
     rh = -sp.diff(hm * u, x) - sp.diff(hm * v, y)
