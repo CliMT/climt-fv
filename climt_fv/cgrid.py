@@ -18,8 +18,8 @@ makes the energy-conserving PV flux do no work in a closed domain. This is the s
 Σ a·avg_x(b) = Σ avg_x(a)·b, that Sadourny (1975, J. Atmos. Sci. 32, p. 682) uses on a periodic plane; the zero
 convention extends it to walls and poles.
 
-Operators that return u- or v-face values (``grad_to_faces``, ``pv_flux``, ``laplacian_vector``) return exactly 0 on
-wall and polar faces, where the normal velocity is held at 0.
+``grad_to_faces``, ``pv_flux`` and ``laplacian_vector`` return exactly 0 on wall and polar faces, where the normal
+velocity is held at 0; ``to_faces`` returns the averages above there.
 
 Every operator is ``xp``-generic (NumPy or jax.numpy, no in-place writes).
 """
@@ -64,15 +64,21 @@ class CGridMetrics(NamedTuple):
 
     @classmethod
     def latlon(cls, grid):
-        """Metrics of a ``LatLonGrid``.
+        """Metrics of a ``LatLonGrid``. Use the sampling "dh" for models.
+
+        On "gl" ``kinetic_energy`` is wrong by up to a quarter in the row next to each pole, and the errors of its
+        gradient and of ``laplacian_vector`` in the rows nearest the poles can grow in proportion to L; their
+        docstrings give numbers. "dh", whose polar row is centred midway between the pole and the row's other edge,
+        has neither defect.
 
         Raises ValueError if a row of centres lies on a pole: its zonal spacing is 0, so the zonal gradient and the
         vorticity of the polar cap it bounds are 0/0."""
         cos_c, sin_c = np.cos(grid.lat), np.sin(grid.lat)
         if np.any(cos_c < 1e-12):
             raise ValueError(
-                "the C-grid operators need a grid with no row of centres on a pole, where the zonal spacing is 0; "
-                'use the sampling "gl" or "dh" (not "mw" or "mwss")')
+                "the C-grid operators need a grid with no row of centres on a pole, where the zonal spacing is 0 "
+                '(as with the samplings "mw" and "mwss"); use the sampling "dh" ("gl" is accepted, but inaccurate '
+                "next to the poles)")
         r, dlon = grid.radius, 2 * np.pi / grid.nlon
         sign_y = -1.0 if grid.north_first else 1.0
         dphi = np.concatenate([[0.0], np.abs(np.diff(grid.lat)), [0.0]])
@@ -212,7 +218,12 @@ def kinetic_energy(u, v, m):
     """Kinetic energy per unit mass at centres: ½[avg_x(u²·len_u·dist_u) + avg_y(v²·len_v·dist_v)]/area.
 
     On a uniform grid this is Sadourny's (1975, p. 682) ½(avg_x(u²) + avg_y(v²)). The metrics are inside the averages
-    so that its gradient cancels the kinetic energy that ``divergence`` moves with the mass."""
+    so that its gradient cancels the kinetic energy that ``divergence`` moves with the mass.
+
+    On a "gl" grid the row next to each pole weights u² by 1.25 and v² by 0.81 at any L, where a consistent average
+    has 1. For steady flow over the pole at speed U, whose exact tendency is 0, this gives a spurious du/dt there that
+    grows with L: 3.0, 5.9 and 11.7 U²/r at L = 32, 64 and 128, against 0.07, 0.03 and 0.02 U²/r on "dh", where the
+    weights are within 1e-3 of 1. Rescaling the "gl" weights to 1 would break the energy conservation."""
     namespace(u, v, *m)  # the float64 check, before the product with a float64 metric hides a float32 input
     return 0.5 * (to_centres(u**2 * (m.len_u * m.dist_u), -1, m)
                   + to_centres(v**2 * (m.len_v * m.dist_v), -2, m)) / m.area
@@ -255,12 +266,18 @@ def pv_flux(q, U, V, m, scheme):
 def laplacian_vector(u, v, m, A, *, walls="no-slip"):
     """A∇²(u, v) on u- and v-faces in vector-invariant form, for a uniform viscosity ``A`` (m² s⁻¹).
 
-    ∇²u = ∇(∇·u) − k × ∇ζ, as in MITgcm:
+    ∇²u is ∇(∇·u) − k × ∇ζ, as in MITgcm. On a sphere this is one of several vector Laplacians: it damps solid-body
+    rotation at the rate 2A/r², which a viscosity made from the stress tensor leaves alone. In components:
 
         V_u = A(∂D/∂x − ∂ζ/∂y),   V_v = A(∂D/∂y + ∂ζ/∂x),
 
     D = ``divergence``(u, v) at centres, ζ = ``corner_vorticity`` at corners, so the wall condition (``walls``) enters
-    only through ζ on wall corners. ζ is differenced along each face, over ``len_u`` and ``len_v``."""
+    only through ζ on wall corners. ζ is differenced along each face, over ``len_u`` and ``len_v``.
+
+    On a "gl" grid the error in the rows nearest the poles can grow with L: for the rotational flow of streamfunction
+    U r cos²φ cos 2λ it reaches 26, 51 and 102 AU/r² at L = 32, 64 and 128. On "dh" it does not grow (0.46, 0.23 and
+    0.11 for that flow), but in the row next to the pole it does not vanish for every flow: it stays at 0.5 AU/r² for
+    solid rotation at speed U about an equatorial axis."""
     xp = namespace(u, v, A, *m)
     D = divergence(u, v, m)
     zeta = corner_vorticity(u, v, m, walls=walls)

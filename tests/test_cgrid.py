@@ -215,6 +215,49 @@ def test_shallow_water_energy_conserved(sampling):
     assert abs(sum(np.sum(t) for t in terms)) < 1e-13 * sum(np.sum(np.abs(t)) for t in terms)
 
 
+def _flow_over_the_pole(sampling, L, exact_kinetic_energy=False):
+    """(latitudes, largest errors of du/dt in each row, of dv/dt in each row) for steady solid rotation at speed 1
+    about an equatorial axis of the unit sphere, without Coriolis.
+
+    The potential Φ = ½|u|² balances the flow, so the exact tendency is 0 and what is left is the error."""
+    grid = LatLonGrid.from_sampling(sampling, L, 1.0)
+    m = CGridMetrics.latlon(grid)
+    lat = grid.lat[:, None]
+    u = -np.sin(lat) * np.cos(grid.lon - np.pi / grid.nlon)
+    v = np.tile(np.sin(grid.lon), (grid.nlat + 1, 1))
+    v[[0, -1]] = 0.0
+    potential = 0.5 * (1.0 - np.cos(lat)**2 * np.cos(grid.lon)**2)
+    B = potential + (potential if exact_kinetic_energy else kinetic_energy(u, v, m))
+    Cu, Cv = pv_flux(corner_vorticity(u, v, m), u, v, m, "energy")
+    du, dv = Cu - grad_to_faces(B, -1, m), Cv - grad_to_faces(B, -2, m)
+    return grid.lat, np.max(np.abs(du), axis=-1), np.max(np.abs(dv), axis=-1)
+
+
+def test_flow_over_the_pole():
+    """On "dh" the momentum terms converge up to the poles: du/dt at first order (its largest error, 0.070 at L = 32
+    and 0.034 at 64, is in the polar row), dv/dt at second (1.5e-3 and 3.7e-4)."""
+    _, du_32, dv_32 = _flow_over_the_pole("dh", 32)
+    _, du_64, dv_64 = _flow_over_the_pole("dh", 64)
+    assert np.max(du_32) / np.max(du_64) >= 1.8
+    assert np.max(du_64) <= 0.05
+    assert np.max(dv_32) / np.max(dv_64) >= 3.5
+    assert np.max(dv_64) <= 5e-4
+
+
+def test_flow_over_the_pole_diverges_on_gl():
+    """On "gl" the error of du/dt next to the poles grows with L (2.95 at L = 32, 5.89 at 64), and the kinetic energy is
+    the cause: with its exact value the error falls (0.027, 0.014)."""
+    # This records a known limitation, not a requirement. If you fixed it and this test now fails, turn it into the
+    # test above and update the docstrings of CGridMetrics.latlon, kinetic_energy and laplacian_vector, the error
+    # message of CGridMetrics.latlon, and HISTORY.rst.
+    def polar_error(L, **kwargs):
+        lat, du, _ = _flow_over_the_pole("gl", L, **kwargs)
+        return np.max(du[np.abs(lat) > np.radians(60.0)])
+
+    assert polar_error(64) > polar_error(32)
+    assert polar_error(32, exact_kinetic_energy=True) / polar_error(64, exact_kinetic_energy=True) >= 1.8
+
+
 @pytest.mark.parametrize("sampling", SAMPLINGS)
 def test_pv_flux_schemes_agree_for_uniform_q(sampling):
     """The metrics of the enstrophy form: with q uniform it equals the energy form, checked by the test above."""

@@ -13,7 +13,9 @@ Unreleased
   and latitude-longitude grids: ``CGridMetrics`` (``cartesian``, ``latlon``),
   ``to_faces``, ``to_centres``, ``grad_to_faces``, ``divergence``,
   ``corner_vorticity``, ``kinetic_energy``, ``pv_flux``, ``laplacian_vector``
-  and ``mask_walls``.
+  and ``mask_walls``. On the sphere use the ``dh`` sampling: on ``gl`` the
+  kinetic energy and the Laplacian are inaccurate next to the poles, and the
+  error grows with resolution.
 * **Added** — ``shallow_water.SWGeometry.metrics``, the ``CGridMetrics`` of the
   model's grid.
 * **Added** — flake8 settings in ``setup.cfg``; the code, tests, examples and
