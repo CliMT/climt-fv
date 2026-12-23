@@ -123,7 +123,7 @@ C-grid momentum) in front of every equation-set question.
 
 ## 5. The equations (structure fixed here, details in phase 1)
 
-*Phase 1's draft is `2026-12-23-dycore-equation-set.md`. Once approved it replaces this section where they differ; its §11
+*`2026-12-23-dycore-equation-set.md`, approved 2026-12-24, replaces this section where they differ; its §11
 lists the differences.*
 
 Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
@@ -491,6 +491,10 @@ bookkeeping is fixed in phase 1 and tested from phase 2: the condensation compon
 released into the air that stays, and the dycore removes the condensate with the condensate's own enthalpy, so
 nothing is counted twice and freezing and melting carry their latent heat both ways.
 
+*Changed 2026-12-24 (equation set, §5 and §6).* This is one case of a general rule: a process reports the masses, momenta and energy it brings, and one
+function (`dycore/sources.py`, in place of `sink.py`) turns them into the change of mσ. Condensate may stay in the air as part of the mass and fall through it.
+Vapour and condensate move with mσ in every stage, with the face values that the pressure force uses; only tracers that do not enter R and c_p move once per step.
+
 ## 9. Conservation and consistency checks
 
 1. **Mass:** total air mass changes by exactly the integrated sink, every step, to round-off.
@@ -560,7 +564,8 @@ et al. (2005) and Pierrehumbert & Ding (2016) are read. Choose staggering, momen
 conservation targets with bounds. Gate: sympy tests that each switch setting reduces to the published equations
 (White et al.'s, and Wood & Staniforth's for NHD), that q → 0 gives the dry set, and the user approves the spec.
 
-**Phase 2: vertical slice and Cartesian box, shallow (M).** x–z then 3-D on `CartesianGrid`, non-hydrostatic with
+**Phase 2: vertical slice and Cartesian box, shallow (M).** *In two plans (2026-12-24): first the box with explicit time steps, which the Rayleigh–Bénard
+rungs wait for and which gives the reference results; then the acoustic sub-steps, tested against it.* x–z then 3-D on `CartesianGrid`, non-hydrostatic with
 the hydrostatic switch, dry then with a prescribed sink. Adds `planet`, `tridiagonal`, `dycore.thermo`,
 `vertical`, `acoustic`, `sink`, `budgets`, `cases.slice`. Tests: Skamarock & Klemp (1994, MWR 122, 2623)
 inertia–gravity wave against its linear analytic solution; Straka et al. (1993) density current; a rising bubble;

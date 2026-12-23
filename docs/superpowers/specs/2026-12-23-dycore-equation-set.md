@@ -1,8 +1,8 @@
 # The dycore's equations: four models, one system
 
-**Status:** fourth draft for the maintainer's approval, 2026-12-24. The maintainer chose the polar filter's form (§6) on 2026-12-24. This is the equation-set phase of the compressible-dycore
+**Status:** approved by the maintainer, 2026-12-24 (fourth draft). This is the equation-set phase of the compressible-dycore
 design (`2026-12-23-compressible-dycore-design.md`, "the design" below; its §5 lists what this document must decide).
-No model code is written before it is approved.
+Model code follows it; a change to it goes back to the maintainer.
 
 **What changed from the first draft.** The first draft used a fixed radius per level for motion. This one uses the true radius
 everywhere, which the maintainer leans towards, and carries angular momentum instead of the zonal wind, so that a
@@ -333,7 +333,7 @@ new, Dubos & Tort (2014) and Simmons & Burridge (1981) must be read; Tort et al.
 8. The mass sink becomes the source rule of §5, and `dycore/sink.py` becomes `sources.py`. A process reports masses, momenta and energy, not a sink and a heating.
    The planet's constants gain c_c and L₀.
 
-Changes 7 and 8 are derived in `docs/dycore_equations.md`, sections 8 to 10. They go into the design once this draft is approved.
+Changes 7 and 8 are derived in `docs/dycore_equations.md`, sections 8 to 10. The design's §8 has them.
 
 ## 12. Left to the next phases
 
