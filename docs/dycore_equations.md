@@ -31,7 +31,7 @@ function of longitude, latitude, level and time, so an expression that simplifie
 Rotation and curvature push a moving parcel upward with the acceleration Γ = (u² + v²)/r + 2Ω cos φ u. That push is the rate at
 which kinetic energy falls as r grows **at fixed angular momentum**, like a skater extending their arms. So if the model carries
 angular momentum, the winds, the upward push and the energy budget all follow from one function, the total energy. Nothing has
-to be arranged term by term, and a level that moves up or down changes the wind but not the angular momentum.
+to be arranged term by term, and when a level moves up or down its new radius changes the wind, while the air keeps its angular momentum.
 
 ## 2. Notation
 

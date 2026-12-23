@@ -100,7 +100,10 @@ Integrating (1) over the column gives π_s, then η̇, both including the sink.
 ### 3.3 Why A and B
 
 - (2) and (3) contain neither w nor ∂z/∂t [`equations_for_the_carried_momentum`]. The quasi-hydrostatic model therefore needs no diagnostic
-  equation for w, which White et al. call "much more complicated", and a level that moves cannot change the angular momentum.
+  equation for w, which White et al. call "much more complicated".
+- *What r does.* Air that rises keeps A, and r changes its wind: u = A/(r cos φ) − Ω r cos φ falls by 2Ω cos φ + u/r per unit of height, −1.5 m/s for
+  10 km at the equator from rest. If u were carried and held while its level moved, A would change by (u + 2Ω r cos φ) cos φ per unit of height, and an extra term, differenced to match, would
+  have to undo that. With A carried there is no such term. A changes only by the pressure on sloping surfaces and by exchange with other air.
 - Γ = −∂K/∂r at fixed A and B [`centrifugal_term_is_the_derivative_of_kinetic_energy`]. So hydrostatic balance, deep or shallow, is
   ∂(energy)/∂z = 0. One energy function defines the pressure force, the balance and the budgets.
 - This is Dubos and Tort's formulation (2014; Tort et al. 2015), used in DYNAMICO (Dubos et al. 2015). In quasi-hydrostatic balance (2) and (3) are
