@@ -8,6 +8,19 @@ semi-Lagrangian and method-of-lines fluxes, split-sweep transport on
 latitude-longitude grids, and SSP-RK3 and Wicker–Skamarock RK3 integrators. See
 the [design spec](docs/superpowers/specs/2026-12-12-climt-fv-design.md).
 
+## Layout
+
+Imports point down only: apps use models and core, models use core.
+
+- **Core** (`import climt_fv`): reconstruction, limiters, fluxes, split-sweep transport, grids and time integrators,
+  including RK3 with acoustic sub-steps.
+- **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
+  latitude-longitude grids; `climt_fv.filters`, the polar Fourier filter.
+- **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it. A compressible dynamical
+  core is [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet.
+
+[AGENTS.md](AGENTS.md) has the rules for adding to each layer.
+
 ## Installation
 
 From GitHub, pinned to a release tag (valid once the repository is public):

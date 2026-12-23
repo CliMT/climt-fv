@@ -3,8 +3,9 @@
 **Status:** draft for review, 2026-12-23; reviewed the same day against the code, against climt's `AGENTS.md` and
 with small prototypes (numbers marked *measured* below). Covers every phase. Phase 0 has two implementation plans
 that run in parallel: the refactors (`docs/superpowers/plans/2026-12-23-dycore-phase-0-groundwork.md`) and the
-numerics hooks with CI (`docs/superpowers/plans/2026-12-23-dycore-phase-0-numerics-hooks.md`). Each later phase
-gets its own spec section review and plan when it starts.
+numerics hooks with CI (`docs/superpowers/plans/2026-12-23-dycore-phase-0-numerics-hooks.md`). Both are built and
+merged on this branch; CI has not run on GitHub yet (§10 has the record). Each later phase gets its own spec section
+review and plan when it starts.
 
 **Readers:** whoever plans and builds a phase, and anyone wiring the dycore into climt.
 
@@ -95,9 +96,12 @@ divergence.
 ### 4.2 Horizontal grid (chosen: latitude–longitude with a polar filter, then quasi-uniform)
 
 Start on climt-fv's `LatLonGrid` (C-grid, orthogonal, so White et al.'s spherical-polar metric terms carry over
-directly) with a polar Fourier filter as in CAM-FV. At 2° the polar Δx is about 1/57 of the equatorial one, so
-without the filter the acoustic sub-step would be about 57 times shorter. A quasi-uniform grid (HEALPix as 12
-panels, climt-fv design §4.1, or a cubed sphere) needs non-orthogonal vector momentum and is phase 9.
+directly) with a polar Fourier filter as in CAM-FV. With a zonal spacing of 2° (L = 90) the row next to the pole on
+the `dh` grid (§8) is 0.5° from it and its Δx is 1/115 of the equatorial one. Without the filter the acoustic sub-step
+would be about 47 times shorter than with it (cut-off at 45°; from the eigenvalues of the C-grid gradients, not a model
+run). On `gl` at the same L the row is 1.5° from the pole, Δx is 1/38 and the factor about 22. The 1/57 in an earlier
+version is the Δx ratio for rows 2° apart with the first 1° from the pole, which is `dh` at L = 45. A quasi-uniform grid
+(HEALPix as 12 panels, climt-fv design §4.1, or a cubed sphere) needs non-orthogonal vector momentum and is phase 9.
 
 The alternative of starting on a quasi-uniform grid was dropped: it would put the hardest numerics (non-orthogonal
 C-grid momentum) in front of every equation-set question.
@@ -236,7 +240,7 @@ Each app has four kinds of input, each with one home:
 
 | Kind | Type | jit | Dycore example |
 |---|---|---|---|
-| Configuration (shapes, switches, scheme choices, sub-step count) | frozen dataclass, hashable | static | `DycoreConfig(sampling="gl", L=64, nlev=30, deep=True, nonhydrostatic=False, energy="entropy", n_acoustic=6)` |
+| Configuration (shapes, switches, scheme choices, sub-step count) | frozen dataclass, hashable | static | `DycoreConfig(sampling="dh", L=64, nlev=30, deep=True, nonhydrostatic=False, energy="entropy", n_acoustic=6)` |
 | Physical constants | NamedTuple of float64 scalars | traced (differentiable, vmap-able) | `Planet(radius, omega, g0, r_dry, cp_dry, r_vap, cp_vap, …)` |
 | Algorithmic parameters that should stay differentiable | NamedTuple of float64 scalars | traced | `Numerics(divergence_damping, off_centring, …)` |
 | State | NamedTuple of arrays | traced | `DycoreState(mu_s, mu, u, v, w, phi, energy, tracers)` |
@@ -381,19 +385,30 @@ climt_fv/
 
 ## 8. Numerics by component
 
-**Time stepping.** WS-RK3 with acoustic sub-steps in each stage (climt-fv design §5.8, Klemp, Skamarock & Dudhia
-2007): the slow dynamics tendency (advection, Coriolis, metric terms) is computed once per stage. Physics
-tendencies and the mass sink are computed once per step, from the state at the start of the step, and held fixed
-in every stage, as WRF does. Held fixed, a tendency F adds exactly Δt·F over the RK3 step, the same increment as
-GFS's forward-Euler physics step, so climt's `Steppers` behind `TimeDifferencingWrapper` stay exact (climt
-`AGENTS.md`, "Choosing a component type"). Physics is never re-evaluated inside a stage;
+**Time stepping.** WS-RK3 with acoustic sub-steps in each stage (climt-fv design §5.8; the WRF-ARW version 4 technical
+note, NCAR/TN-556+STR, §3.1): the slow dynamics tendency (advection, Coriolis, metric terms) is computed once per stage.
+Physics tendencies and the mass sink are computed once per step, from the state at the start of the step, and held fixed
+in every stage, as WRF does. Held fixed, a tendency F adds exactly Δt·F over the RK3 step, the same increment as GFS's
+forward-Euler physics step, so climt's `Steppers` behind `TimeDifferencingWrapper` stay exact (climt `AGENTS.md`,
+"Choosing a component type"). Physics is never re-evaluated inside a stage;
 `fast_step` advances the acoustic and gravity terms (horizontal forward–backward; vertical implicit, off-centred,
 solved with the tridiagonal solver). Tracers move once per step on the time-mean mass fluxes of the final stage.
 
 The hook is `fast_step(y, slow, aux, dτ) → (y, flux)`, with `rhs(state) → (slow, aux)`. `aux` is anything the slow
-tendency already computed at the stage's state that the acoustic step needs: in Klemp et al. (2007) the acoustic
-variables are departures from that state and the coefficients are linearised about it, so a hook without it would have
-to recompute them.
+tendency already computed at the stage's state that the acoustic step needs: in WRF-ARW the acoustic variables are
+departures from that state and the equation of state is linearised about it (technical note §3.1.2, eqs. 3.4–3.12), so a
+hook without it would have to recompute them. The note refers to Klemp, Skamarock & Dudhia (2007) for the time
+splitting; we could not open that paper.
+
+*Sub-steps per stage.* With n sub-steps in the final stage, the three stages take one sub-step of Δt/3, n/2 of Δt/n and n
+of Δt/n, each stage starting again from the state at the start of the step; n must be even (technical note §3.1.3 and
+Fig. 3.1, even ratio in §3.3.2; Wicker & Skamarock 2002, MWR 130, 2088, §2d).
+
+*Which flux the acoustic step returns.* `ws_rk3` returns the mean of `flux` over the final stage's sub-steps. Tracers
+moved with it stay consistent with the mass only if `flux` is the whole mass flux. In the perturbation form the
+divergence of the stage's own flux is part of `slow` and the acoustic step advances only the departure from it, so
+`fast_step` must return the sum of the two fluxes, not the departure alone. Any other part of the mass tendency held in
+`slow` must be applied to the tracers too (the mass sink goes to the condensible's tracer mass, below).
 
 How to test its order. *Measured* on 1-D linear advection–acoustics (64 cells, U = 10 and c = 300 m s⁻¹, 6 sub-steps):
 the wave speeds of the split scheme are second order (error ratio 4.0 when Δt is halved from 4 s to 2 s), but the
@@ -411,14 +426,29 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
 - *Metric form.* With U and V the mass fluxes per unit length, the PV flux averages transports and divides by the
   distance along the velocity: C_u = avg_y(q · avg_x(V·len_v))/dist_u and C_v = −avg_x(q · avg_y(U·len_u))/dist_v.
   Kinetic energy at centres is ½[avg_x(u²·len_u·dist_u) + avg_y(v²·len_v·dist_v)]/area. *Measured* on GL and DH grids
-  at L = 32 with random fields: with both, the tendency of total energy is zero to round-off (10⁻¹⁵ of its terms);
-  with the Cartesian form of either one it is about 10⁻⁴.
+  at L = 32 with random fields: with both, the tendency of total energy is zero to round-off (10⁻¹⁵ of its terms or
+  less). With the Cartesian form of either one it is not, by an amount that depends on the state: about 10⁻⁴ of its
+  terms in the prototype, 3×10⁻⁷ to 2×10⁻⁵ in the test.
 - *Signs.* Velocities are physical (u eastward, v northward). climt's and s2fft's rows run north-first, so
   every y-difference carries the grid's row-order sign, as `LatLonGrid.courant_y` does.
+- *Sampling: `dh` for the sphere models* (decided 2026-12-23 while building `cgrid`; the maintainer can revisit it). In
+  the row next to each pole the kinetic energy above weights u² by 1.25 and v² by 0.81 on `gl`, at any L, where a
+  consistent average has 1. The weight on u² is close to twice the row's distance from the pole over that of its outer
+  edge, and of the two grids only `dh` has the row midway. Steady flow over the pole at speed U, whose exact tendency is
+  0, then gets a spurious acceleration that grows with L. *Measured* at L = 32 and 64: 2.95 and 5.89 U²/r on `gl`, 0.070
+  and 0.034 on `dh`. With the exact kinetic energy `gl` converges too, so the weights are the cause, but changing them
+  would break the exact energy identity. `CGridMetrics.latlon` still accepts `gl`, where the energy identity also holds.
+  The cost of `dh`: twice as many rows as `gl` at the same L, so half the Δy, which the filter does not relax, and a
+  polar row three times closer to the pole (§4.2). The rows of climt's GFS core are Gaussian, so a comparison with it
+  needs interpolation; `dh`'s rows are those of climt's "regular" latitude grid with 2L rows.
 - *Rows on a pole.* A row of cell centres on the pole has zero zonal spacing, so its x-face gradient and the vorticity
   of the polar cap it bounds are 0/0, and an eastward velocity there has no direction. `cgrid` therefore accepts
-  samplings with no row on a pole (`gl`, `dh`) and refuses `mw` and `mwss` with an error that says so. Transport and the
-  polar filter still take all four.
+  samplings with no row on a pole (`dh`, and `gl` with the error above) and refuses `mw` and `mwss` with an error that
+  says so. Transport and the polar filter still take all four.
+- *Explicit diffusion near the poles.* `cgrid.laplacian_vector` does not converge on `dh` in the row next to the pole for
+  every flow. *Measured*, for viscosity A: the error stays at 0.5 AU/r² for solid rotation over the pole, and at
+  9.8 AU/r² for the streamfunction cos³φ cos 3λ. It is bounded and does not grow with L (on `gl` it can). A model that
+  needs explicit diffusion near the poles will need another form.
 - *Polar filter.* On a C-grid v lives on the cell edges (nlat + 1 rows), so the filter works at `lat_edges` as well as
   at the row centres.
 
@@ -470,6 +500,35 @@ acoustic–advection problem stepped through `fast_step` matches the discrete di
 wave speeds converge at second order; the polar filter scales each zonal wavenumber by its designed factor and
 conserves each row's mean to round-off; CI is green on a pull request.
 
+*Record, 2026-12-23.* Everything in the list above except its last item, which is not part of this phase, is built and
+merged on `design/compressible-dycore`. The gate has one open item: CI has not run on GitHub, which needs the
+maintainer's pull request. Until it is green there, phase 0 is not complete.
+
+| Gate item | Result |
+|---|---|
+| Existing suite and golden fixtures | Whole suite after the merge, slow tests included: 848 passed, 2 expected failures (the known order loss over the pole, §11 risk 4). The fixtures match to 1e-12 of each field's maximum and were not regenerated. Apart from lint fixes made before the fixtures, existing tests changed only in the import of `_jax_chunk` (two files) and in the import-hygiene test, which now also imports `cgrid`. |
+| Energy on the sphere | Residual at most 3×10⁻¹⁸ of the summed sizes of its terms, on `gl` and `dh` at L = 32 (bar 10⁻¹³). |
+| Dispersion relation | The run matches the eigenvalues of the split scheme, and their error falls by 4.0 when Δt is halved. |
+| Polar filter | Response within 1.1×10⁻¹⁴ of the design, row means kept to 2×10⁻¹⁶. |
+| CI | Pending. The workflow's fast tests pass on the merged code when run by hand on macOS: Python 3.10 and 3.12 without JAX, 3.12 with jax 0.12. The slow tests ran with jax 0.10 only. |
+
+What turned out different from the design, or was settled while building:
+- *Sampling.* `dh` replaces `gl` for the sphere models (§8). It is the one decision here that changes later phases.
+- *Sub-steps.* `ws_rk3(..., fast_step=..., n_substeps=n)` follows the technical note's rule (§8), which
+  `integrate.ws_rk3_substeps` states in one place. The condition on the returned flux is new in §8.
+- *Polar filter.* `filters.polar_filter` multiplies zonal wavenumber m by min(1, cos φ / (cos φ_c |sin(mΔλ/2)|)) in rows
+  poleward of φ_c, which limits zonal wave speeds there as at φ_c. The default φ_c = 45° is a starting value, not a tuned
+  one.
+- *Deep metrics.* `LatLonGrid.interface_measure` takes one radius per interface. The layer-centre radii stay in `radius`.
+- *Gradients through the run loop* (measured with jax 0.10). Under `jax.grad` the health guard after each chunk still
+  runs, and `grad` with respect to the initial state works. Under `vmap` over the parameters the guards after a chunk
+  are skipped, but only if every health value is traced. A health function should therefore combine its fields into one
+  boolean: one value per field can leave some of them concrete, and the guard then fails on the others.
+- *Speed.* Nonlinear shallow water at 100 × 100 is 20–30 % slower with JAX and 14–25 % slower with NumPy than before the
+  metric operators. Not profiled. We kept one set of operators rather than a special case for uniform grids.
+
+Still open before phase 4's gate: the validation suite's merge and the split-step drift (last item of the list).
+
 **Phase 1: equation-set spec (S, written).** Write the four models in the total-mass coordinate as one system with
 the two switches, the mixture thermodynamics and the mass sink (§5). Read Wood & Staniforth (2003) in full; White
 et al. (2005) and Pierrehumbert & Ding (2016) are read. Choose staggering, momentum form, energy variable and the
@@ -490,7 +549,7 @@ test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the
 
 **Phase 4: 3-D HPE on lat-lon, the first GCM rung (M).** Tests: Jablonowski & Williamson (2006) baroclinic wave and
 Held–Suarez. Gate: the baroclinic wave within the reference spread of Lauritzen et al. (2010); Held–Suarez
-zonal-mean u within stated bounds of CAM-FV and of climt's GFS core on the same grid.
+zonal-mean u within stated bounds of CAM-FV and of climt's GFS core, interpolated to one latitude grid (§8, sampling).
 
 **Phase 5: wire into climt (M).** `FVDynamicalCore`, a new opt-in keyword value `build_gcm(dynamical_core="fv")` (default
 `"gfs"`; the existing `dycore=` keyword is already a dict of `GFSDynamicsJAX` options and keeps that meaning, as the
@@ -530,7 +589,8 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
    could find. Phase 7 is research; NHD HOMME is the check.
 2. Discrete angular-momentum conservation. The vector-invariant form gives energy and PV properties; angular
    momentum needs its own choice in phase 1.
-3. Polar-filter cost above about 1°; beyond that phase 9 becomes necessary.
+3. Polar-filter cost above about 1° (`dh` has twice as many rows to filter as `gl`, §8); beyond that phase 9 becomes
+   necessary.
 4. The open polar-cap order loss in transport (about 1.5 over the pole) affects tracers on every rung until fixed
    or explained.
 5. Moving coordinate surfaces under strong condensation (Mars caps) inside the acoustic step: a stability question
@@ -554,4 +614,5 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
 - Everything §5 assigns to phase 1.
 - File-level layout inside `dycore/` beyond §7.
 - Bars for each gate, taken from the cited paper or reference run, written into the test with their source.
-- The default sub-step count (Wicker & Skamarock 2002 and Klemp et al. 2007, confirmed by the builder).
+- The default sub-step count, starting from the acoustic Courant limit in the WRF-ARW technical note, §3.3.2, and
+  confirmed by the builder. How the count is split over the stages is fixed (§8).
