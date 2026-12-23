@@ -98,10 +98,12 @@ divergence.
 Start on climt-fv's `LatLonGrid` (C-grid, orthogonal, so White et al.'s spherical-polar metric terms carry over
 directly) with a polar Fourier filter as in CAM-FV. With a zonal spacing of 2° (L = 90) the row next to the pole on
 the `dh` grid (§8) is 0.5° from it and its Δx is 1/115 of the equatorial one. Without the filter the acoustic sub-step
-would be about 47 times shorter than with it (cut-off at 45°; from the eigenvalues of the C-grid gradients, not a model
-run). On `gl` at the same L the row is 1.5° from the pole, Δx is 1/38 and the factor about 22. The 1/57 in an earlier
-version is the Δx ratio for rows 2° apart with the first 1° from the pole, which is `dh` at L = 45. A quasi-uniform grid
-(HEALPix as 12 panels, climt-fv design §4.1, or a cubed sphere) needs non-orthogonal vector momentum and is phase 9.
+would be about 47 times shorter than with it (cut-off at 45°). That holds only if both the momentum tendencies and the
+mass fluxes are filtered (§8); with one of them the sub-step is still 5.3 times shorter than with both. On `gl` at the
+same L the row is 1.5° from the pole, Δx is 1/38 and the factor is about 25 (24.7 with all tendencies filtered, 24.4
+with the pressure gradient and the mass fluxes). These factors are ratios of the largest gravity-wave frequency, from
+the eigenvalues of `cgrid`'s divergence of the gradient, not from a model run. The 1/57 in an earlier version is the Δx
+ratio for rows 2° apart with the first 1° from the pole, which is `dh` at L = 45. A quasi-uniform grid (HEALPix as 12 panels, climt-fv design §4.1, or a cubed sphere) needs non-orthogonal vector momentum and is phase 9.
 
 The alternative of starting on a quasi-uniform grid was dropped: it would put the hardest numerics (non-orthogonal
 C-grid momentum) in front of every equation-set question.
@@ -429,8 +431,8 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   at L = 32 with random fields: with both, the tendency of total energy is zero to round-off (10⁻¹⁵ of its terms or
   less). With the Cartesian form of either one it is not, by an amount that depends on the state: about 10⁻⁴ of its
   terms in the prototype, 3×10⁻⁷ to 2×10⁻⁵ in the test.
-- *Signs.* Velocities are physical (u eastward, v northward). climt's and s2fft's rows run north-first, so
-  every y-difference carries the grid's row-order sign, as `LatLonGrid.courant_y` does.
+- *Signs.* Velocities are physical (u eastward, v northward). The rows of s2fft and of climt's default Gaussian grid run
+  north-first, so every y-difference carries the grid's row-order sign, as `LatLonGrid.courant_y` does.
 - *Sampling: `dh` for the sphere models* (decided 2026-12-23 while building `cgrid`; the maintainer can revisit it). In
   the row next to each pole the kinetic energy above weights u² by 1.25 and v² by 0.81 on `gl`, at any L, where a
   consistent average has 1. The weight on u² is close to twice the row's distance from the pole over that of its outer
@@ -440,7 +442,8 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   would break the exact energy identity. `CGridMetrics.latlon` still accepts `gl`, where the energy identity also holds.
   The cost of `dh`: twice as many rows as `gl` at the same L, so half the Δy, which the filter does not relax, and a
   polar row three times closer to the pole (§4.2). The rows of climt's GFS core are Gaussian, so a comparison with it
-  needs interpolation; `dh`'s rows are those of climt's "regular" latitude grid with 2L rows.
+  needs interpolation; `dh`'s rows are those of climt's "regular" latitude grid with 2L rows, which runs
+  south to north, unlike climt's default Gaussian grid.
 - *Rows on a pole.* A row of cell centres on the pole has zero zonal spacing, so its x-face gradient and the vorticity
   of the polar cap it bounds are 0/0, and an eastward velocity there has no direction. `cgrid` therefore accepts
   samplings with no row on a pole (`dh`, and `gl` with the error above) and refuses `mw` and `mwss` with an error that
@@ -450,9 +453,19 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   9.8 AU/r² for the streamfunction cos³φ cos 3λ. It is bounded and does not grow with L (on `gl` it can). A model that
   needs explicit diffusion near the poles will need another form.
 - *Polar filter.* On a C-grid v lives on the cell edges (nlat + 1 rows), so the filter works at `lat_edges` as well as
-  at the row centres.
+  at the row centres. Filter the momentum tendencies (or the pressure gradient) and the mass fluxes U and V, and return
+  the filtered fluxes from `fast_step`.
+  - Why both: the square of a gravity wave's frequency is a product of the gradient and the divergence, so filtering one
+    of them leaves √σ. *Measured*, largest frequency on `dh` at L = 90 for unit radius and wave speed: 6530 unfiltered,
+    725 with the mass tendency or the mass fluxes alone, 138 with both.
+  - Why the fluxes and not the mass tendency: a filtered mass tendency is no longer the divergence of the flux that
+    moves the tracers. *Measured* in linear gravity waves on `dh` (L = 32, 20 steps): a uniform tracer departs from 1 by
+    4.4×10⁻³ near the pole, against 2.4×10⁻¹⁵ with filtered fluxes.
+  - Energy: the filter removes variance from the field it is applied to. Applied to a tendency or a flux it gives no
+    such guarantee for the energy, so the energy budget has to be measured with the filter on.
 
-Divergence damping and the polar filter are the only dissipation in the dynamics by default; both are configuration fields.
+Divergence damping and the polar filter are the only numerical terms added to the dynamics by default; both are
+configuration fields.
 
 **Vertical.** The total-mass coordinate η; vertical transport of mass and tracers by `vertical_ffsl`
 (existing). Deep metrics: cell areas r²ΔΩ and interface areas r²_{k+½}ΔΩ, with r the fixed
@@ -506,7 +519,7 @@ maintainer's pull request. Until it is green there, phase 0 is not complete.
 
 | Gate item | Result |
 |---|---|
-| Existing suite and golden fixtures | Whole suite after the merge, slow tests included: 848 passed, 2 expected failures (the known order loss over the pole, §11 risk 4). The fixtures match to 1e-12 of each field's maximum and were not regenerated. Apart from lint fixes made before the fixtures, existing tests changed only in the import of `_jax_chunk` (two files) and in the import-hygiene test, which now also imports `cgrid`. |
+| Existing suite and golden fixtures | Whole suite after the merge, slow tests included: 848 passed, 2 expected failures (the known order loss over the pole, §11 risk 4). The fixtures match to 1e-12 of each field's maximum and were not regenerated. Apart from lint fixes made before the fixtures, existing tests changed only in the import of `_jax_chunk` (two files) and in the import-hygiene test, which now also imports `cgrid`, `driver` and `filters`. |
 | Energy on the sphere | Residual at most 3×10⁻¹⁸ of the summed sizes of its terms, on `gl` and `dh` at L = 32 (bar 10⁻¹³). |
 | Dispersion relation | The run matches the eigenvalues of the split scheme, and their error falls by 4.0 when Δt is halved. |
 | Polar filter | Response within 1.1×10⁻¹⁴ of the design, row means kept to 2×10⁻¹⁶. |
@@ -517,8 +530,8 @@ What turned out different from the design, or was settled while building:
 - *Sub-steps.* `ws_rk3(..., fast_step=..., n_substeps=n)` follows the technical note's rule (§8), which
   `integrate.ws_rk3_substeps` states in one place. The condition on the returned flux is new in §8.
 - *Polar filter.* `filters.polar_filter` multiplies zonal wavenumber m by min(1, cos φ / (cos φ_c |sin(mΔλ/2)|)) in rows
-  poleward of φ_c, which limits zonal wave speeds there as at φ_c. The default φ_c = 45° is a starting value, not a tuned
-  one.
+  poleward of φ_c. Zonal wave speeds there are limited as at φ_c if both the momentum tendencies and the mass fluxes are
+  filtered (§8). The default φ_c = 45° is a starting value, not a tuned one.
 - *Deep metrics.* `LatLonGrid.interface_measure` takes one radius per interface. The layer-centre radii stay in `radius`.
 - *Gradients through the run loop* (measured with jax 0.10). Under `jax.grad` the health guard after each chunk still
   runs, and `grad` with respect to the initial state works. Under `vmap` over the parameters the guards after a chunk
@@ -546,6 +559,10 @@ mass loss equals the integrated sink to round-off and the energy and momentum bu
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
+- *Traced radius.* `CGridMetrics` will need a way to scale the metrics of a grid of radius 1 by a traced radius: r for
+  the lengths, r² for the areas.
+- *q at the poles.* With the enstrophy scheme, h averaged to a polar corner with `existing=True` differs by longitude
+  while ζ has one value there, so q at the pole needs a rule.
 
 **Phase 4: 3-D HPE on lat-lon, the first GCM rung (M).** Tests: Jablonowski & Williamson (2006) baroclinic wave and
 Held–Suarez. Gate: the baroclinic wave within the reference spread of Lauritzen et al. (2010); Held–Suarez

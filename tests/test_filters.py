@@ -8,7 +8,7 @@ L = 32
 LAT_CUT = np.deg2rad(45.0)
 
 
-@pytest.fixture(params=["gl", "mwss"])
+@pytest.fixture(params=["gl", "dh", "mwss"])
 def grid(request):
     return LatLonGrid.from_sampling(request.param, L)
 
@@ -116,6 +116,15 @@ def test_pole_rows_off_by_rounding(towards):
 def test_no_row_filtered(grid, lat):
     q = _random(grid, lat)
     np.testing.assert_array_equal(polar_filter(q, grid, lat_cut=np.pi / 2), q)
+
+
+@pytest.mark.parametrize("lat_cut", [LAT_CUT, np.pi / 2], ids=["filtered", "no-row-filtered"])
+def test_float32_input_gives_float64(grid, lat, lat_cut):
+    """The result is that of the same values in float64, whether or not a row is filtered."""
+    q = _random(grid, lat).astype(np.float32)
+    out = polar_filter(q, grid, lat_cut=lat_cut)
+    assert out.dtype == np.float64
+    np.testing.assert_array_equal(out, polar_filter(q.astype(np.float64), grid, lat_cut=lat_cut))
 
 
 def test_eigenvalue_cap(grid, lat):

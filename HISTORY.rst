@@ -17,7 +17,8 @@ Unreleased
   next to the pole is bounded but does not vanish for every flow.
 * **Added** — ``climt_fv.filters.polar_filter``, a Fourier filter that damps
   short zonal waves poleward of a cut-off latitude on a lat-lon grid. It
-  conserves each row's mean and removes variance.
+  conserves each row's mean, removes variance from the field it is applied to
+  and returns float64. Its docstring says which fields of a model to filter.
 * **Added** — ``fast_step`` and ``n_substeps`` keywords of ``ws_rk3``: acoustic
   sub-steps inside each stage, with the step flux averaged over the sub-steps
   of the final stage. Without them the results are unchanged.

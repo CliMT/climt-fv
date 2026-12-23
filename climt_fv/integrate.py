@@ -2,8 +2,10 @@
 
 ``rhs(state) -> (tendency, flux)``; each integrator returns the new state and
 the step flux, the stage-flux combination such that
-uⁿ⁺¹ = uⁿ + Δt·(tendency built from step_flux) exactly. ``ws_rk3`` can also
-advance fast (acoustic) terms by sub-steps inside each stage."""
+uⁿ⁺¹ = uⁿ + Δt·(tendency built from step_flux) to round-off, for a tendency
+linear in the flux. ``ws_rk3`` can also advance fast (acoustic) terms by
+sub-steps inside each stage; the update then has the slow tendency as well as
+the step flux (see its docstring)."""
 
 from numbers import Integral
 
@@ -49,12 +51,16 @@ def ws_rk3(state, rhs, dt, *, fast_step=None, n_substeps=None):
     adds ``dtau * slow`` itself. ``aux`` is whatever it needs from the stage's
     state, such as linearisation coefficients, and is passed on untouched.
     ``n_substeps`` is the number of sub-steps in the final stage, an even
-    integer; ``ws_rk3_substeps`` gives the other stages.
+    integer; ``ws_rk3_substeps`` gives the other stages. It sets the length of
+    Python loops, so under ``jax.jit`` it must be static.
 
     The step flux is then the mean of ``flux`` over the sub-steps of the final
-    stage. If each sub-step changes a field by Δτ·(slow − ∇·flux), the step
-    changes it by Δt·(slow(u**) − ∇·step_flux) to round-off, so tracers moved
-    with that mass flux stay consistent with the mass."""
+    stage. ``flux`` is a tree of arrays or scalars; a ``fast_step`` without one
+    returns 0.0 or (), not None. If each sub-step changes a field by
+    Δτ·(slow − ∇·flux), the step changes it by Δt·(slow(u**) − ∇·step_flux) to
+    round-off. Tracers moved with the step's mass flux therefore stay
+    consistent with the mass only if ``flux`` is the whole mass flux, and any
+    mass tendency held in ``slow`` must be applied to the tracers too."""
     if fast_step is None:
         if n_substeps is not None:
             raise ValueError("n_substeps was given without fast_step; acoustic sub-steps need both")

@@ -46,12 +46,30 @@ def polar_filter(q, grid, *, lat_cut=np.deg2rad(45.0)):
     rows are returned bit for bit.
 
     The zonal centred gradient has eigenvalues 2|sin(mΔλ/2)| / (a cos φ Δλ).
-    The filter caps them at their largest value at φ_c, so that explicit zonal
-    wave speeds in every row are limited as at φ_c.
+    The filter caps them at their largest value at φ_c.
 
-    Each row's mean is conserved, and so the row's mass when the filter is
-    applied to a mass tendency. Energy is not conserved: the filter only
-    removes variance.
+    Where to apply it. The square of a gravity wave's frequency is a product
+    of the gradient and the divergence, so filtering only one of them leaves a
+    factor √σ_m. Filter both: the momentum tendencies (or the pressure
+    gradient) and the mass fluxes U and V, with V on its nlat + 1 rows. Then,
+    and only then, explicit zonal wave speeds in every row are limited as at
+    φ_c. The largest frequency on a "dh" grid with L = 90, for unit radius and
+    wave speed, is 6530 unfiltered, 725 with either one filtered and 138 with
+    both.
+
+    Return the filtered fluxes from the ``fast_step`` of ``ws_rk3``, and do not
+    filter the mass tendency: it would no longer be the divergence of the flux
+    that moves the tracers. In 20 steps of linear gravity waves (L = 32) a
+    uniform tracer then departs from 1 by 4.4e-3 near the pole, against 2.4e-15
+    with filtered fluxes.
+
+    Each row's mean is conserved, and the variance of the field that is
+    filtered never grows. That says nothing about the energy of the flow when
+    the field is a tendency or a flux: filtering those is not guaranteed to
+    remove energy, or to conserve it.
+
+    The result is float64. A NumPy ``q`` of another precision is converted; a
+    float32 JAX array raises JaxPrecisionError.
 
     ``lat_cut`` (radians, in (0, π/2]) is an algorithmic parameter of the
     caller's configuration, static under ``jit``. The default is a starting
@@ -61,7 +79,7 @@ def polar_filter(q, grid, *, lat_cut=np.deg2rad(45.0)):
     if not 0.0 < lat_cut <= np.pi / 2:
         raise ValueError(f"lat_cut must lie in (0, π/2], got {lat_cut!r}")
     xp = namespace(q)
-    q = xp.asarray(q)
+    q = xp.asarray(q, dtype=xp.float64)
     if q.ndim < 2:
         raise ValueError(f"q must have shape (..., nrow, nlon), got {q.shape}")
     nrow, nlon = q.shape[-2:]
