@@ -4,7 +4,7 @@
 with small prototypes (numbers marked *measured* below). Covers every phase. Phase 0 has two implementation plans
 that run in parallel: the refactors (`docs/superpowers/plans/2026-12-23-dycore-phase-0-groundwork.md`) and the
 numerics hooks with CI (`docs/superpowers/plans/2026-12-23-dycore-phase-0-numerics-hooks.md`). Both are built and
-merged on this branch; CI has not run on GitHub yet (§10 has the record). Each later phase gets its own spec section
+merged, with CI green (§10 has the record). Each later phase gets its own spec section
 review and plan when it starts.
 
 **Readers:** whoever plans and builds a phase, and anyone wiring the dycore into climt.
@@ -117,6 +117,9 @@ C-grid momentum) in front of every equation-set question.
 | (c) | Inside climt | Pulls sympl and Fortran into the numerics' test loop; breaks standalone and Pyodide use; climt's `_components` are physics, not dycores (GFS already lives outside). |
 
 ## 5. The equations (structure fixed here, details in phase 1)
+
+*Phase 1's draft is `2026-12-23-dycore-equation-set.md`. Once approved it replaces this section where they differ; its §11
+lists the differences.*
 
 Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
 
@@ -514,8 +517,7 @@ wave speeds converge at second order; the polar filter scales each zonal wavenum
 conserves each row's mean to round-off; CI is green on a pull request.
 
 *Record, 2026-12-23.* Everything in the list above except its last item, which is not part of this phase, is built and
-merged on `design/compressible-dycore`. The gate has one open item: CI has not run on GitHub, which needs the
-maintainer's pull request. Until it is green there, phase 0 is not complete.
+merged to `main` through the maintainer's pull request (CliMT/climt-fv#1), with CI green.
 
 | Gate item | Result |
 |---|---|
@@ -603,7 +605,8 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
 
 **Risks, largest first**
 1. No split-explicit FV implementation of the deep non-hydrostatic equations in a total-mass coordinate that I
-   could find. Phase 7 is research; NHD HOMME is the check.
+   could find. Phase 7 is research; NHD HOMME is the check. *Found in phase 1:* GMCORE (Cui et al. 2026, GMD 19, 10533) is
+   close, on a latitude–longitude C grid in a dry-mass coordinate, and is a second check.
 2. Discrete angular-momentum conservation. The vector-invariant form gives energy and PV properties; angular
    momentum needs its own choice in phase 1.
 3. Polar-filter cost above about 1° (`dh` has twice as many rows to filter as `gl`, §8); beyond that phase 9 becomes
