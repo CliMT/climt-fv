@@ -58,8 +58,9 @@ def budgets():
 
 def entropy():
     c = L.Physics(mu=20., T_ground=300., exchange=.02)
-    for name, make, wind in (("squares", L.squares, 8.), ("hexagons", L.hexagons, 8.), ("hexagons", L.hexagons, 0.)):
-        m = L.Setup(make(1000.), False, "upwind", viscous=True)
+    for name, make, wind, drops in (("squares", L.squares, 8., False), ("hexagons", L.hexagons, 8., False),
+                                    ("hexagons", L.hexagons, 0., False), ("hexagons", L.hexagons, 0., True)):
+        m = L.Setup(make(1000.), False, "upwind", viscous=True, drops=drops)
         s, p, b = random_state(m, c, wind)
         rate, terms, exchange, production, energy_in = rates(s, m, p, c, b)
         n = s.M[0].size
@@ -68,13 +69,13 @@ def entropy():
         split = sum(map(float, exchange.values())) + sum(map(float, production.values()))
         size = sum(abs(float(v)) for d in (exchange, production) for v in d.values())
         E_t, E_in = sum(t.sum() for t in terms) / n, float(sum(energy_in.values()))
-        print(f"\n{name}, winds of {wind:.0f} m/s: dS/dt = {1e3 * total:.6f} mW/m2/K; exchange + production differ by"
+        print(f"\n{name}, winds of {wind:.0f} m/s, rain from {'drops.py' if drops else 'two constants'}: dS/dt = {1e3 * total:.6f} mW/m2/K; exchange + production differ by"
               f" {abs(total - split) / size:.0e} of the terms\nenergy: {E_t:.6f} W/m2, brought by the processes {E_in:.6f}")
         pressure, T = L.thermo(s.M, s.S, s.Q, s.P, s.z, p)
         H = L.humidity(s.M, s.Q, s.P, pressure, T, p)
         f = L.processes(s, m, p, c)
         dz = s.z[:-1] - s.z[1:]
-        J = np.asarray(s.P * c.fall / dz)
+        J = np.asarray(s.P * (L.rain_fall(s.P / dz, s.M / dz) if drops else c.fall) / dz)
         T_, up = np.asarray(T), np.asarray(T)[:-1]
         fallen = p.g * J * np.asarray(dz)
         crossing = p.cc * J[:-1] * (up - T_[1:] - T_[1:] * np.log(up / T_[1:])) / T_[1:]
@@ -112,10 +113,10 @@ def isotropy():
 
 
 def equilibrium(days="60", average="20", moist="1", hydrostatic="1", columns="128", levels="40", dt="4",
-                scheme="upwind", out=None):
+                scheme="upwind", out=None, drops="1"):
     """Radiative-convective equilibrium in two dimensions, after Pauluis and Held (2002): ground at 298.15 K, relaxation
     to 200 K in 40 days, 2 km between columns. No viscosity: the scheme decides what is dissipated."""
-    m = L.Setup(L.slab(2000.), hydrostatic == "1", scheme, moist == "1")
+    m = L.Setup(L.slab(2000.), hydrostatic == "1", scheme, moist == "1", drops=drops == "1")
     c = L.Physics(T_ground=298.15)
     s, p, b = L.start(m, L.Params(), c, (int(levels), 1, int(columns)), depth=18e3,
                       lapse=6.5e-3 if m.moist else 9.7e-3, humid=.6, noise=.2)

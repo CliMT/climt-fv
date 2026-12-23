@@ -31,6 +31,7 @@ All in `../specs/evidence/2026-12-23-benard-hierarchy/`; each file's docstring g
 | `onset.py`, `steady.py` | reference values, independent of the models | – |
 | `box.py`, `box_runs.py` | rungs 3 to 5 on squares: plates, slab, dilute switch, viscosity, rain that leaves at once | hexagons, falling rain, entropy |
 | `lattice.py`, `lattice_runs.py` | non-dilute and dry box on squares, hexagons or a slab in x–z: falling and evaporating rain, radiation, no viscosity needed, entropy by process | plates, slab ground, dilute switch: take them from `box.py` |
+| `drops.py` | fall speed and evaporation of rain from climt's drop physics, fitted for the box (`Setup(drops=True)`); needs a climt checkout | ice, other planets |
 | `loss_sign.py` | sign of the energy lost to each reconstruction | – |
 
 ## Not tested yet
@@ -39,7 +40,8 @@ All in `../specs/evidence/2026-12-23-benard-hierarchy/`; each file's docstring g
   started on 2026-12-24 and take about two hours. Their results belong in the design's §6.1. A run is at equilibrium when sensible + latent
   heat balance radiation.
 - The non-hydrostatic box without viscosity, beyond 80 minutes of simulated time. Explicit sound limits its step to about 1 s for layers of 400 m.
-- Third-order faces can make q and r slightly negative. The budgets do not mind; the microphysics may. A limiter is the obvious remedy, and its mixing then
-  shows in the entropy budget.
+- Third-order faces make q and r slightly negative where the air is very dry. The budgets do not mind, but the microphysics did: saturation computed as q/H
+  sent a run to infinity after 28 minutes. It is now computed from T and p. A limiter is the remedy at the source, and its mixing then shows in the
+  entropy budget.
 - Pauluis & Held's relation (21) between the moistening term and the latent heat flux, as a check at equilibrium.
 - Part II of that paper is not read.

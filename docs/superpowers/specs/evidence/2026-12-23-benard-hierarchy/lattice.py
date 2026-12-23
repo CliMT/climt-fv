@@ -52,6 +52,7 @@ class Setup(NamedTuple):
     moist: bool = True
     remainder: bool = True          # return the work that the flux forms fail to do as heat
     viscous: bool = False           # viscosity, conduction and diffusion of vapour
+    drops: bool = False             # rain falls and evaporates as drops.py fits it; otherwise at Physics' two constants
 
 
 class Physics(NamedTuple):
@@ -63,6 +64,7 @@ class Physics(NamedTuple):
     T_rad: float = 200.             # Newtonian cooling
     tau_rad: float = 40 * 86400.
     mu: float = 0.                  # viscosity, kg/m/s; conduction and diffusion of vapour with Prandtl number 1
+    nudge: tuple = None             # T, q, 1/s by level: the horizontal means are pulled towards T and q
 
 
 class State(NamedTuple):
@@ -136,6 +138,19 @@ def humidity(M, Q, P, pressure, T, p):
     return q * p.Rv / mixture(q, P / M, p)[0] * pressure / vapour_pressure(T, NotDilute, p)
 
 
+def rain_fall(content, rho):
+    """Mass-weighted fall speed, m/s, of ``content`` kg/m3 of rain in air of density ``rho`` (drops.py, within 8 %)."""
+    return 21.93 * jnp.maximum(content, 1e-9)**.1911 * rho**-.380
+
+
+def rain_evaporation(content, rho, T, pressure, p):
+    """Evaporation, kg/m3/s, per unit of 1 - H (drops.py, within 3 %): conduction of heat and diffusion of vapour."""
+    L, e = 2.47e6, vapour_pressure(T, NotDilute, p)
+    D = 1e-7 * T**1.75 * (1 / 18.015 + 1 / 28.97)**.5 / (pressure / 101325 * (13.1**(1 / 3) + 19.7**(1 / 3))**2)
+    resistance = (L / (p.Rv * T) - 1) * L / (.025 * T) + p.Rv * T / (D * e)
+    return 4.42e3 * jnp.maximum(content, 0.)**.6742 * rho**.194 / resistance
+
+
 class NotDilute:
     dilute = False
 
@@ -182,13 +197,19 @@ def processes(s, m, p, c):
 
     if m.moist:
         H = humidity(s.M, s.Q, s.P, pressure, T, p)
-        q_s = jnp.minimum(q / jnp.maximum(H, 1e-12), 1.)
+        # not q/H: transport makes q slightly negative where air is very dry
+        q_s = jnp.minimum(mixture(q, r, p)[0] * vapour_pressure(T, NotDilute, p) / (p.Rv * pressure), 1.)
         rate = s.M * jnp.maximum(q - q_s, 0.) / c.tau
         out["condensation"] = none._replace(Q=-rate, P=rate)
-        rate = s.P * c.evaporation * jnp.maximum(1 - H, 0.)
+        rate = s.P * c.evaporation
+        if m.drops:
+            rate = dz * rain_evaporation(s.P / dz, s.M / dz, T, pressure, p)
+            rate = jnp.minimum(rate, jnp.maximum(s.P, 0.) / c.tau)
+        rate = rate * jnp.maximum(1 - H, 0.)
         out["re-evaporation"] = none._replace(Q=rate, P=-rate)
 
-        J = s.P * c.fall / dz                                   # out of the bottom of each layer
+        fall = rain_fall(s.P / dz, s.M / dz) if m.drops else c.fall
+        J = s.P * fall / dz                                     # out of the bottom of each layer
         K = kinetic(s.u, s.w, m)
         into = jnp.concatenate([0 * J[:1], J[:-1]])
         carried = J * (liquid_enthalpy(T, p) + K + p.g * s.z[1:])
@@ -208,6 +229,12 @@ def processes(s, m, p, c):
         layer = zero.at[-1].set(rate)
         out["evaporation"] = none._replace(M=layer, Q=layer, E=layer * p.cpv * c.T_ground,
                                            u=(0 * s.u).at[:, -1].set(at_rest), entropy=layer * brings)
+    if c.nudge is not None:                                     # its entropy is not split into exchange and production
+        T_n, q_n, rate = (f[:, None, None] for f in c.nudge)
+        vapour = s.M * rate * (q_n - q.mean((1, 2), keepdims=True))
+        height = .5 * p.g * (s.z[1:] + s.z[:-1])
+        out["nudging"] = none._replace(M=vapour, Q=vapour, E=s.M * cp * rate * (T_n - T.mean((1, 2), keepdims=True))
+                                       + vapour * (p.cpv * T + height + kinetic(s.u, s.w, m)))
     if m.viscous:
         di = .5 * (dz[1:] + dz[:-1])
 

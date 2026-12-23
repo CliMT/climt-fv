@@ -164,8 +164,17 @@ For rain that leaves at once this reproduces the equation set's c_p DT/Dt = L C 
 *Measured* in a vigorous case (381 mm day⁻¹): the difference is −106 W m⁻² for the temperature and 14 W m⁻² for the
 height. **Dilute:** S_M = 0, rain carries no energy, evaporation brings L₀E_v.
 
-Rates, all arguments: C = (q − q_s)₊/τ with τ ≥ Δt; rain evaporates at r (1 − H)₊ × 10⁻³ s⁻¹ and falls at V = 5 m s⁻¹, both my
-calls and not from a source; V Δt must stay below the thinnest layer. Evaporation in one step never exceeds the slab's water. The slab holds energy E_s = c_s
+Rates, all arguments: C = (q − q_s)₊/τ with τ ≥ Δt; rain falls and evaporates as single drops do, averaged over a Marshall–Palmer
+spectrum (N₀ = 8×10⁶ m⁻⁴). The physics is climt's (`docs/user-guide/rain_earth_titan.qmd` and `scripts/experiments/rain_evaporation_physics.py` there):
+drag balance and drop shape from Loftus & Wordsworth (2021), evaporation limited by conduction of heat (F_k) and diffusion of vapour (F_d), with
+ventilation. `drops.py` tabulates it from the ground to 300 hPa for 0.1 to 100 mm h⁻¹ and fits it, with ρr the rain and ρ the air in kg m⁻³:
+
+    V = 21.93 (ρr)^0.191 ρ^−0.380 m s⁻¹                                  within 8 %
+    evaporation = (1 − H)₊ 4.42×10³ (ρr)^0.674 ρ^0.194/(F_k + F_d) kg m⁻³ s⁻¹     within 3 %
+
+At 850 hPa and 10 mm h⁻¹: 5.3 m s⁻¹, and 0.6 % of the rain per second in dry air; light rain evaporates faster per unit mass (2 % at 0.1 mm h⁻¹). The
+first prototype runs used 5 m s⁻¹ and 0.1 % per second, 4 to 20 times too slow below 700 hPa. Emanuel's formula gives 2.5 times the physical
+rate before his factor for the share of rain that meets dry air. V Δt must stay below the thinnest layer. Ice is not treated. For another planet the script's drops are recomputed and refitted. Evaporation in one step never exceeds the slab's water. The slab holds energy E_s = c_s
 T_s + W_s h_c(T_s) and water W_s, both prognostic, and receives the opposite of every surface term.
 
 **Time.** `ws_rk3`, explicit, sources held at their values at the start of the step, as the dycore's design has it.
