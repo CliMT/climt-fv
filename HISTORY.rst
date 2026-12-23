@@ -18,6 +18,9 @@ Unreleased
   sub-steps in each stage.
 * **Added** — ``LatLonGrid.interface_measure``, the areas of the cells' bottom
   and top faces from one radius per interface, for deep-atmosphere geometry.
+* **Added** — ``climt_fv.filters.polar_filter``, a Fourier filter that damps
+  short zonal waves poleward of a cut-off latitude on a lat-lon grid. It
+  conserves each row's mean and removes variance.
 
 0.2.0
 -----
