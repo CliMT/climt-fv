@@ -16,6 +16,8 @@ Unreleased
   of the final stage. Without them the results are unchanged.
 * **Added** — ``climt_fv.integrate.ws_rk3_substeps``, the number and size of the
   sub-steps in each stage.
+* **Added** — ``LatLonGrid.interface_measure``, the areas of the cells' bottom
+  and top faces from one radius per interface, for deep-atmosphere geometry.
 
 0.2.0
 -----
