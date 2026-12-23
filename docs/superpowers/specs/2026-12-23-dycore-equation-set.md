@@ -1,47 +1,27 @@
 # The dycore's equations: four models, one system
 
-**Status:** draft for the maintainer's approval, 2026-12-23. This is the equation-set phase of the compressible-dycore
+**Status:** second draft for the maintainer's approval, 2026-12-23. This is the equation-set phase of the compressible-dycore
 design (`2026-12-23-compressible-dycore-design.md`, "the design" below; its §5 lists what this document must decide).
 No model code is written before it is approved.
 
-**The choice of radius is open again (2026-12-23).** Two statements in the first draft that favoured the fixed profile were wrong
-and are corrected in §3.2 and §9: the profile does not reproduce the cos φ Coriolis effect on waves to first order, and the
-true radius does not need separate code for the quasi-hydrostatic model. The rest of this document still describes the profile
-system. `docs/dycore_equations.md` derives both options and has the evidence.
+**What changed from the first draft.** The first draft used a fixed radius per level for motion. This one uses the true radius
+everywhere, which the maintainer leans towards, and carries angular momentum instead of the zonal wind, so that a
+discrete model can conserve energy and angular momentum together. **The change of momentum variable and form (§6) is new and has not been
+discussed.**
 
-**Checked by:** `tests/test_dycore_equations.py`, 23 sympy tests on arbitrary flows (2 s). Test names are given in
-brackets. Nine deliberate errors in the equations (a wrong factor, sign or gas constant, a dropped term) each made at
-least one test fail. *Measured* marks a number from a small prototype.
+**Justified in:** `docs/dycore_equations.md`, which derives the system, the discrete budgets and the case against the fixed radius. This
+document records the decisions.
+**Checked by:** `tests/test_dycore_equations.py` (sympy; test names in brackets), `tests/test_docs.py`, and the prototypes in
+`evidence/2026-12-23-discrete-budgets/` and `evidence/2026-12-23-radius-choice/`. *Measured* marks a number from a prototype.
 
 ## 1. The result in short
 
-The design fixed a radius profile r(η) for the metric terms. That is consistent only if the profile is used for
-**motion** and the true height for **volume and weight**:
-
-- *Motion* (horizontal gradients and divergence, kinetic energy, Coriolis and metric terms) uses the fixed profile R(η).
-- *Volume and weight* (cell volume, density, gravity, the vertical pressure force) use the actual height z of each surface.
-
-With that split, mass, energy, axial angular momentum and potential vorticity are all conserved exactly by the
-continuous equations, for any flow and any terrain. Two things follow from the profile and are easy to get wrong:
-
-1. Where the exact equations have the vertical velocity w = Dr/Dt in the Coriolis and metric terms, ours have R′η̇.
-2. The upward centrifugal and Coriolis acceleration Γ = (u² + v²)/R + 2Ω cos φ u does not enter the vertical momentum
-   equation. It enters the horizontal one, as the gradient of a potential Φ̂ with ∂Φ̂/∂η = R′Γ.
-
-Using the profile for the cell volumes as well, which is the obvious reading of the design, fails one way or the other.
-With the pressure force written as (R²/a²) ∂p/∂η, pressure exerts a spurious torque p ∂z/∂λ ∂(R²/a²)/∂η
-[`profile_volumes_have_a_spurious_torque`]. Written as ∂(R²p/a²)/∂η the torque goes, but an isothermal atmosphere at rest
-accelerates downward at 2R_gT/r [`atmosphere_at_rest`]. Either error is of relative size 2H/r (H the scale height), the same
-order as the deep-atmosphere effects themselves.
-
-| | H | 2H/r: error if volumes use the profile | Γ/g at the equator | (Γ/g)²: error in thickness, not in waves (§3.2) |
-|---|---|---|---|---|
-| Earth (250 K, u = 30 m/s) | 7.3 km | 0.2 % | 0.05 % | 2×10⁻⁷ |
-| Titan (130 K, u = 100 m/s) | 28 km | 2 % | 0.4 % | 1×10⁻⁵ |
-| HD 209458b (1500 K, u = 5 km/s) | 730 km | 1.5 % | 5 % | 2×10⁻³ |
-
-The last column is relative to the hydrostatic thickness. The profile adds one more error, of relative size (z − Z)/r
-in the deep terms, where Z is the profile's height.
+- **Radius:** r = a + z everywhere, with z the actual height of the level. The system is then White et al. (2005)'s, with no approximation of ours.
+- **Momentum:** the model carries A = r cos φ (u + Ω r cos φ), the axial angular momentum per unit mass, and B = r v.
+- **Conservation:** in the continuous equations mass, energy, angular momentum and potential vorticity (for uniform composition). In
+  the discrete model, mass, energy and angular momentum together, exactly in space, for all four models. Angular momentum is also exact in time.
+  **The discrete form shown is wrong next to the poles and needs a repair first (§6).**
+- **One system:** two switches give the four models, with no second code path. The quasi-hydrostatic model needs no equation for w.
 
 ## 2. Notation
 
@@ -52,97 +32,58 @@ in the deep terms, where Z is the profile's height.
 |---|---|
 | m(λ, φ, η, t) | mass of air per unit reference area per unit η, positive; the design's μ is g₀m |
 | z | height of a coordinate surface |
+| r | a + z if `deep`, else a |
 | V(z) | volume below z per unit reference area: ((a + z)³ − a³)/(3a²) if `deep`, else z |
 | Φ(z) | geopotential: g₀ a z/(a + z) if `deep`, else g₀z; g = dΦ/dz |
-| R(η) | fixed radius profile a + Z(η) if `deep`, else a; R′ = dR/dη |
 | α = −(∂V/∂η)/m | specific volume. The density is the cell's mass over its true volume |
-| λ̇ = u/(R cos φ), φ̇ = v/R | horizontal velocity in angle |
-| ∇ | gradient along η surfaces, (1/(R cos φ) ∂/∂λ, 1/R ∂/∂φ) |
+| λ̇ = u/(r cos φ), φ̇ = v/r | horizontal velocity in angle |
+| A, B | r cos φ (u + Ω r cos φ), r v |
+| Γ | (u² + v²)/r + 2Ω cos φ u if `deep`, else 0 |
 | C | rate at which condensation removes mass, per unit mass of air (s⁻¹) |
 | q, σ | condensible's mass fraction; energy variable (§4) |
-
-"True" height means z as the model evolves it, or diagnoses it in the hydrostatic models.
 
 ## 3. The system
 
 ### 3.1 Equations
 
     D/Dt = ∂/∂t + λ̇ ∂/∂λ + φ̇ ∂/∂φ + η̇ ∂/∂η
+    ∇·(m X) = ∂(m λ̇ X)/∂λ + (1/cos φ) ∂(m φ̇ cos φ X)/∂φ
 
-    ∂m/∂t + ∇·(m u) + ∂(m η̇)/∂η = −m C                                                         (1)
+    ∂m/∂t + ∇·m + ∂(m η̇)/∂η = −m C                                                             (1)
 
-    Du/Dt = (uv/R) tan φ + 2Ω sin φ v − (2Ω cos φ + u/R) R′η̇
-            − α ∇_λ p − (1/m)(∂p/∂η) ∇_λ V − ∇_λ Φ̂                                              (2)
+    DA/Dt = −α ∂p/∂λ − (1/m)(∂p/∂η) ∂V/∂λ                                                       (2)
 
-    Dv/Dt = −(u²/R) tan φ − 2Ω sin φ u − (v/R) R′η̇
-            − α ∇_φ p − (1/m)(∂p/∂η) ∇_φ V − ∇_φ Φ̂                                              (3)
+    DB/Dt = −tan φ (u² + 2Ω r cos φ u) − α ∂p/∂φ − (1/m)(∂p/∂η) ∂V/∂φ                           (3)
 
-    δ Dw/Dt = −g(z) + (1/m)(∂p/∂η) dV/dz                                                        (4)
+    δ Dw/Dt = −g(z) + (1/m)(∂p/∂η) dV/dz + Γ                                                    (4)
 
     Dz/Dt = w                                                                                   (5)
 
-    ∂(mσ)/∂t + ∇·(m u σ) + ∂(m η̇ σ)/∂η = m (Q + L C)/T − m C σ_v                                 (6)
+    ∂(mσ)/∂t + ∇·(m σ) + ∂(m η̇ σ)/∂η = m (Q + L C)/T − m C σ_v                                  (6)
 
-    ∂(mq)/∂t + ∇·(m u q) + ∂(m η̇ q)/∂η = −m C       (other tracers: −m C × 0)                   (7)
+    ∂(mq)/∂t + ∇·(m q) + ∂(m η̇ q)/∂η = −m C       (other tracers: −m C × 0)                     (7)
 
     p = p(α, σ, q), explicit (§4)                                                               (8)
 
-∇·(m u) in (1) is (1/(R cos φ)) [∂(m u)/∂λ + ∂(m v cos φ)/∂φ]: the unit-sphere divergence of m u/R.
+u and v in (3), (4) and λ̇ are recovered from A, B and r.
 
-**The switches.** `nonhydrostatic` is δ. `deep` selects V, Φ and R in the table above; with `deep=False`, R′ = 0, so Γ's
-effects, the metric terms and the cos φ Coriolis terms vanish by themselves. There is no second code path.
+**The switches.** `nonhydrostatic` is δ. `deep` selects r, V, Φ and Γ in the table above.
 
 | `deep` | `nonhydrostatic` | model | test |
 |---|---|---|---|
 | no | no | hydrostatic primitive equations, White et al. (2005) eqs. 3.8–3.10 | `shallow_is_the_shallow_model` |
 | no | yes | shallow non-hydrostatic, their eq. 3.26 | same |
-| yes | no | quasi-hydrostatic (their eqs. 2.17, 2.18, 3.34) with the profile | §3.2 |
-| yes | yes | deep non-hydrostatic (their eqs. 2.17–2.19) with the profile | §3.2 |
+| yes | no | quasi-hydrostatic, their eqs. 2.17, 2.18, 3.34 | `true_radius_is_the_deep_nonhydrostatic_model` without Dw/Dt |
+| yes | yes | deep non-hydrostatic, their eqs. 2.17–2.19 | `true_radius_is_the_deep_nonhydrostatic_model` |
 
-The shallow models are exact. Continuity (1) is White et al.'s (2.6) times (r/a)²|∂z/∂η| with nothing dropped
-[`continuity_in_the_mass_coordinate_is_exact`].
+All four are exact. Continuity (1) is White et al.'s (2.6) times (r/a)²|∂z/∂η| with nothing dropped
+[`continuity_in_the_mass_coordinate_is_exact`]. Energy, angular momentum and potential vorticity close
+[`energy_is_conserved_and_the_sink_carries_enthalpy`, `angular_momentum_is_conserved`, `potential_vorticity_is_conserved`].
 
-### 3.2 How far the deep models are from White et al.'s
+### 3.2 Coordinate and boundaries
 
-With r = a + z in place of R(η), w in place of R′η̇, and Γ in (4) instead of Φ̂ in (2)–(3), the system *is* their deep
-non-hydrostatic model [`true_radius_is_the_deep_nonhydrostatic_model`]. So the profile is the only approximation. Where
-surfaces sit still at the profile's heights, the two differ only in where Γ acts
-[`profile_differs_from_the_true_radius_only_in_the_centrifugal_term`]. For the thickness of a layer of given pressure and
-temperature that makes no difference to first order in Γ/g: −α g/(g − Γ) per unit pressure in their quasi-hydrostatic model,
-−α(1 + Γ/g) in ours [`centrifugal_term_agrees_to_first_order`].
-
-*Corrected 2026-12-23.* That agreement does not extend to waves, where the surfaces move. The cos φ Coriolis force shifts the
-speed of hydrostatic waves on an isothermal atmosphere by an amount proportional to (1 − 2κ)/H in the exact equations and to
-1/H here, 2.3 times too much for a diatomic gas (`docs/dycore_equations.md`, §6). The error is of the same order as the effect.
-
-### 3.3 Why Γ moves to the horizontal equation
-
-A parcel displaced vertically, keeping its place in the column, has the same mass above it. So its η does not change,
-its R does not change, and it feels no centrifugal force upward. A parcel displaced horizontally changes the mass above
-its neighbours, which moves them to other η and other R. The work done on them by Γ comes back as a horizontal force on
-the parcel, and that force is −∇Φ̂.
-
-The Met Office's former Unified Model is the precedent for a radius that depends only on pressure: White et al. (§4)
-say it was adopted to keep the conservation properties and to get vertical motion from continuity. We need it for the
-same reason. The quasi-hydrostatic model has no equation for w, and with the profile it needs none: η̇ comes from (1).
-
-The form to discretise is vector-invariant [`vector_invariant_form`], with the vertical advection of absolute angular
-momentum, which holds all the cos φ terms:
-
-    ∂u/∂t = ζ_a v − ∇_λ ½(u² + v²) − (η̇/R) ∂/∂η[R(u + ΩR cos φ)] − α∇_λ p − (1/m)(∂p/∂η)∇_λ V − ∇_λ Φ̂
-    ∂v/∂t = −ζ_a u − ∇_φ ½(u² + v²) − (η̇/R) ∂(Rv)/∂η − α∇_φ p − (1/m)(∂p/∂η)∇_φ V − ∇_φ Φ̂
-
-with ζ_a = 2Ω sin φ + (1/(R cos φ)) [∂v/∂λ − ∂(u cos φ)/∂φ].
-
-### 3.4 The potential Φ̂, η̇ and the boundaries
-
-The coordinate is climt's hybrid one, on total mass: g₀ ∫₀^η m dη = π − π_top, with π = A(η) + B(η)π_s, B(0) = 0, B(1) = 1.
-Integrating (1) over the column gives π_s, then η̇, both including the sink. Then
-
-    Φ̂(η) = ∫₀¹ B R′Γ dη − ∫_η¹ R′Γ dη
-
-The first term is a function of position only. It is needed: energy and angular momentum each leave a residual
-Φ̂ ∂m/∂t or Φ̂ ∂m/∂λ, and it is what makes the column integral of Φ̂ dB/dη zero [`hybrid_closure`; leaving it out fails].
+The coordinate is climt's hybrid one, on total mass: g₀ ∫₀^η m dη = π − π_top, with π = A_h(η) + B_h(η)π_s, B_h(0) = 0, B_h(1) = 1.
+Integrating (1) over the column gives π_s, then η̇, both including the sink.
 
 - *Top:* η̇ = 0 and p = p_top, constant (an elastic lid). Then the conserved energy is E + p_top V(z_top), the invariant
   Staniforth & Wood describe for a constant-pressure lid, and the lid exerts no torque. Hughes et al. (2026) rescale p_top by
@@ -150,6 +91,14 @@ The first term is a function of position only. It is needed: energy and angular 
 - *Surface:* η̇ = 0 and z = z_s; w follows from (5).
 - *π is not pressure.* In a deep atmosphere at rest ∂p/∂η = g₀ m (a/r)⁴, so π_s exceeds the surface pressure, by about 4H/a
   (4 % on Titan). The climt adapter must report p as pressure, never π, and convert layer mass to local area with (a/r)².
+
+### 3.3 Why A and B
+
+- (2) and (3) contain neither w nor ∂z/∂t [`equations_for_the_carried_momentum`]. The quasi-hydrostatic model therefore needs no diagnostic
+  equation for w, which White et al. call "much more complicated", and a level that moves cannot change the angular momentum.
+- Γ = −∂K/∂r at fixed A and B [`centrifugal_term_is_the_derivative_of_kinetic_energy`]. So hydrostatic balance, deep or shallow, is
+  ∂(energy)/∂z = 0. One energy function defines the pressure force, the balance and the budgets.
+- This is Dubos and Tort's formulation (2014; Tort et al. 2015), used in DYNAMICO (Dubos et al. 2015).
 
 ## 4. Thermodynamics
 
@@ -168,7 +117,7 @@ c_v = c_p − R_g. The energy variable is
 - Total energy would conserve energy exactly, but T would be a small residual of large kinetic and potential terms, and the
   acoustic step would couple every variable.
 
-What it costs: energy is not conserved by the numerical mixing in transport, so its drift has to be measured (§7).
+What it costs: energy is not conserved by itself when transport mixes numerically; the correction in §6 restores it.
 σ can have either sign, so its transport needs a monotone limiter, not a positivity one.
 
 ## 5. The mass sink
@@ -180,7 +129,8 @@ removes the mass with everything it carries:
 |---|---|
 | momentum | u, v, w of the air: in flux form −m C u, so the velocity of the air that stays is unchanged |
 | energy variable | σ_v = c_pv ln(T/T₀) − R_v ln(p/p₀) |
-| energy | h_c + ½(u² + v² + δw²) + Φ + Φ̂ |
+| energy | h_c + ½(u² + v² + δw²) + Φ |
+| axial angular momentum | A |
 
 The air that stays then obeys **c_p(q) DT/Dt = L C + α Dp/Dt** [`sink_heats_the_air_that_stays`], which is exactly the first
 law for a layer that loses condensate with enthalpy h_c [`sink_first_law`]. So the component supplies L C/c_p and nothing else.
@@ -191,43 +141,50 @@ h_c, both ways.
 - *Evaporation into the air* is C < 0 with the same terms. If the vapour arrives at another temperature, its component
   supplies the difference as heating. Surface evaporation is C < 0 in the lowest layer.
 - *Not included:* the drag of falling condensate and the heat it dissipates. The energy budget shows it as Φ leaving
-  the layer. The Φ̂ part of the energy is of size Γ/g times Φ and comes from the profile, not from physics.
+  the layer.
 
 ## 6. Discretisation choices
 
-**Vertical staggering: Lorenz.** m, u, v, σ, q and p at layer centres; w, z, η̇ and R at interfaces.
+**Vertical staggering: Lorenz.** m, A, B, σ, q and p at layer centres; w, z and η̇ at interfaces.
 - *For:* T and q sit together, as climt's physics expects and as the sink needs (mass, heat and vapour leave the same
-  cell). σ and q are transported by the same fluxes. The energy-conserving vertical differences are known (Simmons & Burridge 1981).
-  Both published deep mass-coordinate models I read use it (GMCORE, HOMME).
+  cell). σ and q are transported by the same fluxes. Both published deep mass-coordinate models I read use it (GMCORE, HOMME).
 - *Against:* it has a computational mode in temperature that Charney–Phillips does not. The vertical-slice phase tests for it.
 
-**Momentum: vector-invariant**, with `cgrid`'s operators. PV flux and kinetic energy then exchange no energy, to round-off
-(measured in the groundwork phase). Angular momentum is not conserved exactly by this form (§7). The flux form would
-conserve it better but would give up the operators already built and tested.
+**Momentum: flux form for m A, its energy-conserving partner for B.** (The first draft had the vector-invariant form.)
+- A is advected by the average of the flux and advective forms, so the sum of m A changes only by the mountain torque.
+- The Coriolis and curvature force on B is the one that makes the work of that advection vanish. It is not chosen separately.
+- The pressure torque on A is a difference of face values. The work it fails to do, a third-order remainder, is returned to the same cell as heat,
+  with the similar remainder of vertical transport.
+- *For:* angular momentum is exact with any face value of A, limited or upwind, and at any time step. Energy is exact in space. Both hold for all four
+  models (*measured*: below 10⁻¹⁶ of the summed terms, on random states over terrain).
+- *Against:* it does not control potential enstrophy, as the vector-invariant form can. `cgrid` needs these operators; the
+  existing Sadourny ones stay for the shallow-water model. Long runs near the grid scale and rest over mountains are untested.
+- *Defect:* for flow across a pole the error in ∂v/∂t on the first row edge grows as 1/Δφ (*measured*: 1.5, 3.3 and 6.7 U²/a at 16, 32 and 64 rows). The parallel work on
+  horizontal grids found it and reports a repair, tested in shallow water only, that keeps both budgets. **Gate:** the shallow-water phase on the sphere must show the
+  repaired form converging for flow over the poles, with both budgets at round-off, before any 3-D code depends on it.
+- *Fallback:* the vector-invariant form in A and B keeps everything else in this document and conserves energy. Its spurious torque is
+  second order in smooth flow: *measured* 8×10⁻⁵ N m⁻² on Earth and 1×10⁻³ N m⁻² on Titan at 64 × 32 × 30.
 
-**Prognostic height.** The non-hydrostatic models carry z, where the design had the geopotential. V, Φ and g are all closed
+**Prognostic height.** The non-hydrostatic models carry z, where the design had the geopotential. V, Φ, g and r are all closed
 functions of z, and the energy argument needs V. climt gets Φ(z) as a diagnostic.
 
-**Metrics stay two-dimensional.** Since R depends on η only, the unit-sphere metrics of `cgrid` serve every level: divide
-velocities by R in transports, multiply by R in circulations. Nothing is rebuilt during a run.
+**Metrics.** Each cell uses one radius, from the mean height of its two interfaces, for the winds on its edges. The unit-sphere metrics of
+`cgrid` serve every level, and r enters as a three-dimensional factor when λ̇ and φ̇ are computed. Nothing else is rebuilt during a run.
 
 **Acoustic step.** Linearised about the stage's state (WRF's choice), and carrying departures from it:
 
     p″ = (p/c_v) { [(mσ)″ − σ m″]/m + c_p m″/m − c_p (∂V/∂η)″/(∂V/∂η) }        [`linearised_pressure`]
 
-Horizontal: forward–backward on u, v and the mass fluxes. Vertical: implicit in w and z, one tridiagonal solve per
-column, off-centred. Everything with Γ, Φ̂, ζ_a, advection and the sink is slow. The state is linearised with no reference
-atmosphere, so there is none to choose per planet.
+Horizontal: forward–backward on m A, m B and the mass fluxes. Vertical: implicit in w and z, one tridiagonal solve per
+column, off-centred. Γ, curvature, advection and the sink are slow, and r is held during the sub-steps. The torque in the sub-steps
+must have the flux form too. There is no reference atmosphere, so there is none to choose per planet.
 
-**Hydrostatic height.** With δ = 0, (4) and (8) together fix z.
+**Hydrostatic heights.** With δ = 0, (4) and (8) together fix z at given A, B, m and mσ.
 - *Shallow:* explicit. p by summing g₀m downward, then z by summing α m upward.
-- *Deep:* g depends on z, so p and z are solved together by Newton's method on (4), with the same tridiagonal matrix structure
-  as the implicit step. *Measured* from the profile's heights, 60 layers, temperature 20 K (400 K on the hot Jupiter) off the profile: the
-  error reaches round-off in 4 iterations on Earth, 5 on Titan and 6 on HD 209458b. Fixed-point iteration gains only a factor of
-  about 6 per pass on Titan. The count is a fixed number in the configuration, so a restart is bit for bit.
-
-**The profile Z(η)** is the hydrostatic height of a resting reference column, computed once from a temperature profile in the
-configuration and stored with the run.
+- *Deep:* Newton's method on ∂(energy)/∂z = 0, a symmetric tridiagonal system per column. The solution is a minimum of the energy (*measured* for resting
+  columns up to 10 scale heights deep). In the first draft's column prototype, without Γ, the error reached round-off in 4 iterations on Earth,
+  5 on Titan and 6 on HD 209458b. In the time-stepping prototype 2 per stage, from the previous heights, are enough. The count is a
+  fixed number in the configuration, so a restart is bit for bit.
 
 ## 7. What is conserved, and the bounds
 
@@ -235,16 +192,20 @@ configuration and stored with the run.
 |---|---|---|---|
 | air mass, tracer mass | exact | exact per cell | round-off: 10⁻¹² relative over a run |
 | uniform tracer | stays uniform | exact | round-off |
-| ∫ mσ | exact without heating | exact | round-off |
-| energy: PV flux; mass flux with K | exact | exact in space | 10⁻¹² of the summed terms |
-| energy: all else | exact | measured | drift ≤ 0.1 W m⁻² on Earth without filter or damping; elsewhere ≤ 10⁻³ of the absorbed flux. Filter and damping losses reported separately |
-| axial angular momentum | exact but for the mountain torque | measured | mean spurious torque ≤ 1/10 of the negative control's, in the same run |
+| axial angular momentum | exact but for the mountain torque | exact in space and time | round-off: 10⁻¹² of the winds' part over a run, after the mountain torque and the sink |
+| energy, space | exact | exact | 10⁻¹² of the summed terms |
+| energy, time stepping | exact | order of the scheme | drift ≤ 0.01 W m⁻² on Earth without filter or damping; *measured* 10⁻⁴ over one day at 120 s, 24 × 12 × 8 |
+| ∫ mσ without heating | exact | changes by the returned heat | rms returned heat ≤ 1 % of the adiabatic term; *measured* 0.2 % at 64 × 32 × 30 |
 | potential vorticity | exact for uniform composition | not targeted | none |
 
-These bounds are my calls, not published ones. The angular-momentum bound is set by what it must do: tell the four consistent models from the
-control. **Negative control:** (2)–(3) with w in place of R′η̇, whose spurious torque is known in closed form,
-−m R cos φ (2Ω cos φ + u/R)(w − R′η̇) [`angular_momentum_needs_etadot_not_w`]. It replaces nothing in the design; the shallow model with
-cos φ Coriolis terms stays as the second control.
+These bounds are my calls, not published ones.
+
+**Rules that keep them.** The polar filter, damping and any sponge act on tendencies of m A and keep their zonal mean, never on velocity. The filter acts on the
+mass fluxes and the pressure force alike, as `polar_filter` already asks. Kinetic energy they remove is returned as heat.
+A sponge that drags the wind towards zero is an external torque and is reported as one.
+
+**Negative controls.** Replacing the flux-form torque by the energy's own force must show a spurious torque, and leaving out the returned heat
+must show an energy drift (both do in the prototype). The shallow model with cos φ Coriolis terms stays as the design has it.
 
 ## 8. Comparators
 
@@ -258,38 +219,44 @@ cos φ Coriolis terms stays as the second control.
 
 ## 9. Alternatives rejected
 
-- **The true radius r = a + z everywhere**, as GMCORE and HOMME do. It is exactly White et al.'s deep model, and it is cheap here (a factor on
-  the fluxes, not new metrics, which corrects the design's risk 6). The first draft rejected it because the
-  quasi-hydrostatic model then needs w from a diagnostic equation that White et al. call "much more complicated".
-  *Corrected 2026-12-23:* only ∂z/∂t is needed, and it comes from the matrix that already solves for the heights, in one
-  or two passes (`docs/dycore_equations.md`, §4; shown in a linear slice). So this is a live option for all four models.
-- **The profile in the cell volumes too:** §1.
-- **g from the profile**, as the design has it. g(z) costs nothing and keeps the atmosphere at rest balanced on any surfaces
-  [`atmosphere_at_rest`].
+- **A fixed radius per level, for motion only** (the first draft). It conserves the same quantities in the continuous equations, but it drops (z − Z)Γ
+  from the Lagrangian, Z being the level's fixed height. That is of first order in the deep-atmosphere terms. It exaggerates the effect of the cos φ Coriolis force on hydrostatic waves
+  by 1/(1 − 2κ), 2.3 for a diatomic gas. In slow flow it misses a share of the vertical motion that grows as the square of
+  the scale over √(gH)/f: 26 % at 0.4 of that length, 59 % at 0.8. It also needs a column integral that the true radius does not.
+  [`profile_differs_from_the_true_radius_only_in_the_centrifugal_term`, `hybrid_closure`, `angular_momentum_needs_etadot_not_w`]
+- **The fixed radius in the cell volumes too.** Either pressure exerts a spurious torque [`profile_volumes_have_a_spurious_torque`] or an
+  isothermal atmosphere at rest accelerates downward at 2R_gT/r [`atmosphere_at_rest`].
+- **u and v as the variables, with the true radius**, as GMCORE and HOMME do. Then −(2Ω cos φ + u/r)w is in the u equation, the quasi-hydrostatic model
+  has to diagnose w, and angular momentum depends on how that term is differenced in time. Hughes et al. say HOMME does not conserve
+  discrete angular momentum.
 
 ## 10. Sources, and what I could not read
 
-Read: White et al. (2005); Hughes et al. (2026, egusphere-2026-4425), §2; Cui et al. (2026, GMD 19, 10533), §2; Staniforth
-& Wood's ECMWF review, §2.2–2.3; parts of Pierrehumbert & Ding (2016).
+Read: White et al. (2005); Dubos et al. (2015, GMDD 8, 1749); Hughes et al. (2026, egusphere-2026-4425), §2; Cui et al. (2026, GMD 19, 10533), §2;
+Staniforth & Wood's ECMWF review, §2.2–2.3; parts of Taylor et al. (2020) and of Pierrehumbert & Ding (2016).
 
-**Not read: Wood & Staniforth (2003).** It is not in the maintainer's library and I found no open copy. The design's gate asks
-for it in full and for a test against its equations. In its place, the mass coordinate is derived here from White et al.'s
-height-coordinate equations and proved equivalent to them, and the definition ∂π/∂z = −ρg₀(r/a)² agrees with the one Cui et al.
-and Hughes et al. attribute to that paper. A read of the original should still happen before the deep phase. **Thuburn (2017)** was
-not readable either; §4 does not rely on it.
+**Not read, and needed before the deep phase:**
+- **Tort, Dubos & Melvin (2015), QJ 141**, energy-conserving differences for the same quasi-hydrostatic equations. It is the closest work to §6. I know it
+  from its abstract and from Dubos et al. (2015).
+- **Wood & Staniforth (2003).** The design's gate asks for it in full and for a test against its equations. In its place, the mass coordinate is derived
+  here from White et al.'s height-coordinate equations and proved equivalent to them, and the definition ∂π/∂z = −ρg₀(r/a)² agrees with the one
+  Cui et al. and Hughes et al. attribute to that paper.
 
-The profile system (§3.3, with Φ̂) is derived here. I have not seen it published, but the original of White & Bromley
-(1995), who did the same in pressure coordinates, should be read before claiming it is new.
+Also not read: Dubos & Tort (2014); Thuburn (2017), on which §4 does not rely; Simmons & Burridge (1981), whose copy here is a scan without text.
+
+I have not seen the combination in §6 (exact angular momentum, exact energy, returned remainder) published for these equations. Tort et al. (2015) must be read before
+claiming it is new.
 
 ## 11. Changes to the design
 
-1. g and cell volumes use the true height; the profile is for motion only (design §5, decision of 2026-12-23).
-2. z is the prognostic, not the geopotential.
-3. Risk 1 is smaller than stated: GMCORE is a deep non-hydrostatic model on a latitude–longitude C grid in this
+1. r = a + z everywhere, in place of the fixed profile (design §5, decision of 2026-12-23, and risk 6).
+2. A = r cos φ (u + Ω r cos φ) and B = r v are carried, in flux form, in place of the vector-invariant form for u and v. `cgrid` gains the operators.
+3. z is the prognostic, not the geopotential.
+4. Risk 1 is smaller than stated: GMCORE is a deep non-hydrostatic model on a latitude–longitude C grid in this
    coordinate, with Runge–Kutta stages and an implicit vertical solve. I found no acoustic sub-stepping in it.
-4. Risk 6: a radius that evolves costs a factor on the fluxes, not new metrics.
+5. Risk 6 goes: a radius that evolves costs a factor on the winds, not new metrics.
 
 ## 12. Left to the next phases
 
-The discrete vertical pairings that make the pressure and geopotential terms exchange energy exactly (vertical slice);
-off-centring, divergence damping and sub-step count (vertical slice); the discrete Φ̂ (deep phase); terrain.
+The repair of §6's momentum form next to the poles, and its stability in long runs near the grid scale (shallow water on the sphere); the torque inside the
+acoustic sub-steps, off-centring, divergence damping and sub-step count (vertical slice); rest over mountains (vertical slice).

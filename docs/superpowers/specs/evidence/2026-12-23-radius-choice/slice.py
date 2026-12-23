@@ -2,11 +2,13 @@
 
 Linear waves exp(ikx) on an isothermal atmosphere at rest at the equator, hydrostatic, with F = 2 Omega + 2U/a. Two
 mass-coordinate systems (Lorenz staggering, uniform layers) are compared with the same problem solved in height
-coordinates, which has neither levels nor a profile. Also: how fast the iteration for dz/dt converges.
+coordinates, which has neither levels nor a profile.
 
-    python slice.py        # NumPy and SciPy; about a minute
+    python slice.py Earth        # or Titan, or "HD 209458b"; all three without a name
 
-Numbers quoted in docs/dycore_equations.md, sections 4 and 6."""
+Numbers quoted in docs/dycore_equations.md, section 7."""
+
+import sys
 
 import numpy as np
 from scipy.linalg import expm
@@ -21,9 +23,8 @@ PLANETS = {
 }
 
 
-def tendency_matrix(planet, F, k, n_layers, system, passes=None):
-    """d/dt of (u, sigma, surface pressure). ``system`` is "true" or "profile". ``passes``: iterations for dz/dt in the
-    true-radius system; None solves for it exactly. Returns the matrix and the iteration's contraction factor."""
+def tendency_matrix(planet, F, k, n_layers, system):
+    """d/dt of (u, sigma, surface pressure). ``system`` is "true" or "profile"."""
     g, Rg, cp, T, _, ps, pt, _ = planet
     N, d = n_layers, 1 / n_layers
     n = 2 * N + 1
@@ -69,21 +70,15 @@ def tendency_matrix(planet, F, k, n_layers, system, passes=None):
             potential[j] = potential[j + 1] - r_gamma[j] * d
         constant = (.5 * (eta[1:] + eta[:-1])[:, None] * r_gamma).sum(0) * d
         A[:N] -= 1j * k * (.5 * (potential[1:] + potential[:-1]) + constant)
-        return A, 0.
+        return A
 
     rise = np.zeros((n, n))                                                  # -F dz/dt, with dz/dt from d(state)/dt
     rise[:N] = -F * height
-    contraction = np.abs(np.linalg.eigvals(rise)).max()
-    if passes is None:
-        return np.linalg.solve(identity - rise, A), contraction
-    first = A.copy()
-    for _ in range(passes):
-        A = first + rise @ A
-    return A, contraction
+    return np.linalg.solve(identity - rise, A)
 
 
-def frequencies(*args, **kwargs):
-    return np.sort(np.linalg.eigvals(tendency_matrix(*args, **kwargs)[0]).imag)
+def frequencies(*args):
+    return np.sort(np.linalg.eigvals(tendency_matrix(*args)).imag)
 
 
 def lid_residual(om, k, F, planet):
@@ -110,7 +105,8 @@ def height_coordinate_shift(guess, k, planet):
 if __name__ == "__main__":
     print("Relative shift of the westward modes' speed by F (nan: root not bracketed)")
     print(f"{'':12s}{'mode':>5s}{'height':>12s}{'true':>12s}{'profile':>12s}")
-    for name, planet in PLANETS.items():
+    for name in sys.argv[1:] or PLANETS:
+        planet = PLANETS[name]
         F, k = planet[4], 10 / planet[7]
         plain, true, profile = [frequencies(planet, f, k, 480, s)
                                 for f, s in ((0., "true"), (F, "true"), (F, "profile"))]
@@ -118,9 +114,3 @@ if __name__ == "__main__":
             w0 = plain[-i]
             print(f"{name:12s}{i:5d}{height_coordinate_shift(w0, k, planet):12.2e}"
                   f"{true[-i] / w0 - 1:12.2e}{profile[-i] / w0 - 1:12.2e}")
-    print("\nIteration for dz/dt, 60 layers: contraction, then largest frequency error over the largest frequency")
-    for name, planet in PLANETS.items():
-        F, k = planet[4], 10 / planet[7]
-        exact = frequencies(planet, F, k, 60, "true")
-        errors = [np.abs(frequencies(planet, F, k, 60, "true", passes=n) - exact).max() / exact.max() for n in (1, 2)]
-        print(f"{name:12s}{tendency_matrix(planet, F, k, 60, 'true')[1]:10.1e}", *(f"{x:10.1e}" for x in errors))

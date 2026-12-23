@@ -5,8 +5,9 @@ Every field is an arbitrary function of (longitude, latitude, eta, t), so an ide
 any flow. Nothing here imports climt_fv: these tests are about the equations, not about code.
 
 Notation: m is mass per unit area of the reference sphere per unit eta (positive; eta increases downward), z height,
-V(z) the volume below z per unit reference area, Phi(z) the geopotential, R(eta) the fixed radius profile, etadot the
-coordinate velocity, C the rate at which condensation removes mass per unit mass of air.
+V(z) the volume below z per unit reference area, Phi(z) the geopotential, R(eta) the fixed radius profile of the
+rejected alternative, etadot the coordinate velocity, C the rate at which condensation removes mass per unit mass of
+air.
 """
 
 import pytest
@@ -29,11 +30,11 @@ def zero(expr):
 class Model:
     """The equations of §3 for one setting of the switches.
 
-    ``radius``: "profile" (the chosen system), "true" (r = a + z, White et al.'s own) or "shallow" (r = a).
+    ``radius``: "true" (r = a + z, the chosen system), "shallow" (r = a) or "profile" (the rejected alternative, §9).
     ``volume``: "true", or "profile" for the rejected variant whose cell volumes also use the profile.
     ``rdot``: what the metric and Coriolis terms use for Dr/Dt, "etadot" (R' etadot) or "w"."""
 
-    def __init__(self, radius="profile", volume="true", rdot="etadot", nonhydrostatic=True):
+    def __init__(self, radius="true", volume="true", rdot="etadot", nonhydrostatic=True):
         self.radius, self.volume = radius, volume
         self.R = {"profile": R_PROFILE, "true": a + z, "shallow": a}[radius]
         deep = radius != "shallow"
@@ -148,7 +149,7 @@ def test_shallow_is_the_shallow_model():
 
 
 def test_profile_differs_from_the_true_radius_only_in_the_centrifugal_term():
-    """Where surfaces are flat and at rest at the profile's own heights, the chosen system is White et al.'s, except
+    """Where surfaces are flat and at rest at the profile's own heights, the profile system is White et al.'s, except
     that Gamma = (u^2 + v^2)/r + 2 Omega cos(phi) u acts through grad(PhiHat) instead of in the vertical equation."""
     P, T = Model("profile"), Model("true")
     Z = sp.Function("Z")(eta)
@@ -162,22 +163,14 @@ def test_profile_differs_from_the_true_radius_only_in_the_centrifugal_term():
     assert zero(flat(T.vertical_force() - P.vertical_force()) - flat(T.Gamma))
 
 
-def test_centrifugal_term_agrees_to_first_order():
-    """Hydrostatic thickness: d(Phi)/dp = -alpha g/(g - Gamma) in the quasi-hydrostatic model, and
-    d(Phi + PhiHat)/dp = -alpha (1 + Gamma/g) in ours. They differ by (Gamma/g)^2."""
-    x, al = sp.symbols("x alpha", positive=True)  # x = Gamma/g
-    diff = sp.series(-al / (1 - x) + al * (1 + x), x, 0, 3).removeO()
-    assert sp.simplify(diff + al * x**2) == 0
-
-
 # ------------------------------------------------------------------ conservation
 
 
 def angular_momentum_residual(M):
     """m D(axial angular momentum)/Dt minus the divergence of the pressure torque, less PhiHat dm/dlam."""
-    U = sp.Symbol("U")
-    A = (U + Om * M.R * c) * M.R * c
-    DA = M.Du() * M.R * c + D(A, phi).subs(U, u) * M.phidot + D(A, eta).subs(U, u) * etadot
+    # How fast the parcel's R really changes, whatever M.rdot assumes.
+    rate = w if M.radius == "true" else D(M.R, eta) * etadot
+    DA = M.R * c * M.Du() + (u + 2 * Om * M.R * c) * (rate * c - M.R * s * M.phidot)
     if M.volume == "true":
         torque = D(p * D(M.V, eta), lam) - D(p * D(M.V, lam), eta)
     else:
@@ -186,9 +179,32 @@ def angular_momentum_residual(M):
     return m * DA - torque + D(m * M.PhiHat, lam) - M.PhiHat * D(m, lam)
 
 
-def test_angular_momentum_is_conserved():
-    """The torque is a divergence plus PhiHat dm/dlam, whose column integral vanishes (test_hybrid_closure)."""
-    assert zero(angular_momentum_residual(Model("profile")))
+@pytest.mark.parametrize("radius", ["true", "shallow", "profile"])
+def test_angular_momentum_is_conserved(radius):
+    """The torque is a divergence, plus PhiHat dm/dlam for the profile, whose column integral vanishes
+    (test_hybrid_closure)."""
+    assert zero(angular_momentum_residual(Model(radius)))
+
+
+@pytest.mark.parametrize("radius", ["true", "shallow"])
+def test_equations_for_the_carried_momentum(radius):
+    """§3.3: A = r cos(phi)(u + Omega r cos(phi)) and B = r v obey equations without w or dz/dt: the pressure force, and
+    for B the curvature and Coriolis term."""
+    M = Model(radius)
+    dA = M.R * c * M.Du() + (u + 2 * Om * M.R * c) * (M.rdot * c - M.R * s * M.phidot)
+    dB = M.R * M.Dv() + v * M.rdot
+    force = [-M.alpha * D(p, x) - D(p, eta) / m * D(M.V, x) for x in (lam, phi)]
+    assert zero(dA - force[0])
+    assert zero(dB + s / c * (u**2 + 2 * Om * M.R * c * u) - force[1])
+
+
+def test_centrifugal_term_is_the_derivative_of_kinetic_energy():
+    """§3.3: Gamma = -dK/dr at fixed A and B, so hydrostatic balance is d(energy)/dz = 0; d2K/dr2 is not negative."""
+    A, B, r = sp.symbols("A B r", positive=True)
+    K = ((A / (r * c) - Om * r * c)**2 + (B / r)**2) / 2
+    Gamma = -D(K, r).subs({A: r * c * (u + Om * r * c), B: r * v})
+    assert zero(Gamma - Model("true").Gamma.subs(z, r - a))
+    assert zero(D(K, r, 2) - 3 * A**2 / (r**4 * c**2) - Om**2 * c**2 - 3 * B**2 / r**4)
 
 
 def test_angular_momentum_needs_etadot_not_w():
@@ -205,7 +221,7 @@ def test_profile_volumes_have_a_spurious_torque():
     assert zero(residual - D((R_PROFILE / a)**2, eta) * p * D(z, lam))
 
 
-@pytest.mark.parametrize("radius", ["profile", "shallow"])
+@pytest.mark.parametrize("radius", ["true", "shallow", "profile"])
 @pytest.mark.parametrize("nonhydrostatic", [True, False])
 def test_energy_is_conserved_and_the_sink_carries_enthalpy(radius, nonhydrostatic):
     """d/dt of m(K + Phi + e) is a divergence, minus m C (K + Phi + h_c + PhiHat), minus PhiHat dm/dt, whose
@@ -218,8 +234,8 @@ def test_energy_is_conserved_and_the_sink_carries_enthalpy(radius, nonhydrostati
     if nonhydrostatic:
         vertical = w * M.vertical_force() + M.g * w
     else:
-        # Hydrostatic balance says g = Vz dp/deta / m.
-        vertical = w * M.Vz * D(p, eta) / m
+        # Balance says g = Vz dp/deta / m, plus Gamma with the true radius.
+        vertical = w * (M.Vz * D(p, eta) / m + (M.Gamma if radius == "true" else 0))
     m_DE = m * (u * M.Du() + v * M.Dv() + vertical) + m_De
     flux = M.div(p * D(M.V, eta)) + D(p * Vt, eta) - M.div(m * M.PhiHat)
     left = m_DE - flux + M.PhiHat * (M.mt() + m * C) - m * C * (e - h_c)
@@ -228,8 +244,8 @@ def test_energy_is_conserved_and_the_sink_carries_enthalpy(radius, nonhydrostati
 
 
 def test_hybrid_closure():
-    """§3.4: with m = A' p0 + B' pi_s, B(0) = 0, B(1) = 1, the choice PhiHat(eta) = c0 - int_eta^1 R' Gamma,
-    c0 = int_0^1 B R' Gamma, makes int B' PhiHat vanish. Dropping c0 does not."""
+    """§9, the fixed profile: with m = A' p0 + B' pi_s, B(0) = 0, B(1) = 1, the choice
+    PhiHat(eta) = c0 - int_eta^1 R' Gamma, c0 = int_0^1 B R' Gamma, makes int B' PhiHat vanish. Dropping c0 does not."""
     x, b, k0, k1, k2 = sp.symbols("x b k0 k1 k2")
     B = b * eta + (1 - b) * eta**2
     G = k0 + k1 * eta + k2 * eta**2  # R' Gamma, any quadratic
@@ -239,35 +255,23 @@ def test_hybrid_closure():
     assert not zero(sp.integrate(D(B, eta) * partial, (eta, 0, 1)))
 
 
-def test_potential_vorticity_is_conserved():
+@pytest.mark.parametrize("radius", ["true", "profile"])
+def test_potential_vorticity_is_conserved(radius):
     """The momentum one-form P obeys (d/dt + Lie derivative) P = dB - alpha dp, so for uniform composition, where
     alpha dp = dh - T d(sigma), the Ertel potential vorticity dP ^ d(sigma) / m is conserved along the flow."""
-    M = Model("profile")
+    M = Model(radius)
     R = M.R
     vel = (M.lamdot, M.phidot, etadot)
     P = (R * c * (u + Om * R * c) + w * D(z, lam), R * v + w * D(z, phi), w * D(z, eta))
-    B = (u**2 + v**2 + w**2) / 2 + Om * R * c * u - M.Phi - PhiHat
+    B = (u**2 + v**2 + w**2) / 2 + Om * R * c * u - M.Phi - M.PhiHat
     tend = {D(u, t): M.Du() - M.adv(u), D(v, t): M.Dv() - M.adv(v), D(w, t): M.vertical_force() - M.adv(w)}
     zt = M.zt()
     for i, xi in enumerate((lam, phi, eta)):
-        Pt = D(P[i], t).subs(D(z, xi, t), D(zt, xi)).subs(D(z, t, xi), D(zt, xi)).subs(tend)
+        Pt = D(P[i], t).subs(D(z, xi, t), D(zt, xi)).subs(D(z, t, xi), D(zt, xi)).subs(tend).subs(D(z, t), zt)
         lie = Pt + sum(vel[j] * D(P[i], xj) + P[j] * D(vel[j], xi) for j, xj in enumerate((lam, phi, eta)))
         left = lie - D(B, xi) + M.alpha * D(p, xi)
         left = left.subs(D(PhiHat, eta), D(R, eta) * M.Gamma)
         assert zero(left), f"component {i}"
-
-
-def test_vector_invariant_form():
-    """§3.3: the momentum equations with the absolute vorticity, grad K and the vertical advection of angular
-    momentum, the form that is discretised."""
-    M = Model("profile")
-    R = M.R
-    zeta_a = 2 * Om * s + (D(v, lam) - D(c * u, phi)) / (R * c)
-    K = (u**2 + v**2) / 2
-    ut = zeta_a * v - M.gx(K) - etadot / R * D(R * (u + Om * R * c), eta) + M.pressure_force(M.gx) - M.gx(PhiHat)
-    vt = -zeta_a * u - M.gy(K) - etadot / R * D(R * v, eta) + M.pressure_force(M.gy) - M.gy(PhiHat)
-    assert zero(ut - (M.Du() - M.adv(u)))
-    assert zero(vt - (M.Dv() - M.adv(v)))
 
 
 def test_atmosphere_at_rest():
@@ -275,7 +279,7 @@ def test_atmosphere_at_rest():
     profile in the cell volumes, the pressure force that exerts no spurious torque, d(R^2 p/a^2)/deta / m, would
     accelerate it by -2RT/r where z is on the profile."""
     RT, ps = sp.symbols("RT p_s", positive=True)
-    M = Model("true")  # the same volumes, geopotential and pressure force as the profile model
+    M = Model("true")
     pz = ps * sp.exp(-M.Phi / RT)
     mz = -pz / RT * D(M.V, eta)
 

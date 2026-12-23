@@ -137,7 +137,8 @@ Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
 metric terms, and g = g₀a²/r²; with `deep=False`, r = a and g = g₀ everywhere. On a mass coordinate the height of an
 η surface depends on the temperature below it, so r is strictly r(λ, φ, η, t). **Decided 2026-12-23 (maintainer), for
 now: r = a + z(η), a profile built once from a reference state and held fixed through the run.** The geopotential still
-evolves; only the metric and Coriolis terms and g(r) use the profile. `nonhydrostatic` turns on the
+evolves; only the metric and Coriolis terms and g(r) use the profile. *(The equation-set draft proposes the true radius
+instead, for the reasons in `docs/dycore_equations.md`.)* `nonhydrostatic` turns on the
 w equation (WRF's δ = 1); with `False`, the vertical momentum balance is hydrostatic (HPE) or quasi-hydrostatic
 (QHE, when `deep`). The switches multiply terms; there is no second code path.
 
@@ -617,7 +618,8 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
    for phase 2's sink slice to answer early.
 6. The fixed radius profile (§5). Its error is the departure of an η surface's height from the profile, over r: small on
    Earth, perhaps not on a hot Jupiter, whose day and night sides differ in thickness. Phase 8 measures it there. Moving
-   to an evolving r would make every horizontal metric a 3-D field that changes each step.
+   to an evolving r would make every horizontal metric a 3-D field that changes each step. *Found in phase 1:* it costs one
+   3-D factor on the winds, and the draft equation set uses the evolving r.
 7. `LatLonGrid`'s winds and Courant numbers are being rewritten on `feature/validation-suite` (uncommitted there on
    2026-12-23). Phase 0 adds to `latlon.py` without touching those methods, so that the two merge.
 

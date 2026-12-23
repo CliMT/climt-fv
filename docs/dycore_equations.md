@@ -1,23 +1,39 @@
 # The dycore's equations, derived and checked
 
-This page builds the equations of the planned compressible dycore from the published deep-atmosphere equations and checks
-each step with sympy. Every field is an arbitrary function of longitude, latitude, level and time, so an expression that
-simplifies to zero is zero for any flow.
+This page builds the equations of the planned compressible dycore from the published deep-atmosphere equations and justifies
+its two main choices:
 
-The question it answers is **which radius the model should use**. On a mass coordinate the height of a level moves, so its
-distance r from the planet's centre moves too. There are two ways to handle that:
+1. **The true radius.** r = a + z, with z the actual height of a level. A fixed radius per level was the alternative.
+2. **Angular momentum as the variable carried**, in place of the zonal wind.
 
-- **True radius:** r = a + z, with z the level's actual height. This is the exact system.
-- **Fixed profile:** r = R(η), one radius per level, constant in time. Volume and gravity still use the actual height.
+The reasons, in the order they matter for climate and giant-planet runs:
 
-Both conserve mass, energy, axial angular momentum and potential vorticity. They differ in the effect of the cos φ
-Coriolis force on waves, where only the true radius is right (section 6). **The choice between them is still open.**
+| | True radius, carrying angular momentum | Fixed radius per level |
+|---|---|---|
+| Continuous equations | conserve mass, energy, angular momentum, potential vorticity (section 4) | the same (section 7) |
+| Discrete model | energy and angular momentum both exact in space, for all four models; the scheme shown is **wrong next to the poles** and needs a repair (section 6) | not worked out |
+| Accuracy | exactly the published equations (section 3) | its deep-atmosphere terms miss part of the vertical motion: 26 % on Earth at 1/k = 1000 km (section 7) |
+| Cost | r is a three-dimensional factor that changes in time; no extra equation (section 5) | constant factors, but an extra column integral |
 
-The code blocks run from top to bottom in one Python session; `tests/test_docs.py` runs them. The fuller test set is
-`tests/test_dycore_equations.py`, and the design choices are in the
+**Why both conservation laws matter.** Superrotation and jets grow from small differences between large torques. A Titan model on
+a finite-volume core could not build up angular momentum because the core's numerical torques cancelled the friction ([Lora et
+al. 2015](https://arxiv.org/abs/1412.7995)). CAM's finite-volume core has a numerical sink of 15–30 % of the physical sources
+([Toniazzo et al. 2020](https://doi.org/10.5194/gmd-13-685-2020)). A hot-Jupiter run lost 3 % of its angular momentum in 1000 days
+to a filter acting on velocity ([Christie et al. 2024](https://arxiv.org/abs/2406.02231)).
+
+The code blocks run from top to bottom in one Python session, and `tests/test_docs.py` runs them. Every field is an arbitrary
+function of longitude, latitude, level and time, so an expression that simplifies to zero is zero for any flow. More tests are in
+`tests/test_dycore_equations.py`; the design choices are in the
 [equation-set spec](superpowers/specs/2026-12-23-dycore-equation-set.md).
 
-## 1. Notation
+## 1. The picture
+
+Rotation and curvature push a moving parcel upward with the acceleration Γ = (u² + v²)/r + 2Ω cos φ u. That push is the rate at
+which kinetic energy falls as r grows **at fixed angular momentum**, like a skater extending their arms. So if the model carries
+angular momentum, the winds, the upward push and the energy budget all follow from one function, the total energy. Nothing has
+to be arranged term by term, and a level that moves up or down changes the wind but not the angular momentum.
+
+## 2. Notation
 
 The vertical coordinate η runs from 0 at the top to 1 at the surface. "Per unit area" always means the area of a reference
 sphere of radius a.
@@ -85,7 +101,7 @@ class Operators:
         return du, dv
 ```
 
-## 2. The true radius gives the published deep equations
+## 3. The true radius gives the published deep equations
 
 With r = a + z, a parcel's distance from the centre changes at the rate Dr/Dt = w, and
 
@@ -108,7 +124,7 @@ assert zero(dv - (-v*w/r - u**2*s/(r*c) - 2*Om*u*s - alpha * p_phi / r))
 assert zero(vertical - ((u**2 + v**2)/r + 2*Om*u*c - g - alpha * p_z))
 ```
 
-## 3. The true radius conserves angular momentum and energy
+## 4. The true radius conserves angular momentum and energy
 
 **Angular momentum.** Following a parcel, r cos φ (u + Ω r cos φ) changes only through the divergence of a pressure torque:
 
@@ -140,44 +156,180 @@ assert zero(energy_residual(true, du, dv, w * (vertical + g)))                  
 assert zero(energy_residual(true, du, dv, w * (D(p, eta) * Vz / m + true.Gamma)))           # quasi-hydrostatic
 ```
 
-So the true radius conserves both in **both** models, provided the w in the horizontal equations is the rate at which parcels
-really rise, Dz/Dt.
+This holds for the non-hydrostatic and the quasi-hydrostatic model, provided the w in the horizontal equations is the rate at which
+parcels really rise, Dz/Dt. The quasi-hydrostatic model has no equation for w, so that looks like a difficulty. It isn't.
 
-## 4. Where w comes from in the quasi-hydrostatic model
+## 5. Carrying angular momentum removes w from the wind equations
 
-That model has no equation for w. It isn't needed as a new unknown: in the form that a C-grid model discretises, only
-∂z/∂t at a fixed level appears.
+Carry these two in place of u and v:
+
+$$A = r\cos\varphi\,(u + \Omega r\cos\varphi), \qquad B = r v .$$
+
+A is the axial angular momentum per unit mass. Their equations contain neither w nor the rate at which levels move:
+
+$$\frac{DA}{Dt} = -\alpha\frac{\partial p}{\partial\lambda} - \frac{1}{m}\frac{\partial p}{\partial\eta}\frac{\partial V}{\partial\lambda},
+\qquad
+\frac{DB}{Dt} = -\tan\varphi\,(u^2 + 2\Omega r\cos\varphi\,u) - \alpha\frac{\partial p}{\partial\varphi}
+- \frac{1}{m}\frac{\partial p}{\partial\eta}\frac{\partial V}{\partial\varphi}$$
 
 ```python
-K = (u**2 + v**2) / 2
-grad_K, grad_z, grad_p, grad_V = true.grad(K), true.grad(z), true.grad(p), true.grad(V)
-absolute = u + Om * r * c
-zeta = (D(r * v, lam) - D(c * r * absolute, phi)) / (r**2 * c)      # absolute vorticity
+def pressure_force(x):
+    return -alpha * D(p, x) - D(p, eta) / m * D(V, x)
 
-u_t = (zeta * v - grad_K[0] - etadot / r * D(r * absolute, eta) - (2 * Om * c + u / r) * D(z, t)
-       - true.Gamma * grad_z[0] - alpha * grad_p[0] - D(p, eta) / m * grad_V[0])
-v_t = (-zeta * u - grad_K[1] - etadot / r * D(r * v, eta) - v / r * D(z, t)
-       - true.Gamma * grad_z[1] - alpha * grad_p[1] - D(p, eta) / m * grad_V[1])
 
-rise = D(z, t) + true.advect(z)            # w = Dz/Dt
-assert zero(u_t - (du - true.advect(u)).subs(w, rise))
-assert zero(v_t - (dv - true.advect(v)).subs(w, rise))
+assert zero(dA - pressure_force(lam))
+dB = r * dv + v * w                        # D(r v)/Dt
+assert zero(dB + s / c * (u**2 + 2 * Om * r * c * u) - pressure_force(phi))
 ```
 
-The heights follow from hydrostatic balance, a tridiagonal problem in each column that the model solves anyway. The time
-derivative of that same balance gives ∂z/∂t from the tendencies of mass, entropy and wind, with the same matrix. ∂u/∂t in turn
-depends on ∂z/∂t, but weakly, so the two are iterated. In a linear slice each pass cuts the error by the factor below.
+The winds are recovered from A, B and the heights. Γ is then minus the derivative of the kinetic energy with respect to r, at fixed A
+and B:
 
-| | contraction per pass | relative frequency error after 1 pass | after 2 passes |
+```python
+A_, B_, r_ = sp.symbols("A B r", positive=True)
+kinetic = ((A_ / (r_ * c) - Om * r_ * c)**2 + (B_ / r_)**2) / 2
+winds = {A_: r_ * c * (u + Om * r_ * c), B_: r_ * v}
+assert zero(-D(kinetic, r_).subs(winds) - ((u**2 + v**2) / r_ + 2 * Om * c * u))
+assert zero(D(kinetic, r_, 2) - (3 * A_**2 / (r_**4 * c**2) + Om**2 * c**2 + 3 * B_**2 / r_**4))      # never negative
+```
+
+**Hydrostatic heights.** Gravity, Γ and the vertical pressure force are together minus ∂(energy)/∂z at fixed A, B, mass and entropy. So
+hydrostatic balance is the statement that the heights make the energy stationary, and it is solved in each column with a symmetric
+tridiagonal matrix. The last line above says that rotation and curvature only stabilise that problem. In resting isothermal columns
+of 3 and 10 scale heights the lowest eigenvalue of the matrix is 0.36–1.08 g/H on Earth, Titan and HD 209458b
+([`run.py column`](superpowers/specs/evidence/2026-12-23-discrete-budgets/run.py)), so the stationary point is a minimum.
+
+*Whose idea this is.* Carrying the absolute momentum and defining hydrostatic balance by the energy's derivative is Dubos and Tort's
+(2014; Tort et al. 2015), for exactly these quasi-hydrostatic equations, and it is how DYNAMICO works (Dubos et al. 2015).
+
+## 6. A discrete model can conserve both
+
+Dubos and co-workers obtain energy conservation on a grid this way, and say that the discrete angular-momentum budget still has to be
+checked. This section adds that budget. Each statement below is about the discrete model in space, with time continuous.
+
+**Step 1: advection.** Let mass cross the face between two momentum cells at the rate *flux*. Each cell feels half of flux × (difference of
+A). With the mass equation this is a flux of A with the mean face value, so what one cell loses the other gains:
+
+```python
+flux, A1, A2 = sp.symbols("flux A1 A2")
+M_dA = -flux * (A2 - A1) / 2                         # M dA/dt in each of the two cells; dM/dt is -flux and +flux
+assert zero((M_dA - A1 * flux) + flux * (A1 + A2) / 2)
+assert zero((M_dA + A2 * flux) - flux * (A1 + A2) / 2)
+```
+
+**Step 2: the work this does.** The kinetic energy the two cells gain is minus *work*. It vanishes when they are at the same distance from
+the axis. Otherwise it is the work of the centrifugal and Coriolis forces on a parcel that crosses the face:
+
+```python
+l1, l2, R1, R2, dl, dR = sp.symbols("l1 l2 R1 R2 dl dR")        # angular velocity, distance from the axis
+
+
+def ang(l, R):
+    return (l + Om) * R**2
+
+
+def kin(l, R):
+    return l**2 * R**2 / 2
+
+
+work = flux * ((l1 + l2) / 2 * (ang(l2, R2) - ang(l1, R1)) - (kin(l2, R2) - kin(l1, R1)))
+gained = (l1 + l2) * M_dA.subs({A1: ang(l1, R1), A2: ang(l2, R2)}) - flux * kin(l1, R1) + flux * kin(l2, R2)
+assert zero(gained + work)
+assert zero(work.subs(R2, R1))
+small = work.subs({l2: l1 + dl, R2: R1 + dR})
+first_order = D(small, dl).subs({dl: 0, dR: 0}) * dl + D(small, dR).subs({dl: 0, dR: 0}) * dR
+assert zero(first_order - flux * (l1**2 + 2 * Om * l1) * R1 * dR)
+```
+
+So the energy closes if that same expression, not some other approximation to it, is used as the force in the equation of the
+velocity that carries the flux. For the meridional velocity this **is** the discrete Coriolis and curvature force. The pressure
+force follows in the same way from the derivatives of the energy with respect to mass and entropy, with the same face value of entropy that the
+transport uses, limited or not.
+
+**Step 3: the pressure torque.** Written with face values of pressure, the torque on a cell is a difference of p ΔV between its ends plus a
+difference of p ∂V/∂λ between its top and bottom. Summed over the globe, only the mountain torque is left. This is not identical to the
+force in step 2. The two differ by terms of third order in the grid differences.
+
+**Step 4: return the difference as heat.** Use the torque of step 3 in the equation for A. The work it fails to do, and a similar third-order
+remainder in the vertical transport, go into the entropy equation of the cell where they arise, as remainder/T. T is never zero, so this is
+always defined, and it is within the truncation error of the terms it corrects.
+
+**The result.** For any flow, over any terrain, with the true radius:
+
+- total angular momentum changes only by the mountain torque, whatever face values of A are used, upwind or limited included;
+- total energy, with the work against the lid, is constant, if the kinetic energy lost to an upwind face value is also returned as heat.
+
+A prototype in float64 on random, rough states over terrain ([`scheme.py` and
+`run.py`](superpowers/specs/evidence/2026-12-23-discrete-budgets/)) confirms it for all four models, deep or shallow, hydrostatic or not, on
+Earth and Titan, with centred and with upwind fluxes:
+
+| Relative to the sum of absolute terms | All 16 cases |
+|---|---|
+| energy tendency | below 10⁻¹⁶ |
+| angular momentum tendency minus mountain torque | below 10⁻¹⁶ |
+| energy tendency if the returned heat is left out | up to 10⁻² |
+
+**In time.** M × A is what the model steps, and every tendency is a difference of fluxes. A Runge–Kutta step is a linear combination of such
+tendencies, so it conserves the sum exactly at any time step. Energy is not linear, so it drifts at the order of the scheme. Over
+one day with RK3 (24 × 12 × 8 cells, quasi-hydrostatic, no filter or damping):
+
+| | time step | energy drift | change in the winds' angular momentum |
 |---|---|---|---|
-| Earth | 3×10⁻⁵ | 2×10⁻⁸ | 8×10⁻¹³ |
-| Titan | 3×10⁻⁴ | 7×10⁻⁷ | 2×10⁻¹⁰ |
-| HD 209458b | 3×10⁻³ | 2×10⁻⁵ | 5×10⁻⁸ |
+| Earth | 240 s | −7.6×10⁻⁴ W m⁻² | round-off (10⁻¹³) |
+| Earth | 120 s | −9.4×10⁻⁵ W m⁻² | round-off |
+| Earth, upwind A | 120 s | −1.2×10⁻⁴ W m⁻² | round-off |
+| Titan | 120 s | −5.1×10⁻³ W m⁻² | round-off |
+| Earth, the energy's own pressure force, no returned heat | 120 s | −1.3×10⁻² W m⁻² | −4×10⁻⁴ of it |
 
-These numbers, and those in section 6, come from [`slice.py`](superpowers/specs/evidence/2026-12-23-radius-choice/slice.py).
-They are for a linear, isothermal, resting atmosphere at the equator, not for the full model.
+**How large the correction is.** In smooth waves of 10 m/s on a jet, its rms is a small and second-order fraction of the adiabatic heating:
 
-## 5. What the fixed profile changes
+| | 32 × 16 × 15 | 64 × 32 × 30 | 128 × 64 × 60 |
+|---|---|---|---|
+| returned heat over adiabatic term, Earth | 0.8 % | 0.2 % | 0.06 % |
+| the same, Titan | 0.7 % | 0.2 % | 0.05 % |
+| spurious global torque of the vector-invariant form, Earth (N m⁻²) | 3.0×10⁻⁴ | 8.1×10⁻⁵ | 2.1×10⁻⁵ |
+| the same, Titan (N m⁻²) | 3.6×10⁻³ | 1.0×10⁻³ | 2.6×10⁻⁴ |
+
+The vector-invariant form (vorticity flux and gradient of kinetic energy) is what the spec first chose. It conserves energy equally well, but
+its torque has no reason to sum to zero. In flow this smooth the error is small. In a real model it need not be: Toniazzo et al. trace most of
+CAM's sink to the kinetic-energy gradient of this form. The flux form for
+A has no such term.
+
+**What this gives up, and what can still break it.**
+
+- The vector-invariant form's control of vorticity and potential enstrophy. This form does not have it.
+- Entropy is no longer exactly conserved without heating: it receives the remainder of step 4.
+- A polar filter or damping must act on the tendency of M × A and keep its zonal mean, never on velocity. Its energy loss has to
+  be returned as heat.
+- Not tested: noise near the grid scale over long runs, an atmosphere at rest over mountains, and acoustic sub-steps.
+
+**A defect: flow across the poles.** Exact budgets do not make a scheme accurate. For rigid rotation over the poles, a steady state without planetary
+rotation, the exact tendency is zero. The scheme gives an error on the row edge next to each pole that doubles when the grid is refined
+(`run.py pole`):
+
+| rows | largest error in ∂v/∂t, in units of U²/a |
+|---|---|
+| 16 | 1.5 |
+| 32 | 3.3 |
+| 64 | 6.7 |
+
+There are two causes, each of size 1/Δφ. The curvature force of step 2 uses the product of the two angular velocities, which is 4/3 of the right
+value where the distance from the axis goes from half a row to one and a half rows:
+
+```python
+force = (work / flux).subs({Om: 0, l1: 1 / R1, l2: 1 / R2})          # u = 1 on both rows
+exact_force = (R2 - R1) / ((R1 + R2) / 2)                            # u^2 dR/R
+assert sp.simplify((force / exact_force).subs({R1: sp.Rational(1, 2), R2: sp.Rational(3, 2)})) == sp.Rational(4, 3)
+```
+
+And v is taken as zero at the pole, so the meridional kinetic energy of the polar cell is half of what it should be. Zonal jets do not show either error, and none
+of the tests above does. **The scheme can't be used on a sphere until this is repaired.** The parallel work on horizontal grids found the
+defect, and reports a repair that keeps both budgets exact in shallow water. It has not been checked here or in three dimensions.
+
+I have not found this combination published for these equations. Schemes that conserve momentum and kinetic energy together through
+the average of the flux and advective forms are established in computational fluid dynamics (Morinishi 2010, not read).
+
+## 7. The alternative: a fixed radius per level
 
 With r = R(η) the metric factors never change during a run. Conservation then forces two substitutions:
 
@@ -222,35 +374,42 @@ constant = sp.integrate(B * G, (eta, 0, 1))
 assert zero(sp.integrate(D(B, eta) * (constant + below), (eta, 0, 1)))
 ```
 
-**Two mistakes this rules out.** Keeping w in place of R′η̇ leaves a torque:
+So the continuous equations conserve both. (Two mistakes to avoid if this system is ever used: w in place of R′η̇, and the fixed radius in the
+cell volumes. Both break conservation or the atmosphere at rest; see `tests/test_dycore_equations.py`.)
+
+**What it leaves out, for any flow.** Hamilton's principle needs only the Lagrangian per unit mass. Its derivative with respect to r at fixed
+angular velocities is Γ:
 
 ```python
-wrong = angular_momentum_residual(profile_forces(w)[0])
-assert zero(wrong + m * R * c * (2 * Om * c + u / R) * (w - rdot))
-assert not zero(wrong)
+ldot, pdot = sp.symbols("ldot pdot")
+lagrangian = r_**2 * (c**2 * ldot**2 + pdot**2) / 2 + Om * r_**2 * c**2 * ldot
+assert zero(D(lagrangian, r_).subs({ldot: u / (r_ * c), pdot: v / r_}) - ((u**2 + v**2) / r_ + 2 * Om * c * u))
 ```
 
-Using the profile for cell volumes as well leaves one of two errors, depending on how the pressure force is written. Either
-pressure exerts a torque p ∂z/∂λ ∂(R²/a²)/∂η, or an isothermal atmosphere at rest accelerates at −2R_gT/r. With actual volumes
-the atmosphere at rest stays at rest:
+So replacing the height z of a level by its fixed value Z drops (z − Z)Γ from the Lagrangian. It is of first order in Γ, the same order as
+the deep-atmosphere effect itself. In the wind equation, a parcel's eastward wind should change by −(2Ω cos φ + u/r)w as it rises. The
+fixed radius keeps only the part of w that crosses levels. The part that moves with them, D(z − Z)/Dt, is lost.
 
-```python
-RT, ps = sp.symbols("RT p_s", positive=True)
-p_rest = ps * sp.exp(-Phi / RT)
-m_rest = -p_rest / RT * D(V, eta)
-assert zero(-g + D(p_rest, eta) * Vz / m_rest)
+**How big that part is in slow flow.** In geostrophic balance, waves with wind U and length scale L tilt levels by fUL/g, which moves them at fU²/g.
+Vertical motion across levels is of order U²H/(fL²). Their ratio is
 
-wrong = -g + D(Vz * p_rest, eta) / m_rest          # the torque-free form with the profile's volumes, where z is on it
-assert zero(wrong + 2 * RT / (a + z))
-```
+$$\frac{f^2L^2}{gH} = \left(\frac{L}{\sqrt{gH}/f}\right)^2 ,$$
 
-## 6. What the fixed profile gets wrong
+so the lost share grows with scale and is of order one at the external deformation radius √(gH)/f. A linear f-plane model with slowly moving
+heating ([`slow_flow.py`](superpowers/specs/evidence/2026-12-23-radius-choice/slow_flow.py)) gives this rms share of w carried by the levels:
 
-It leaves out the movement of the levels themselves, both from the Coriolis force and from the weight of the air. To see the size of that, take waves
-exp(ikx − iωt) on an isothermal atmosphere at rest at the equator, with F = 2Ω, scale height H and κ = R_g/c_p. In both
-systems the vertical structure is e^{z/2H} times a sinusoid of vertical wavenumber μ, with μ² + 1/4H² given by a determinant.
+| | √(gH)/f | L = 0.1 of it | 0.2 | 0.4 | 0.8 | 1.6 |
+|---|---|---|---|---|---|---|
+| Earth, 45° N | 2600 km | 3 % | 9 % | 26 % | 59 % | 86 % |
+| Titan, in its jet | 2400 km | 2 % | 9 % | 26 % | 59 % | 86 % |
+| HD 209458b | 17 000 km | 3 % | 6 % | 25 % | 59 % | 86 % |
 
-First the exact equations, in height coordinates, so with no level or profile at all:
+L is 1/k. Synoptic waves on Earth sit near 0.3, planetary waves above 0.8. On Titan and on hot Jupiters the main waves and the day–night flow are planetary in
+scale.
+
+**In fast waves.** Take exp(ikx − iωt) on an isothermal atmosphere at rest at the equator, with F = 2Ω, scale height H and κ = R_g/c_p. The
+vertical structure is e^{z/2H} times a sinusoid of vertical wavenumber μ, with μ² + 1/4H² given by a determinant. First the exact equations, in
+height coordinates, so with no level or profile at all:
 
 ```python
 k, om, F, H, g_, kap = sp.symbols("k omega F H g kappa", positive=True)
@@ -272,7 +431,7 @@ exact = determinant([
 assert zero(exact - (N2*k**2/om**2 + (1 - 2*kap)*F*k/(H*om) - F**2*inv_c2))
 ```
 
-Then the profile system, in s = −ln p, with ψ = Φ + Φ̂ and W = Ds/Dt:
+Then the fixed radius, in s = −ln p, with ψ = Φ + Φ̂ and W = Ds/Dt:
 
 ```python
 fixed = determinant([
@@ -284,14 +443,12 @@ fixed = determinant([
 assert zero(fixed - (N2*k**2/om**2 + F*k/(H*om)))
 ```
 
-The term linear in F is the leading effect of the cos φ Coriolis force. Its coefficient is **(1 − 2κ)/H exactly, and 1/H with the
-profile**: 2.3 times too large for a diatomic gas (κ = 2/7). The error is of first order in F, so it does not become small
-on a slow or cool planet relative to the effect it distorts. For these waves the profile is further from the exact answer than
-leaving the cos φ terms out.
+The coefficient of the term linear in F is **(1 − 2κ)/H exactly, and 1/H with the fixed radius**: 2.3 times too large for a diatomic gas
+(κ = 2/7). For these waves it is less accurate than leaving the cos φ terms out. Relative change of wave speed caused by F, for westward
+waves, 480 levels, lid at 1/1000 of the surface pressure
+([`slice.py`](superpowers/specs/evidence/2026-12-23-radius-choice/slice.py)):
 
-Relative change of wave speed caused by F, for westward waves, 480 levels, lid at 1/1000 of the surface pressure:
-
-| | mode | height coordinates | true radius | fixed profile |
+| | mode | height coordinates | true radius | fixed radius |
 |---|---|---|---|---|
 | Earth | external | +0.035 % | +0.035 % | −0.14 % |
 | Earth | first internal | −0.19 % | −0.19 % | −0.46 % |
@@ -300,11 +457,11 @@ Relative change of wave speed caused by F, for westward waves, 480 levels, lid a
 | HD 209458b | external | +0.28 % | +0.28 % | −1.1 % |
 | HD 209458b | first internal | −1.7 % | −1.7 % | −4.1 % |
 
-F here includes the curvature of a mean wind, 2Ω + 2U/a, with U = 30 m/s on Earth, 100 m/s on Titan and
-5 km/s on HD 209458b. The comparison says
-nothing about slow, balanced flow, which was not tested.
+F here includes the curvature of a mean wind, 2Ω + 2U/a, with U = 30 m/s on Earth, 100 m/s on Titan and 5 km/s on HD 209458b.
 
-## 7. The energy variable
+These are linear results for an isothermal atmosphere at rest. The statement about the Lagrangian is general.
+
+## 8. The energy variable
 
 The model carries σ = c_p(q) ln(T/T₀) − R_g(q) ln(p/p₀), where q is the condensible's mass fraction and c_p and R_g are mass-weighted
 means of the dry and vapour values. At fixed composition it plays the part of entropy, and it gives pressure without iteration:
@@ -333,7 +490,7 @@ log_p = (sigma(T, P, q) + cp(q) * sp.log(Rg(q) * T0 / (p0 * volume))) / (cp(q) -
 assert sp.simplify(sp.expand_log(log_p - sp.log(P / p0), force=True)) == 0
 ```
 
-## 8. Condensation removes mass
+## 9. Condensation removes mass
 
 Condensation removes vapour at the rate C and releases latent heat L. The vapour takes its own share of σ with it,
 σ_v = c_pv ln(T/T₀) − R_v ln(p/p₀). The air that stays then warms by the latent heat and by compression, and by nothing else:
@@ -350,7 +507,15 @@ T_t = sp.solve(sp.expand(D(sigma(T_, P_, q_), t)).subs(D(q_, t), q_t) - sigma_t,
 assert sp.simplify(cp(q_) * T_t - L * C_ - Rg(q_) * T_ / P_ * D(P_, t)) == 0
 ```
 
+The mass that leaves takes its angular momentum with it, C M A per cell, so the budget of section 6 gains that one term.
+
 ## References
 
-White, A. A., B. J. Hoskins, I. Roulstone and A. Staniforth (2005), Consistent approximate models of the global atmosphere:
-shallow, deep, hydrostatic, quasi-hydrostatic and non-hydrostatic, *Q. J. R. Meteorol. Soc.* 131, 2081–2107.
+Read: White et al. (2005), *Q. J. R. Meteorol. Soc.* 131, 2081–2107. Dubos et al. (2015), DYNAMICO, *Geosci. Model Dev. Discuss.* 8, 1749–1800.
+Taylor et al. (2020), an energy-consistent discretization for HOMME, preprint [arXiv:1908.04430](https://arxiv.org/abs/1908.04430), in part.
+
+Quoted from the passages that concern angular momentum only: Toniazzo et al. (2020), Lora et al. (2015), Christie et al. (2024).
+
+Not read in full, known from abstracts and from Dubos et al. (2015): Dubos and Tort (2014), *Mon. Weather Rev.* 142; Tort, Dubos and Melvin
+(2015), Energy-conserving finite-difference schemes for quasi-hydrostatic equations, *Q. J. R. Meteorol. Soc.* 141. **The second is the closest
+work to section 6 and should be read before the deep model is built.** Morinishi (2010), *J. Comput. Phys.*, known by title.
