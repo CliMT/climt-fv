@@ -1,5 +1,9 @@
 # Rayleigh–Bénard hierarchy, compressible box — Implementation Plan
 
+> **Do not execute this plan as it stands.** The design changed on 2026-12-24 (hexagons, falling rain, no prescribed
+> viscosity, an entropy budget). It will be rewritten once the maintainer has accepted the design's §2, and will start from
+> the prototype `lattice.py`: clean it up, test it and improve it. The prototypes themselves stay.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The dycore's equations in a doubly periodic box between a slab and a lid, dry, with a dilute and with a

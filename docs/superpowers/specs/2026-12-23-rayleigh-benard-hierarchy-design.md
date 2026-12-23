@@ -1,7 +1,9 @@
 # A Rayleigh–Bénard hierarchy to stress test mass and energy conservation: design
 
-**Status:** draft for review, 2026-12-23. The maintainer asked for the hierarchy and left the choices to me; §2 lists
-them. Plans: `../plans/2026-12-23-benard-boussinesq.md`, then `../plans/2026-12-23-benard-box.md`. Evidence:
+**Status:** second draft for review, 2026-12-24. The maintainer asked for the hierarchy and left the choices to me; §2 lists
+them. **Changed after the maintainer's comments:** squares or hexagons (choice 2), rain that falls and evaporates (4), no
+cube by default (7), no prescribed viscosity in the box (8), and an entropy budget to compare with Pauluis & Held (2002)
+(9; §6.1). Plans: `../plans/2026-12-23-benard-boussinesq.md`, then `../plans/2026-12-23-benard-box.md`. Evidence:
 `evidence/2026-12-23-benard-hierarchy/`. Numbers marked *measured* come from there.
 
 ## 1. Why, and the idea
@@ -17,6 +19,10 @@ own error, in W m⁻², at every step. No reference solution is needed. Each run
 **The null.** An inconsistent scheme leaves a gap that a smaller time step does not remove. An honest time-stepping
 error does shrink. Halving Δt tells the two apart.
 
+**A second law.** Entropy closes too, process by process, and unlike energy it says *how* the convection works: how much
+goes into lifting rain, into turbulence and into moistening dry air. Pauluis & Held (2002) tabulated it for a model that
+lost 2 to 5 W m⁻² of energy and had to infer the largest term from the latent heat flux. Here every term is computed.
+
 **The payoff.** One table: each reconstruction scheme × each rung × hydrostatic or not, giving energy dissipated by the
 scheme against energy dissipated by viscosity, and energy, mass and water not accounted for. It answers which schemes
 the dycore can use before any 3-D code on the sphere depends on them.
@@ -26,18 +32,27 @@ the dycore can use before any 3-D code on the sphere depends on them.
 1. **Two models, five rungs.** A small Boussinesq model (dry, dilute) and the dycore's own equations in a box (dry,
    dilute, non-dilute). Non-dilute cannot be Boussinesq: the gas loses mass. §4 has the alternatives.
 2. **The box is the first part of the dycore's "vertical slice and Cartesian box" phase**, with plain explicit time
-   steps. The acoustic sub-steps and the gravity-wave tests stay in that phase, and then run these same cases.
+   steps. The acoustic sub-steps and the gravity-wave tests stay in that phase, and then run these same cases. **It runs
+   on squares or hexagons with one code** (§6.2).
 3. **Both dilute versions stay.** The Boussinesq one has published reference values. The box one is a switch, and shows
    what the dilute approximation itself costs.
-4. **Rain falls out at once**, without re-evaporating. Its enthalpy, kinetic and potential energy go to the surface.
+4. **Rain falls at a finite speed and evaporates on the way** in the non-dilute box. It is part of the mass, so its weight
+   slows updrafts, and the heat of its drag appears in the air it falls through. The dilute rungs keep rain that leaves
+   at once: that is how the published Boussinesq model is defined.
 5. **The surface is a slab** with its own energy and water, so air plus slab is a closed system. Fixed plates and a
    fixed surface temperature are options.
 6. **Evaporation** = transfer velocity × (saturation vapour pressure at the surface − vapour pressure of the air)/(R_v
    T), after Pierrehumbert & Ding (2016). It stays valid up to boiling. The vapour leaves the ground at rest and at the
    slab's temperature.
-7. **The cube is the default.** It is not where convection starts most easily: no wave longer than the side fits, so
-   no-slip onset is at Ra = 3784 instead of 1708. Wider boxes are an argument.
-8. **One diffusivity** for heat and vapour, constant viscosity and Prandtl number.
+7. **Each case has the shape its reference needs, and none is a cube.** One critical wavelength, 2.016 depths, for onset
+   and rolls; 4 depths for statistics; a rhombus with sides of 2.33 depths on hexagons, which holds one hexagonal
+   convection cell exactly; two dimensions, 640 km wide, for Pauluis & Held. In a cube no wave longer than the side fits,
+   and no-slip onset is at Ra = 3784 instead of 1708.
+8. **The box prescribes no viscosity: the scheme decides,** and the budgets say how much it dissipated and where. The
+   Boussinesq rungs do prescribe ν and κ, because there Ra and Pr *are* the problem and the published numbers depend on
+   them. §6.3 says why molecular values are out of reach.
+9. **The entropy budget is an exact law of rungs 3 and 5,** with every process named (§6.1). Pauluis & Held's dry and moist
+   experiments are the reference cases. The dilute rungs cannot close it; what is missing there is a result.
 
 ## 3. The five rungs
 
@@ -47,15 +62,15 @@ the dycore can use before any 3-D code on the sphere depends on them.
 | 2. Boussinesq, dilute | vapour, latent heat, surface flux | mean of b + γq changes only through the plates | rain warms by more or less than γ × rain |
 | 3. Box, dry | mass, pressure, internal energy, sound | energy of the air changes only through the plates | kinetic energy lost by the scheme disappears |
 | 4. Box, dilute | vapour and latent heat, no mass | the same, with L₀q in the energy; air mass constant | as rung 2 |
-| 5. Box, non-dilute | rain and evaporation move mass, R and c_p vary | energy, mass and water of air + slab constant | the terms in §7's last table |
+| 5. Box, non-dilute | rain and evaporation move mass, R and c_p vary, rain falls and evaporates | energy, mass and water of air + slab constant; entropy changes by the named processes only | the terms in §7's last table |
 
 Every rung runs hydrostatic and non-hydrostatic.
 
 **Goals.** The laws above to round-off in space for every scheme; an energy change in time that shrinks with Δt;
 agreement with the reference values in §7; one script that prints the table.
 
-**Not goals.** High Rayleigh number, spherical geometry, rotation, clouds or re-evaporation, realistic surface layers,
-speed records, swept-flux (FFSL) transport of the energy variable.
+**Not goals.** High Rayleigh number, spherical geometry, rotation, ice, cloud water that does not fall, realistic surface
+layers, a subgrid turbulence closure, speed records, swept-flux (FFSL) transport of the energy variable.
 
 **Anti-goals.** A correction step that hides the gap. A gap reported only as "small". A second copy of the dycore's
 equations. A reference number quoted from memory.
@@ -130,13 +145,20 @@ it brings to a cell; one function turns them into a change of S.*
 
 | Process | mass S_M | water S_Q | energy E |
 |---|---|---|---|
-| rain | −C M | −C M | −C M (h_c + K + Φ) |
-| evaporation | +E_v | +E_v | +E_v h_v(T_s) |
+| condensation, with rain carried (rung 5) | 0 | −C M | 0 |
+| condensation, rain leaving at once | −C M | −C M | −C M (h_c + K + Φ) |
+| falling rain, flux J through an interface at height z | J in − J out | 0 | J (h_c + K of the layer it leaves + gz), in − out |
+| rain evaporating | 0 | +E_r | 0 |
+| evaporation from the ground | +E_v | +E_v | +E_v h_v(T_s) |
 | vapour diffusion, flux J | 0 | −∇·J | −∇·[(c_pv − c_pd) T J] |
 | conduction, sensible heat | 0 | 0 | −∇·(heat flux) |
 | viscosity, drag | 0 | 0 | 0 (what friction takes from the winds stays as heat) |
 
-For rain this reproduces the equation set's c_p DT/Dt = L C + α Dp/Dt. For evaporation it *differs* from that document's
+With rain carried, the condensate r is part of the mass: R = (1 − q − r)R_d + qR_v, c_p = (1 − q − r)c_pd + qc_pv + rc_c, and
+the equation of state keeps its form. J = ρ r V with a fall speed V. **The heat of the rain's drag, g J per metre, needs
+no term of its own:** it is what the energy rule leaves over.
+
+For rain that leaves at once this reproduces the equation set's c_p DT/Dt = L C + α Dp/Dt. For evaporation it *differs* from that document's
 §5, which has vapour arrive with the air's velocity, temperature and height. Here it leaves the ground at rest at T_s.
 *Measured* in a vigorous case (381 mm day⁻¹): the difference is −106 W m⁻² for the temperature and 14 W m⁻² for the
 height. **Dilute:** S_M = 0, rain carries no energy, evaporation brings L₀E_v.
@@ -147,7 +169,77 @@ T_s + W_s h_c(T_s) and water W_s, both prognostic, and receives the opposite of 
 **Time.** `ws_rk3`, explicit, sources held at their values at the start of the step, as the dycore's design has it.
 *Measured:* re-evaluating the heating at each stage is no better at usable steps, so the simpler rule stays.
 
+### 6.1 The entropy budget
+
+The entropy of a layer is S plus what S leaves out, the mixing of the gases and the vapour's constant. Each process changes
+it by what the source table says, so for every process
+
+    change of entropy = entropy brought from outside + production
+
+The left side is computed, and so is what comes from outside. The production follows, and must agree with the formula for
+that process. In Pauluis & Held's (2002) numbering, H being relative humidity:
+
+| Process | Production | Prototype against formula |
+|---|---|---|
+| condensation; rain evaporating (19) | (C − E_r) R_v ln H | equal to all 7 digits printed |
+| evaporation from the ground (19) | −E_v R_v ln H, and warming the vapour to the air's temperature | equal |
+| falling rain (6, 12) | g J dz/T, and the heat that rain and air exchange | equal at rest; kinetic energy adds to it otherwise |
+| sensible heat (17) | Q (1/T_air − 1/T_s) | equal |
+| diffusion of heat and vapour (16, 20) | flux × gradient | computed from the discrete fluxes |
+| **scheme:** kinetic energy it dissipates, returned as heat | heat/T | computed |
+| **scheme:** mixing of vapour and rain by the face values | the part of transport that changes the entropy | computed; can have either sign |
+
+The sum over processes equals the rate of change of the total to 10⁻¹⁵ of the terms (`lattice_runs.py entropy`). The two
+scheme terms take the place of a subgrid closure's: they are the model's own irreversibility, and a scheme for which
+their sum is negative violates the second law.
+
+**Reference cases.** Pauluis & Held (2002, Part I, §3): two dimensions, 320 columns 2 km apart, ground at 298.15 K, relaxation
+to 200 K in 40 days, equilibrium after 40–60 days (moist) or 20 (dry). Entropy production times 281.3 K, and heat
+fluxes, in W m⁻²:
+
+| | sensible | latent | moistening (19 + 20) | rain's drag | turbulence | diffusion of heat | total |
+|---|---|---|---|---|---|---|---|
+| moist | 16.5 | 143.3 | 8.3 | 3.7 | 1.0 | 0.6 | 13.8 |
+| dry (× 298.15 K) | 111.7 | – | – | – | 4.8 from buoyancy, 3.2 from the imposed shear | 3.0 | 8.0 |
+
+These are a comparison and not a test to round-off. Their microphysics has cloud water and snow, their wind has an imposed shear, their
+model lost 4.8 (dry) and 1.7 W m⁻² (moist), and they inferred the moistening term from the latent heat flux (their 21).
+
+### 6.2 Squares or hexagons
+
+On a plane both grids are lattices: a cell's neighbours lie in two or three fixed directions, and each is a shift of the array.
+Every operator is a sum over directions, with the wind along each direction on the faces. So one code serves both
+(`lattice.py`), third-order faces included, because cell centres line up along each direction.
+
+- *Budgets.* Energy, mass, water and the momentum along every direction are exact on hexagons as on squares: below 4×10⁻¹⁶ of the terms in all four versions on each grid (hydrostatic or not, centred or upwind) (`lattice_runs.py budgets`).
+- *For hexagons.* Waves four cells long travel at 0.913–0.915 of their speed in every direction, against 0.900–0.949 on
+  squares of the same area (`isotropy`), so patterns are not pulled towards the axes. The price is three wind components
+  instead of two.
+- *What it does not show.* The three fixed directions make each wind component move like a tracer, which is why momentum is
+  exact. A sphere has no such directions. An icosahedral dycore would share this box's transport, pressure force, vertical
+  part, thermodynamics and sources, but not its momentum scheme; there the vector-invariant form is the known choice, and
+  its momentum error on hexagons is second order (`docs/horizontal_grids.md`). Running that form in this box is the
+  cheap rehearsal for it, and is left for when that grid is taken up.
+
+The Boussinesq rungs stay on squares: their references are rolls.
+
+### 6.3 Why no viscosity in the box
+
+The smallest eddies have the size (ν³/ε)^¼. For air, with ν = 1.5×10⁻⁵ m² s⁻¹ and 1 W m⁻² dissipated in 10⁴ kg m⁻², that is 2 mm. Cells of
+2 km are a million times larger. A constant viscosity large enough for such cells is a model of turbulence, and a poor one.
+Three options remain:
+
+| | What dissipates | Used |
+|---|---|---|
+| resolved | ν and κ of the problem. Cells of twice the smallest eddy, (Ra (Nu − 1))^(−¼) of the depth at Pr = 1, need about 25 levels at Ra = 10⁶ and 120 at 10⁸ (Nu about 8 and 32), and more near the plates | rungs 1 and 2 |
+| **the scheme** | upwind-biased faces for every quantity, w included | rungs 3 to 5 |
+| a closure | an eddy viscosity from the resolved flow | not now; it would enter as one more process |
+
+The scheme's part is measured, not assumed: kinetic energy that the faces remove is returned as heat, and appears as its own line in
+the energy and the entropy budget. Constant ν stays available in the box, for the one comparison with the Boussinesq model.
+
 ## 7. Checks
+
 
 **Space** (random, unbalanced states). Energy, mass, water and x-momentum: rate of change below 10⁻¹⁴ of the summed
 terms. *Measured:* 7×10⁻¹⁷ at most over 24 versions (dry, dilute, non-dilute × hydrostatic or not × plate or slab ×
@@ -235,15 +327,17 @@ takes one to two minutes.
 ## 10. What this changes elsewhere
 
 If you accept this design, the equation set should adopt: vapour from the ground at rest and at T_s (§5 there); the rule
-that sources state energy, not heating (§5); and that the condensible's face values enter the pressure force (§6). Its
-sink term keeps the same meaning. The dycore design's phase list gains "Rayleigh–Bénard box" before the acoustic
+that sources state energy, not heating (§5); and that the condensible's face values enter the pressure force (§6). Its sink term keeps the same meaning for condensate that leaves at once. Rain that falls through the air needs more: the
+condensate as part of the mixture (§4 there, R and c_p with r), and a falling flux in place of the sink (§5 there, which
+now excludes the drag of falling condensate). The dycore design's phase list gains "Rayleigh–Bénard box" before the acoustic
 sub-steps.
 
 ## 11. Limits
 
-- Everything measured comes from short runs of two prototypes at low resolution. Long statistics in a cube have not been
+- Everything measured comes from short runs of prototypes at low resolution. Long statistics in a cube have not been
   run beyond 120 free-fall times.
-- In the box, w and z are advected with centred faces whatever the scheme. Viscosity alone controls their grid noise.
+- In the box, z is advected with centred faces whatever the scheme. In `box.py` w is too; `lattice.py` has upwind faces for w,
+  with the energy they remove returned as heat.
 - Diffusive fluxes run along the layers, which tilt with temperature. They conserve everything, but at large density
   contrast they are not isotropic.
 - The box's Nusselt number is within 0.7 % (full) and 1.6 % (hydrostatic) of the Boussinesq model's at the same
@@ -253,7 +347,7 @@ sub-steps.
 
 ## 12. Sources
 
-Read (relevant sections): Vallis, Parker & Tobias (2019, JFM 862, doi:10.1017/jfm.2018.954); Oishi & Brown (2025, JFM
+Read (relevant sections): Pauluis & Held (2002, J. Atmos. Sci. 59, 125), Part I, sections 1–3 (Part II, p. 140, not yet); Vallis, Parker & Tobias (2019, JFM 862, doi:10.1017/jfm.2018.954); Oishi & Brown (2025, JFM
 1007, A60, arXiv:2408.17374); Pierrehumbert & Ding (2016, Proc. R. Soc. A 472, doi:10.1098/rspa.2016.0107); Ding &
 Pierrehumbert (2016, ApJ 822, 24), whose scheme already tracks the enthalpy and potential energy of rain and whose slab
 receives them. Known but not read: Shraiman & Siggia (1990, Phys. Rev. A 42, 3650); Clever & Busse (1974, JFM 65, 625).

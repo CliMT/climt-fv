@@ -12,9 +12,10 @@ Transport comes from the existing `reconstruct`, `limiters` and `flux`; the run 
 
 **Tech Stack:** Python ≥ 3.10, NumPy, optional JAX ≥ 0.5 (float64), pytest, flake8.
 
-**Spec:** `docs/superpowers/specs/2026-12-23-rayleigh-benard-hierarchy-design.md` (§5, §7). A working prototype to
-compare with, not to copy (it is JAX only and has two schemes):
-`docs/superpowers/specs/evidence/2026-12-23-benard-hierarchy/boussinesq.py`.
+**Spec:** `docs/superpowers/specs/2026-12-23-rayleigh-benard-hierarchy-design.md` (§5, §7). **Start from the prototypes** and clean
+up, test and improve them: `boussinesq.py` (model; JAX only, two schemes) and `boussinesq_runs.py` (runs), `onset.py` and
+`steady.py` (reference values), in `docs/superpowers/specs/evidence/2026-12-23-benard-hierarchy/`. The prototypes themselves
+stay as they are.
 
 ## Global Constraints
 
@@ -226,7 +227,7 @@ def test_plane_of_symmetry():
   + ⟨work⟩/κ, `nusselt_friction` = 1 + ⟨friction⟩/κ (means from ledger differences over `time`).
 - Produces: `cases.rolls(ra, pr=1., wavenumber=2 * pi, levels=32, hydrostatic=False, scheme="centred2") -> (config,
   params, state)`: two-dimensional, one wave across the box, nx = the cell count nearest to square cells, start
-  amplitude 0.1; `cases.cube(ra, pr=1., cells=24, aspect=1, hydrostatic=False, scheme="upwind3", seed=0)`: noise of 0.05
+  amplitude 0.1; `cases.box(ra, pr=1., cells=24, aspect=2, hydrostatic=False, scheme="upwind3", seed=0)`, `aspect` × `cells` columns each way: noise of 0.05
   in b. `cases.REFERENCES`: the table below, each with its source.
 
 | Key | Value |
@@ -239,11 +240,11 @@ def test_plane_of_symmetry():
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_heat_budget_closes_over_a_run():                        # cube(1e5, cells=12), 200 steps
+def test_heat_budget_closes_over_a_run():                        # box(1e5, cells=12), 200 steps
     assert abs(budget(...)["unexplained_heat"]) < 1e-13
 
 @pytest.mark.parametrize("hydrostatic", (False, True))
-def test_energy_error_is_time_stepping(hydrostatic):             # cube(1e5, cells=12) to t = 25; then ra=1e30 for 0.5 at dt = .005, .0025
+def test_energy_error_is_time_stepping(hydrostatic):             # box(1e5, cells=12) to t = 25; then ra=1e30 for 0.5 at dt = .005, .0025
     assert abs(error[1]) < abs(error[0]) / 2.5 or abs(error[1]) < 1e-9
 
 def test_divergence_does_not_grow():                             # 2000 steps
@@ -252,7 +253,7 @@ def test_divergence_does_not_grow():                             # 2000 steps
 def test_a_step_above_the_limit_is_refused():                    # dt = 1.5 * max_stable_dt(config, params, safety=1.0)
     with pytest.raises(ValueError, match="dt"): ...
 
-def test_a_run_that_outgrows_its_step_says_so():                 # hydrostatic cube, wind scaled so that |w| dt/dz = 3
+def test_a_run_that_outgrows_its_step_says_so():                 # hydrostatic box, wind scaled so that |w| dt/dz = 3
     with pytest.raises(FloatingPointError, match=r"step 0.*dt"): ...
 ```
 
@@ -342,7 +343,7 @@ def test_published_case_is_stable_as_printed():   # slow, jax: rainy(2e6, .19) d
 
 - [ ] **Step 1: Write the failing test:** `--quick` (8³, 20 steps) for both rungs exits 0 and writes a line in which
   `unexplained_heat` is below 1e-12.
-- [ ] **Step 2: Implement.** Ra = 10⁶ for the dry cube; Ra = 2×10⁶, γ = 0.38 for the moist one; 40 time units of
+- [ ] **Step 2: Implement.** Ra = 10⁶ for the dry box; Ra = 2×10⁶, γ = 0.38 for the moist one; 40 time units of
   spin-up, 40 of averages.
 - [ ] **Step 3: Produce the table** for schemes centred2, centred4, upwind3, upwind5, weno5z and upwind3 with the
   monotone limiter, hydrostatic or not, both rungs: 24 runs of one to two minutes, at most three at a time.
