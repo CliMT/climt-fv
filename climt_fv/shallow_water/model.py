@@ -14,7 +14,8 @@ at every RK stage.
 ``run`` checks its arguments and hands ``step`` to the shared run loop
 (``climt_fv.driver``). Under JAX, ``p`` and ``forcing`` are static, and the
 state, dt, the wind scale and the physical scalars ``SWPhys`` are traced.
-Between chunks the host checks that the fields are finite and h > 0.
+Between chunks the host checks that the fields are finite and h > 0 (``run``
+says what happens to these checks under ``jax.grad``, ``vmap`` and ``jit``).
 """
 
 import functools
@@ -231,10 +232,12 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     so pass a new function instead. ``wind_scale`` multiplies the wind
     stress; under JAX it is traced (changing it neither recompiles nor goes
     stale) and ``jax.grad`` of a function of the result with respect to it
-    works. The guards after each chunk are skipped while tracing (jit, vmap,
-    grad, ...); the step-0 guard needs a concrete state, so grad with respect
-    to the initial state, or jit of ``run`` itself, raises a concretization
-    error.
+    works, as does ``jax.grad`` with respect to the initial state. With
+    jax 0.10: under ``jax.grad`` the guards run, so an unstable run raises;
+    under ``jax.vmap`` over ``wind_scale`` the guards after each chunk are
+    skipped; ``jax.jit`` of a function that calls ``run``, and ``jax.vmap``
+    over the initial state, raise a concretization error at the step-0 guard,
+    which needs concrete values.
 
     ``phys`` (an ``SWPhys`` of concrete scalars; None means ``p.phys()``)
     replaces g′, H, r, γ_h and A of ``p``. Under JAX it is passed to the chunk as

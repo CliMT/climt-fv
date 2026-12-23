@@ -87,8 +87,11 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
 
     ``guard`` is called at step 0 and at every stop point (``stop_points``), so a failure is reported at most
     ``check_every`` steps late, and one that recovers between two checks goes unseen. After a chunk it is skipped
-    if every health value is a tracer (under ``jit`` or ``vmap``). Under ``jax.grad`` a boolean health value is
-    still concrete, so the guard is called, and a float one may be a tracer.
+    if every health value is a tracer; at step 0 it always runs. With jax 0.10: under ``jax.grad`` a boolean health
+    value is concrete, so the guard runs, while a float one may be a tracer, which can be compared but not passed to
+    ``float``; under ``jax.vmap`` over ``traced`` the guard after a chunk is skipped; ``jax.jit`` of a function that
+    calls ``run``, and ``jax.vmap`` over the state, raise a concretization error at step 0 if the guard needs concrete
+    values.
 
     Raises ValueError for a bad ``nsteps``, ``save_every`` or ``check_every``. The stability limit on ``dt`` is the
     model's to check."""
@@ -165,6 +168,7 @@ def _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save
             state, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64), dt_j, traced,
             step=step, health=health, static=static, length=length)
         n = stop
+        # Not any(): under jax.grad a float health value is a tracer, but the guard must still run.
         if not all(isinstance(x, jax.core.Tracer) for x in healthy):
             guard(n, dt, *healthy)
         if save_every is not None and n % save_every == 0:
