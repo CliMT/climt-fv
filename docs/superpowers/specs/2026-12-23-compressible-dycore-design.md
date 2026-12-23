@@ -1,8 +1,10 @@
 # A compressible finite-volume dycore for deep and shallow atmospheres: design
 
-**Status:** draft for review, 2026-12-23. Covers every phase. Phase 0 has an implementation plan
-(`docs/superpowers/plans/2026-12-23-dycore-phase-0-groundwork.md`); each later phase gets its own spec section
-review and plan when it starts.
+**Status:** draft for review, 2026-12-23; reviewed the same day against the code, against climt's `AGENTS.md` and
+with small prototypes (numbers marked *measured* below). Covers every phase. Phase 0 has two implementation plans
+that run in parallel: the refactors (`docs/superpowers/plans/2026-12-23-dycore-phase-0-groundwork.md`) and the
+numerics hooks with CI (`docs/superpowers/plans/2026-12-23-dycore-phase-0-numerics-hooks.md`). Each later phase
+gets its own spec section review and plan when it starts.
 
 **Readers:** whoever plans and builds a phase, and anyone wiring the dycore into climt.
 
@@ -47,7 +49,7 @@ negative control that must fail the angular-momentum test.
   bounds, each bound fixed in phase 1.
 - One implementation over NumPy and JAX (climt-fv's `xp` rule), jit-able, vmap-able and reverse-mode
   differentiable, float64 only.
-- Usable from climt as a dynamical core (`build_gcm(dycore=...)`), and standalone from climt-fv for test cases and
+- Usable from climt as a dynamical core (`build_gcm(dynamical_core="fv")`, §10 phase 5), and standalone from climt-fv for test cases and
   teaching.
 - Every phase ends on a gate that can fail, against a published solution or reference model.
 
@@ -72,8 +74,9 @@ negative control that must fail the angular-momentum test.
 - **float64 everywhere** on the JAX path (`require_x64`).
 - **climt's rules apply at the boundary** (climt `AGENTS.md`): one name per quantity, constants from sympl, one
   writer per field, conservation tests, opt-in defaults, refactors that don't move results.
-- **Existing apps keep working bit for bit:** `shallow_water`, `lcs`, the validation suite, and the Colab/teaching
-  notebooks that use them.
+- **Existing apps keep working, to round-off:** `shallow_water`, `lcs`, the validation suite, the Colab/teaching
+  notebooks that use them, and climt's thickness-distribution sea ice
+  (`climt/_components/sea_ice_itd/transport.py`), which already calls climt-fv's public functions.
 
 ## 4. Approaches
 
@@ -121,8 +124,11 @@ Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
   Thuburn (2017, QJ 143, doi:10.1002/qj.3020) for the Gibbs-potential route;
 - tracer masses μ qᵢ, the condensible among them.
 
-**Switches.** `deep` sets r(η) from the geopotential and turns on the cos φ Coriolis terms, the uw/r and vw/r
-metric terms, and g = g₀a²/r²; with `deep=False`, r = a and g = g₀ everywhere. `nonhydrostatic` turns on the
+**Switches.** `deep` sets r from a fixed reference profile r(η) and turns on the cos φ Coriolis terms, the uw/r and vw/r
+metric terms, and g = g₀a²/r²; with `deep=False`, r = a and g = g₀ everywhere. On a mass coordinate the height of an
+η surface depends on the temperature below it, so r is strictly r(λ, φ, η, t). **Decided 2026-12-23 (maintainer), for
+now: r = a + z(η), a profile built once from a reference state and held fixed through the run.** The geopotential still
+evolves; only the metric and Coriolis terms and g(r) use the profile. `nonhydrostatic` turns on the
 w equation (WRF's δ = 1); with `False`, the vertical momentum balance is hydrostatic (HPE) or quasi-hydrostatic
 (QHE, when `deep`). The switches multiply terms; there is no second code path.
 
@@ -136,6 +142,13 @@ the budgets close with sink terms (§9.3).
 **Phase 1 also chooses** (each a decision written into the phase-1 spec, with the reason):
 - vertical staggering, Lorenz or Charney–Phillips;
 - the momentum form, vector-invariant (extending the Sadourny operators already in `shallow_water`) or flux form;
+- the reference state behind the fixed profile r(η), and how the model stays consistent in White et al.'s sense with it.
+  Axial angular momentum per unit mass is r cos φ (u + Ω r cos φ), so its conservation needs −(2Ω cos φ + u/r)·Dr/Dt in
+  the u equation. With r = r(η), Dr/Dt is η̇ ∂r/∂η, not the parcel's w: using w there breaks angular-momentum
+  conservation, and the matching terms in the w equation must change with it to conserve energy (derived here, to be
+  checked by phase 1's sympy tests);
+- what the acoustic step is linearised about. The hook passes it whatever the slow tendency computed at the stage's
+  state (`aux`, §8), so WRF-style perturbation variables and full variables both fit;
 - which conservation laws hold exactly in the discrete system and which are measured, with a bound for each;
 - the comparator for each rung (§10).
 
@@ -177,8 +190,8 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 - Imports point down only. Core never imports a models module or an app; a models module never imports an app.
 - An app may build on another app only through that app's public `__init__` (as `lcs` does on `shallow_water`).
   No app reaches into another's private modules.
-- `climt_fv/__init__.py` imports core and models only. Apps are imported by name (`climt_fv.dycore`), so
-  `import climt_fv` stays cheap.
+- `climt_fv/__init__.py` imports core only. Models and apps are imported by module (`from climt_fv.driver import run`,
+  `import climt_fv.dycore`): a bare `climt_fv.run` would not say what it runs, and `import climt_fv` stays cheap.
 - A test (`tests/test_layers.py`) parses every module's imports with `ast` and fails on an upward or sideways
   import. It runs with the import-hygiene test.
 
@@ -197,7 +210,7 @@ The climt rule "one implementation per formula" applied to climt-fv:
 | Thing | The one place | Users |
 |---|---|---|
 | Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` | shallow_water, lcs, dycore |
-| C-grid operators (divergence, gradient, centre↔face averages, corner vorticity, PV flux, Laplacian) taking metric arrays from the grid | `climt_fv.cgrid` | shallow_water (Cartesian), shallow water on the sphere, dycore |
+| C-grid operators (divergence, gradient, centre↔face averages, corner vorticity, PV flux, kinetic energy, Laplacian) taking metric arrays from the grid | `climt_fv.cgrid` | shallow_water (Cartesian), shallow water on the sphere, dycore |
 | Polar filter | `climt_fv.filters` | shallow water on the sphere, dycore |
 | Tridiagonal solve (for the vertically implicit acoustic step) | `climt_fv.tridiagonal`, xp, batched | dycore; later climt may adopt it (follow-up, see §11) |
 | Planet constants | a `Planet` NamedTuple (`climt_fv.planet`), passed in, never imported as literals | dycore, shallow water on the sphere |
@@ -207,7 +220,15 @@ The climt rule "one implementation per formula" applied to climt-fv:
 A refactor that moves code into one of these places must not move results: save the outputs on the base commit
 for a fixed input first, then check them after the change to round-off (rtol 1e-12, or 1e-10 when kernels are
 reordered; climt `AGENTS.md`, "Changing behaviour"). The golden outputs are kept as `.npz` fixtures under
-`tests/golden/`.
+`tests/golden/`. They replace any copy of the old code in the tests: a test-only twin of a refactored function is not
+kept. Two properties make a fixture usable at rtol 1e-12, on CI's Linux as well as on the machine that made it:
+- it is float64 (`lcs.book_frame` returns float32, so the LCS fixture uses a full-state snapshot);
+- its state is not balanced, so that no tendency is a small residual of large terms. *Measured:* changing the input
+  by one unit in the last place moves dv/dt by 2×10⁻¹¹ (relative) for a geostrophic bump, against 8×10⁻¹⁵ for an
+  unbalanced state.
+
+Where a copy is easy to make again, a test reads the source and fails on it (climt `AGENTS.md`, "One implementation per
+formula"): `lax.scan` may appear only in `climt_fv/driver.py`.
 
 ### 6.4 Configuration, parameters and state
 
@@ -215,7 +236,7 @@ Each app has four kinds of input, each with one home:
 
 | Kind | Type | jit | Dycore example |
 |---|---|---|---|
-| Configuration (shapes, switches, scheme choices, sub-step count) | frozen dataclass, hashable | static | `DycoreConfig(grid, deep=True, nonhydrostatic=False, energy="entropy", n_acoustic=6)` |
+| Configuration (shapes, switches, scheme choices, sub-step count) | frozen dataclass, hashable | static | `DycoreConfig(sampling="gl", L=64, nlev=30, deep=True, nonhydrostatic=False, energy="entropy", n_acoustic=6)` |
 | Physical constants | NamedTuple of float64 scalars | traced (differentiable, vmap-able) | `Planet(radius, omega, g0, r_dry, cp_dry, r_vap, cp_vap, …)` |
 | Algorithmic parameters that should stay differentiable | NamedTuple of float64 scalars | traced | `Numerics(divergence_damping, off_centring, …)` |
 | State | NamedTuple of arrays | traced | `DycoreState(mu_s, mu, u, v, w, phi, energy, tracers)` |
@@ -226,6 +247,13 @@ Rules:
   9.80665, 6.371e6, 6.37e6, 7.292e-5, 287.0, 1004.) and fails on a hit.
 - The dycore never has an Earth default inside a kernel. `Planet.earth()` exists as a convenience for tests and
   examples; climt builds the `Planet` from sympl's constants.
+- **The configuration names the grid; it does not hold one.** `LatLonGrid` hashes by identity, so two equal grids
+  would be two configurations and two compilations. The geometry is built from the configuration by a cached
+  function, as `shallow_water` does with `SWParams`.
+- **The planet's radius has one value, `Planet.radius`.** `LatLonGrid` also stores a radius (default 6.371e6 m), and
+  a static grid radius beside a traced `Planet.radius` would be two values of one constant. The dycore builds its
+  grid with `radius=1` and scales lengths by r and areas by r² in the kernel, with r = `Planet.radius`, plus the
+  fixed z(η) when `deep`.
 - An algorithmic parameter (off-centring, divergence damping, filter cutoff) is a field of the configuration or of
   `Numerics`, never of `Planet` and never a module constant. In climt each one becomes a keyword of
   `FVDynamicalCore`'s constructor; a physical constant never does (§6.9).
@@ -291,7 +319,9 @@ with CAM-FV.
 
 ### 6.9 Compatibility with climt's `AGENTS.md`
 
-Checked rule by rule against climt's `AGENTS.md` (as of 2026-12-23). climt's rules bind the adapter
+Checked rule by rule against climt's `AGENTS.md` (the working copy of 2026-12-23, 320 lines; `develop` still has a
+110-line version without the component-type, composition and one-formula rules cited here, so that text has to be
+committed before phase 5 relies on it). climt's rules bind the adapter
 (`FVDynamicalCore`) and anything climt-fv hands to climt; inside climt-fv, §6.2–6.8 apply the same rules in
 library terms. Rules with no bearing on a dycore (surface cell ownership, `CoupledSurface`, column drivers) are left
 out.
@@ -301,22 +331,24 @@ out.
 | Physical constants from sympl, never a constructor keyword or a kernel literal | `FVDynamicalCore` builds `Planet` from `get_constant` and the condensible constants at construction; it has no `radius=`, `gravity=` or `planet=` keyword. The literal-grep test (§6.4) covers `climt_fv/dycore`. |
 | One value per constant | `Planet.earth()` is a second statement of Earth's values, for climt-fv's standalone tests and examples only. The adapter never calls it, and a climt test asserts that `FVDynamicalCore`'s `Planet` equals sympl's values, and that `Planet.earth()` equals sympl's Earth defaults, so the two cannot drift apart unseen. c_v is computed as c_p − R where it is used, never stored. |
 | Algorithmic parameters are constructor keywords | Each field of `DycoreConfig` and `Numerics` that a user may set is a keyword of `FVDynamicalCore` (`deep`, `nonhydrostatic`, `n_acoustic`, `divergence_damping`, `polar_filter_latitude`, …). |
-| Model quantities in the registry, CF names | The adapter reads and writes climt's registered fields (`air_pressure`, `surface_air_pressure`, `air_temperature`, `eastward_wind`, `northward_wind`, `upward_air_velocity`, `geopotential`, the tracers). A new prognostic (an entropy or energy variable, if phase 1 needs it in the state) is registered with a CF name where one exists and real units. The mass sink gets one registered 3-D name, after searching sympl, the registry and the CF table (the existing `*_precipitation_rate` fields are surface fluxes, a different quantity). |
+| Model quantities in the registry, CF names | The adapter reads and writes climt's registered fields (`air_pressure`, `surface_air_pressure`, `air_temperature`, `eastward_wind`, `northward_wind`, `surface_geopotential`, the tracers). `upward_air_velocity` and `geopotential` are CF names that the registry does not have yet (checked 2026-12-23); phase 5 registers `geopotential` and phase 6 `upward_air_velocity`, in real units. A new prognostic (an entropy or energy variable, if phase 1 needs it in the state) is registered with a CF name where one exists and real units. The mass sink gets one registered 3-D name, after searching sympl, the registry and the CF table (the existing `*_precipitation_rate` fields are surface fluxes, a different quantity). |
 | Component type follows how the state changes | `FVDynamicalCore` is a `TendencyStepper` that takes physics components, like `GFSDynamicalCore`. Physics is evaluated once per step and held fixed in the RK3 stages (§8), which keeps `TimeDifferencingWrapper` exact. |
 | No second layer of plug-ins | The adapter exposes keywords and takes components; there are no equation-set objects, no scheme registries and no protocols inside it. The four models are two boolean keywords. climt-fv's `driver`, `cgrid` and `filters` are library functions called by the dycore, not plug-ins into a climt component. |
 | Only declared fields cross a component boundary; parameters never leak | The dycore sees condensation only through the registered mass sink and the physics tendencies. It never computes q_sat or reads a physics component's keywords. |
 | One writer per field | The dycore is the one writer of air mass: `surface_air_pressure`, `air_pressure` and the coordinate fields. Condensation components report the sink and never edit pressure. |
+| No diagnostic under the name of one of its own inputs | The adapter returns fields it also reads (pressure, winds, temperature) only in the new state, never as diagnostics. |
 | One implementation per formula | Saturation and condensation stay in climt (`huang_q_sat`, `HuangCondensation`). The tridiagonal solver is the one duplicate across the repositories; it carries a parity test (§11). The mixture R(q), c_p(q) live once, in `climt_fv.dycore.thermo`; climt's components don't compute them today, and if one needs them it calls climt-fv's or gets them as a dycore diagnostic. |
+| Test-only twins go; outputs are frozen as golden fixtures | §6.3. This includes the pre-refactor C-grid helpers and `ws_rk3`: neither is copied into a test. The scalar transport oracles in `tests/reference/` predate the rule and stay, as independent derivations rather than copies. |
 | A JAX path is kept, and a component it depends on gets one | `FVDynamicalCore` has the JAX path from phase 5. The condensation component that reports the sink gets a JAX path with it. |
 | Condensible is sympl's; nothing is Earth's by default | The dycore is condensible-generic and reads the `*_phase` values. It refuses nothing by species. |
-| Conservation tests; documented leaks | §9: mass to round-off; energy and angular momentum against bounds stated in phase 1, each pinned by a test and documented on the docs page. |
+| Conservation tests; documented leaks | §9: mass to round-off; energy and angular momentum against bounds stated in phase 1, each pinned by a test and documented on the docs page. A filter or damping states in its docstring what it does not conserve (the polar filter keeps each row's mean and does not conserve energy). |
 | Latent heat both ways | The energy split of §8 (mass sink) is fixed in phase 1 and tested from phase 2. |
 | State carried in the state, so a restart is bit for bit | The dycore keeps no memory between steps inside the component: everything it needs at the next step is a state field. Phase 5's gate includes the bit-for-bit restart. |
 | Every diffusion implicit | The rule is about diffusion components. The dycore's divergence damping and polar filter are numerics inside the dynamics, like the GFS core's hyperdiffusion. Vertical diffusion stays with climt's boundary-layer `Stepper`. |
-| Refactors don't move results; physics changes in their own commit; defaults don't change; reduction tests | Golden fixtures (§6.3); `dycore="fv"` is opt-in and the default stays the GFS core; q → 0 matches dry bit for bit, and the hydrostatic shallow setting matches phase 4. |
+| Refactors don't move results; physics changes in their own commit; defaults don't change; reduction tests | Golden fixtures (§6.3); `dynamical_core="fv"` is opt-in and the default stays the GFS core; q → 0 matches dry bit for bit, and the hydrostatic shallow setting matches phase 4. |
 | Driver loop merges the new state first, diagnostics second | The examples and climt-side tests follow it. |
 | Experiment scripts in `scripts/experiments/`, figures in `debug_data/`; log-pressure profile plots | climt-fv's `AGENTS.md` adopts the same rules (phase 0). |
-| Pull requests to the default branch; tasks named in words | climt-fv work goes through pull requests to `main`. Issues and pull requests name a phase by its words ("shallow water on the sphere"), not only by its number. |
+| Pull requests to the default branch; tasks named in words | climt-fv work goes through pull requests to `main`. Issues, pull requests and commit messages name a phase by its words ("shallow water on the sphere"), never by a code such as "phase 3" alone. |
 | sympl names are not shadowed | `Planet`'s field names are climt-fv's own; the adapter maps sympl's names onto them, and climt never sees them. |
 
 ## 7. Package layout (end state; each phase adds its part)
@@ -328,13 +360,13 @@ climt_fv/
   filters.py          # phase 0: polar Fourier filter
   planet.py           # phase 2: Planet NamedTuple, Planet.earth()
   tridiagonal.py      # phase 2: batched xp Thomas solver
-  integrate.py        # phase 0 adds ws_rk3(..., fast_step=...)
+  integrate.py        # phase 0 adds ws_rk3(..., fast_step=..., n_substeps=...)
   grids/latlon.py     # phase 0 adds deep metrics at interfaces
   shallow_water/      # phase 0: uses driver and cgrid; phase 3: on LatLonGrid, cases.py
   lcs/                # unchanged API
   dycore/
     __init__.py       # public API; __experimental__
-    config.py         # DycoreConfig (static)
+    config.py         # DycoreConfig (static), cached geometry built from it
     state.py          # DycoreState, Params
     thermo.py         # mixture EOS, R(q), c_p(q), c_v(q), energy variable
     vertical.py       # total-mass coordinate, π, μ, geopotential, r(φ), g(r)
@@ -357,15 +389,45 @@ GFS's forward-Euler physics step, so climt's `Steppers` behind `TimeDifferencing
 `AGENTS.md`, "Choosing a component type"). Physics is never re-evaluated inside a stage;
 `fast_step` advances the acoustic and gravity terms (horizontal forward–backward; vertical implicit, off-centred,
 solved with the tridiagonal solver). Tracers move once per step on the time-mean mass fluxes of the final stage.
+
+The hook is `fast_step(y, slow, aux, dτ) → (y, flux)`, with `rhs(state) → (slow, aux)`. `aux` is anything the slow
+tendency already computed at the stage's state that the acoustic step needs: in Klemp et al. (2007) the acoustic
+variables are departures from that state and the coefficients are linearised about it, so a hook without it would have
+to recompute them.
+
+How to test its order. *Measured* on 1-D linear advection–acoustics (64 cells, U = 10 and c = 300 m s⁻¹, 6 sub-steps):
+the wave speeds of the split scheme are second order (error ratio 4.0 when Δt is halved from 4 s to 2 s), but the
+pointwise error of a run started from given u and p is first order (ratio 2.0). Forward–backward sub-steps leave u and p
+offset by half a sub-step, a phase offset between the two fields that does not grow. Gates on time order (phase 2)
+therefore measure the dispersion relation, or refine Δx and Δt together; they do not expect second order from halving
+Δt alone.
+
 When `nonhydrostatic=False`, the vertical implicit solve is replaced by the hydrostatic diagnosis of φ, and the
 acoustic step carries only the horizontal (Lamb-wave) terms.
 
 **Horizontal.** C-grid on `LatLonGrid` (and `CartesianGrid` for slices), vector-invariant momentum with the
-energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised to the sphere in `cgrid`. Divergence
-damping and the polar filter are the only dissipation in the dynamics by default; both are configuration fields.
+energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised to the sphere in `cgrid`.
+
+- *Metric form.* With U and V the mass fluxes per unit length, the PV flux averages transports and divides by the
+  distance along the velocity: C_u = avg_y(q · avg_x(V·len_v))/dist_u and C_v = −avg_x(q · avg_y(U·len_u))/dist_v.
+  Kinetic energy at centres is ½[avg_x(u²·len_u·dist_u) + avg_y(v²·len_v·dist_v)]/area. *Measured* on GL and DH grids
+  at L = 32 with random fields: with both, the tendency of total energy is zero to round-off (10⁻¹⁵ of its terms);
+  with the Cartesian form of either one it is about 10⁻⁴.
+- *Signs.* Velocities are physical (u eastward, v northward). climt's and s2fft's rows run north-first, so
+  every y-difference carries the grid's row-order sign, as `LatLonGrid.courant_y` does.
+- *Rows on a pole.* A row of cell centres on the pole has zero zonal spacing, so its x-face gradient and the vorticity
+  of the polar cap it bounds are 0/0, and an eastward velocity there has no direction. `cgrid` therefore accepts
+  samplings with no row on a pole (`gl`, `dh`) and refuses `mw` and `mwss` with an error that says so. Transport and the
+  polar filter still take all four.
+- *Polar filter.* On a C-grid v lives on the cell edges (nlat + 1 rows), so the filter works at `lat_edges` as well as
+  at the row centres.
+
+Divergence damping and the polar filter are the only dissipation in the dynamics by default; both are configuration fields.
 
 **Vertical.** The total-mass coordinate η; vertical transport of mass and tracers by `vertical_ffsl`
-(existing). Deep metrics from the grid's per-level radius (cell areas r²ΔΩ, interface areas r²_{k+½}ΔΩ).
+(existing). Deep metrics: cell areas r²ΔΩ and interface areas r²_{k+½}ΔΩ, with r the fixed
+profile of §5. *Measured:* split-sweep transport already conserves tracer mass and keeps a uniform tracer uniform to
+round-off with three levels at a, 1.1a and 1.2a.
 
 **Mass sink.** Held fixed over the step with the other physics tendencies, applied to μ and to the condensible's
 tracer mass, with the momentum and enthalpy it carries; column mass and pₛ follow. The split of the energy
@@ -389,20 +451,24 @@ nothing is counted twice and freezing and melting carry their latent heat both w
 Sizes: S is one plan of fewer than 10 tasks, M is one or two plans, L is several. Every phase ends on a gate that
 can fail.
 
-**Phase 0: groundwork (M).** The engineering foundation of §6 and the numerics the dycore inherits.
+**Phase 0: groundwork (M).** The engineering foundation of §6 and the numerics the dycore inherits. Two plans, run in
+parallel after a shared start (hygiene and golden fixtures): one for the refactors that touch `shallow_water` and `lcs`
+(layer test, `driver`, `cgrid`), one for CI and the additions that don't (`fast_step`, deep metrics, polar filter).
 - climt-fv `AGENTS.md`, CI, layer test, golden fixtures.
 - `driver` extracted from `shallow_water.model`; `cgrid` extracted from `shallow_water.operators`, made
-  metric-aware. Both bit for bit (or rtol 1e-12) against the golden fixtures.
-- WS-RK3 `fast_step` hook, with the time-mean mass flux of the final stage returned for tracers.
+  metric-aware (§8). Both to rtol 1e-12 against the golden fixtures.
+- WS-RK3 `fast_step` hook (§8), with the time-mean mass flux of the final stage returned for tracers.
 - Deep metrics on `LatLonGrid` (interface areas from per-level radii), tested with non-constant radius.
 - Polar Fourier filter (NumPy and JAX).
 - The amendment to the climt-fv design's non-goal.
 - Not in this phase, but needed before phase 4's gate: merging the validation suite (its own plan, 2026-12-13)
   and the remaining first-order split-step drift (open; climt-fv notes).
 
-Gate: the existing suite passes unchanged and the golden fixtures match; a 1-D linear acoustic–advection problem
-stepped through `fast_step` matches the discrete dispersion relation of the split scheme; the polar filter removes
-the targeted zonal wavenumbers and conserves each row's mean to round-off; CI is green on a pull request.
+Gate: the existing suite passes, changed only where a test imports a private name that moved (`_jax_chunk`), and the
+golden fixtures match; the C-grid operators on the sphere conserve total shallow-water energy to round-off; a 1-D linear
+acoustic–advection problem stepped through `fast_step` matches the discrete dispersion relation of the split scheme, whose
+wave speeds converge at second order; the polar filter scales each zonal wavenumber by its designed factor and
+conserves each row's mean to round-off; CI is green on a pull request.
 
 **Phase 1: equation-set spec (S, written).** Write the four models in the total-mass coordinate as one system with
 the two switches, the mixture thermodynamics and the mass sink (§5). Read Wood & Staniforth (2003) in full; White
@@ -426,11 +492,13 @@ test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the
 Held–Suarez. Gate: the baroclinic wave within the reference spread of Lauritzen et al. (2010); Held–Suarez
 zonal-mean u within stated bounds of CAM-FV and of climt's GFS core on the same grid.
 
-**Phase 5: wire into climt (M).** `FVDynamicalCore`, `build_gcm(dycore=...)` as an opt-in value (the default stays
-the GFS core), FV tracers, physics coupling held fixed over the step, the registered mass-sink name and the
+**Phase 5: wire into climt (M).** `FVDynamicalCore`, a new opt-in keyword value `build_gcm(dynamical_core="fv")` (default
+`"gfs"`; the existing `dycore=` keyword is already a dict of `GFSDynamicsJAX` options and keeps that meaning, as the
+options of whichever core is chosen), FV tracers, physics coupling held fixed over the step, the registered mass-sink name and the
 registry entries for any new prognostic, the JAX jit, and the climt-side parity tests of §6.9 (tridiagonal
 solver, `Planet` against sympl). Gate: an Earth aquaplanet with climt physics stays within stated bounds of
-the GFS-core climatology; a restart is bit for bit; climt's full suite passes.
+the GFS-core climatology; a restart is bit for bit; climt's full suite passes, as its `AGENTS.md` runs it (without
+`tests/test_hd209458b_reproduction.py`, which is never run).
 
 **Phase 6: non-hydrostatic, shallow (M).** Turn on w on the sphere. Tests: the DCMIP 2012 small-planet
 non-rotating gravity wave (test 3-1); the baroclinic wave at Earth radius matching phase 4 at large scales. Gate:
@@ -467,6 +535,11 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
    or explained.
 5. Moving coordinate surfaces under strong condensation (Mars caps) inside the acoustic step: a stability question
    for phase 2's sink slice to answer early.
+6. The fixed radius profile (§5). Its error is the departure of an η surface's height from the profile, over r: small on
+   Earth, perhaps not on a hot Jupiter, whose day and night sides differ in thickness. Phase 8 measures it there. Moving
+   to an evolving r would make every horizontal metric a 3-D field that changes each step.
+7. `LatLonGrid`'s winds and Courant numbers are being rewritten on `feature/validation-suite` (uncommitted there on
+   2026-12-23). Phase 0 adds to `latlon.py` without touching those methods, so that the two merge.
 
 **Follow-ups outside this design**
 - climt has its own tridiagonal solvers (`climt/_core/tridiagonal.py`, `solve_tridiagonal_batched` and the JAX
