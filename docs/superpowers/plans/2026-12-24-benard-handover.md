@@ -32,6 +32,7 @@ All in `../specs/evidence/2026-12-23-benard-hierarchy/`; each file's docstring g
 | `box.py`, `box_runs.py` | rungs 3 to 5 on squares: plates, slab, dilute switch, viscosity, rain that leaves at once | hexagons, falling rain, entropy |
 | `lattice.py`, `lattice_runs.py` | non-dilute and dry box on squares, hexagons or a slab in x–z: falling and evaporating rain, radiation, no viscosity needed, entropy by process | plates, slab ground, dilute switch: take them from `box.py` |
 | `drops.py` | fall speed and evaporation of rain from climt's drop physics, fitted for the box (`Setup(drops=True)`); needs a climt checkout | ice, other planets |
+| `entrainment.py` | how much the box's updraft cores entrain, by humidity and grid spacing: whether it can supply data for climt's Emanuel scheme (design §8.1) | cloud water, three dimensions |
 | `loss_sign.py` | sign of the energy lost to each reconstruction | – |
 
 ## Not tested yet

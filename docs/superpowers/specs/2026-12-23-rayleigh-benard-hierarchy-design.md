@@ -316,6 +316,29 @@ day⁻¹ of rain:
 - The dilute approximation's error does not become small *relative to* the latent heating when q does: both are
   proportional to q, and their ratio in temperature tends to 4 %.
 
+### 8.1 Could the box teach climt's convection scheme?
+
+climt-research's `emanuel-enhancements` gives Emanuel's updraft core an entrainment rate c/z and wants c learned as a function of humidity and height. Its
+design asks for the learning test to be "repeated with cloud-resolving output instead of the scheme's own" before the learned law moves to climt.
+
+**What the box offers.** Its heating and drying close exactly, so there is no residual for a network to absorb; that matters, because with wrong switches in
+the scheme their learned law was off by 0.52 while c itself runs from 0.15 to about 1. And c can be read off directly, not only inferred from
+heating: dh_core/dz = −(c/z)(h_core − h_around), h being moist static energy (`entrainment.py`).
+
+**What stands in the way.**
+
+| | Why | Remedy |
+|---|---|---|
+| The runs of §6.1 are the wrong experiment | Equilibrium has one humidity profile. Their own test found one constant "nearly enough" there; the law matters where humidity varies | Runs pulled towards prescribed humidity, after Derbyshire et al. (2004): hours, not weeks. Keep equilibrium and Herman & Kuang's (2013) warm and moist layers as tests |
+| **Entrainment may belong to the grid** | At 2 km, entrainment into updrafts differs by more than ten times between subgrid mixing schemes (Tompkins & Semie 2017); squall lines entrain too little at 500 m and coarser (Lebo & Morrison 2015) and are not converged at 125 m (Bryan et al. 2003). In this box the faces do the mixing | 250 m or finer, in three dimensions, and the test below at each spacing |
+| No cloud water | All condensate falls as rain, but Emanuel's core keeps up to 1.1 g/kg. The box cannot teach that threshold, nor what detrained cloud does | A cloud-water species before any training run |
+| No ice | climt's scheme switches to snow below freezing | Leave the levels above freezing out, or add ice |
+| Cost | 32 km square at 250 m with 40 levels: about 14 hours for 10 hours of model time at the prototype's speed, a week for 12 cases | The dycore's acoustic sub-steps, or a GPU |
+
+**The test that decides** (`entrainment.py`; two dimensions, three members, 5 hours). *Prediction, written before the results:* c changes more between 2 km and 500 m
+than between 40 % and 80 % humidity. If so, data at these spacings teach the grid's mixing and not the atmosphere's. The box is usable where
+the change on halving the spacing is well below the change with humidity.
+
 ## 9. Where the code goes
 
 ```
@@ -361,6 +384,7 @@ sub-steps.
 Read (relevant sections): Pauluis & Held (2002, J. Atmos. Sci. 59, 125), Part I, sections 1–3 (Part II, p. 140, not yet); Vallis, Parker & Tobias (2019, JFM 862, doi:10.1017/jfm.2018.954); Oishi & Brown (2025, JFM
 1007, A60, arXiv:2408.17374); Pierrehumbert & Ding (2016, Proc. R. Soc. A 472, doi:10.1098/rspa.2016.0107); Ding &
 Pierrehumbert (2016, ApJ 822, 24), whose scheme already tracks the enthalpy and potential energy of rain and whose slab
-receives them. Known but not read: Shraiman & Siggia (1990, Phys. Rev. A 42, 3650); Clever & Busse (1974, JFM 65, 625).
+receives them. Abstracts only: Tompkins & Semie (2017, JAMES 9, 1046), Lebo & Morrison (2015, MWR 143, 4355), Bryan et al. (2003, MWR 131,
+2394). As climt-research cites them: Derbyshire et al. (2004), Herman & Kuang (2013). Known but not read: Shraiman & Siggia (1990, Phys. Rev. A 42, 3650); Clever & Busse (1974, JFM 65, 625).
 The often-quoted Nusselt numbers of the latter are from memory slightly higher than mine (4.245 against 4.158 at Ra =
 5×10⁴), so the tests use my spectral values and nothing from that table.
