@@ -7,6 +7,7 @@ less on one core, so several can run side by side.
     python gate.py three_d                    2  3-D: both budgets with the ring sum and the filter
     python gate.py general 32                 2  3-D: general smooth flow across the poles; rows
     python gate.py time_step Earth            3  the step the filter allows; also HD
+    python gate.py entropy_step               3  3-D: the step that entropy alone allows, with either filter
     python gate.py filter_heat                3  3-D: heat that makes up for the filter
     python gate.py run_3d                     3  3-D: five days across the poles, with and without the filter
     python gate.py noise 1 am flux 0          4  100 undamped or upwind days: spin / Earth's, form, filter, upwind
@@ -207,6 +208,34 @@ def thin():
 def longitude_filter(g):
     grid = sp.LatLonGrid.from_latitudes(np.degrees(g.phi), g.shape[2], radius=1.)
     return lambda q: sp.polar_filter(q, grid)
+
+
+def entropy_step():
+    """Winds, mass and heights are held in steady flow over the poles, so only the entropy equation is tested."""
+    from scipy.sparse.linalg import LinearOperator, eigs
+
+    print("3-D, 3 layers, steady flow over the poles: largest stable RK3 step in s of the entropy equation alone")
+    for ny, W in ((48, 30.), (48, 60.), (96, 60.)):
+        p, g = s3.EARTH._replace(Omega=0., deep=False), s3.Grid(2 * ny, ny, 3, weighted=False)
+        x = sp.points(g.phi, g.lam)[0]
+        x_u, east, _ = sp.points(g.phi, g.lam + .5 * g.dlam)
+        x_v, _, north = sp.points(.5 * (g.phi[1:] + g.phi[:-1]), g.lam)
+        u, v = [np.stack([(W * np.cross(AXIS, q) * e).sum(-1)] * 3) for q, e in ((x_u, east), (x_v, north))]
+        ground = 1e5 * np.exp(.5 * W**2 * (1 - (x @ AXIS)**2) / (p.Rg * p.T_ref))
+        A, B, M, S, z, b = s3.state(u, v, np.full(g.shape, p.T_ref), ground, np.zeros(g.shape[1:]), g, p)
+        line = f"  {ny} rows, {W:.0f} m/s: sqrt(3) a dphi dlam / 2W {3**.5 * p.a * (np.pi / ny)**2 / 2 / W:4.0f}"
+        for name, options in (("no filter", {}), ("on the wind", dict(smooth=longitude_filter(g))),
+                              ("on the flux", dict(polar=longitude_filter(g)))):
+            def transport(S):
+                t = s3.tendencies(A, B, M, S, z, None, g, p, b, repairs="123", **options)
+                return t["S"] - t["heat"] / s3.thermo(M, S, z, g, p)[1]
+
+            linear = jax.jit(jax.linearize(transport, S)[1])
+            operator = LinearOperator((S.size,) * 2, dtype=float,
+                                      matvec=lambda q: np.ravel(linear(q.reshape(S.shape) * M) / M))
+            fastest = abs(eigs(operator, k=2, which="LM", tol=1e-3, ncv=40, return_eigenvectors=False)).max()
+            line += f"   {name} {3**.5 / fastest:4.0f}"
+        print(line, flush=True)
 
 
 def polar_heat():

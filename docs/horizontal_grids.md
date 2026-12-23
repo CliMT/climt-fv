@@ -377,7 +377,7 @@ The vertical coordinate, the true radius and the choice of heat variable belong 
   document filters the mass fluxes and the velocity tendencies instead. That conserves energy as well, if the filtered fluxes are used in both
   the mass equation and the vorticity flux, but it changes the angular momentum.
   *Found since:* that rule leaves the mass flux of a smooth wind over the pole unfiltered, so the time step falls as the square of the spacing. With layers the
-  mass fluxes can be filtered and the withheld work returned as heat: [`sphere_gate.md`](sphere_gate.md), section 3.
+  mass fluxes can be filtered and the withheld work returned as heat, but entropy then keeps the short step unless it is filtered too: [`sphere_gate.md`](sphere_gate.md), section 3.
 - **Limiters and upwinding.** In section 5 they do not affect angular momentum. The energy they remove has to be returned as heat.
 - **Viscosity.** It is free of torque only if it leaves rigid rotation alone. The vector Laplacian of `climt_fv.cgrid` damps it at the rate 2ν/r².
 
