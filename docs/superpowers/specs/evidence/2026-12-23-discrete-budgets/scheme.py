@@ -130,7 +130,7 @@ def hydrostatic_heights(A, B, M, S, z, g, p, iterations):
 
 
 def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momentum="centred",
-               repairs="12", polar=None):
+               repairs="12", smooth=None, polar=None):
     """Time derivatives, with b_k the layers' fixed shares of the column mass.
 
     torque   "flux":   the pressure torque is a difference of face values: angular momentum is exact, and the work it
@@ -140,10 +140,17 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
     repairs  which repairs for flow across the poles to use, "" for none. "3" is the sum around the pole, for a Grid
              with ``weighted=False``; Grid's ``weighted`` is the older form of it, which leaves a false heating in the
              polar rows. All three are needed for accuracy; the budgets are exact with any of them.
-    polar    a filter in longitude, or None. It acts on the mass fluxes and on the tendencies of the two momenta. The
-             work it withholds is returned as heat."""
+    smooth, polar      two ways to use a polar filter, a symmetric linear map of each row that keeps its sum, on ny
+             rows, or on ny + 1 with the poles. At most one of them; both act on mass x acceleration at the end.
+             ``smooth`` acts on the velocities before they carry mass. The work of the forces is then the same either
+             way, so nothing is lost. ``polar`` acts on the mass fluxes. The work it withholds is returned as heat."""
+    if smooth is not None and polar is not None:
+        raise ValueError("give smooth (filters the velocity) or polar (filters the mass flux), not both")
     H_A, H_B, H_M, H_S, H_z = derivatives(A, B, M, S, z, w, g, p)
     F, G = H_A / g.dlam, with_poles(H_B / g.dphi)                  # mass fluxes across u- and v-edges
+    M_u, M_v = .5 * (M + east(M)), .5 * ((g.south * M)[:, 1:] + (g.north * M)[:, :-1])
+    if smooth is not None:
+        F, G = M_u * smooth(F / M_u), with_poles(M_v * smooth(with_poles(G[:, 1:-1] / M_v))[:, 1:-1])
     if polar is not None:
         F, G = polar(F), polar(G)
     s = S / M
@@ -161,7 +168,6 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
     S_t = -(Fs - west(Fs)) - (Gs[:, 1:] - Gs[:, :-1]) - (Ws[1:] - Ws[:-1])
     heat = jnp.zeros_like(M)
 
-    M_u, M_v = .5 * (M + east(M)), .5 * ((g.south * M)[:, 1:] + (g.north * M)[:, :-1])
     lam_t, phi_t = F * g.dlam / M_u, G[:, 1:-1] * g.dphi / M_v     # angular velocities
 
     # For each face of a momentum cell: flux x difference is the advection, mean velocity x difference is its work.
@@ -272,6 +278,8 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
         out["adiabatic"] = with_ends(W[1:-1] * .5 * (p.Rg * T[1:] / pressure[1:] + p.Rg * T[:-1] / pressure[:-1])
                                      * (pressure[1:] - pressure[:-1]))
     push_A, push_B = -advect_A - M_u * force_A / g.dlam, -advect_B - M_v * force_B / g.dphi
+    if smooth is not None:
+        push_A, push_B = smooth(push_A), smooth(with_poles(push_B))[:, 1:-1]
     if polar is not None:
         # The budget above closes for the filtered fluxes. What the filtered forces do on the true winds instead is
         # made up by heat, edge by edge.

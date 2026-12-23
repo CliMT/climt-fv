@@ -299,13 +299,14 @@ A has no such term.
 
 - The vector-invariant form's control of vorticity and potential enstrophy. This form does not have it.
 - Entropy is no longer exactly conserved without heating: it receives the remainder of step 4.
-- A polar filter or damping must act on the tendency of M × A and keep its zonal mean, never on velocity. Its energy loss has to
-  be returned as heat.
-- Not tested: the polar filter with this scheme, noise near the grid scale over long runs, an atmosphere at rest over mountains, and acoustic sub-steps.
+- Damping must act on the tendency of M × A and keep its zonal mean, never on the stored velocity. Its energy loss has to be returned as heat.
+  The polar filter is treated below.
+- Not tested: long runs in three dimensions, an atmosphere at rest over mountains, and acoustic sub-steps. Noise near the grid scale is tested in shallow water
+  ([`sphere_gate.md`](sphere_gate.md), section 4): it needs upwind-biased face values, which the spec takes as the default.
 
 **Flow across the poles.** Exact budgets do not make a scheme accurate. In steps 1 and 2 as written, the error next to each pole doubles
 when the grid is refined, for any flow that crosses the pole. Zonal jets do not show it. The parallel work on horizontal grids found this,
-and the first two of the three repairs below. There is room for them because the budgets are exact for *any* face value of A and *any*
+and the first two of the three repairs below. It derives them in shallow water ([`horizontal_grids.md`](horizontal_grids.md), section 5). There is room for them because the budgets are exact for *any* face value of A and *any*
 formula for the energy.
 
 *Repair 1: the face value of A.* With the mean, the curvature force is 4/3 of the right value where R goes from half a row to one and a half rows.
@@ -337,12 +338,15 @@ assert zero((l1**2 + l1 * l2 + l2**2) / 6 * (l2 - l1) - (l2**3 - l1**3) / 6)
 ```
 
 *Repair 3: the kinetic energy of v.* The edge at the pole has length zero, so a plain mean of v² gives the polar cell half of what it should have.
-Weight each edge's v² by its length, cos φ at the edge over cos φ at the centre, as `cgrid.kinetic_energy` does. This only changes the formula for the energy, and everything
-else follows from its derivatives.
+There are two ways to make up for it.
 
-**Found since:** the weights leave a false heating in the polar rows, W³/(a Δφ) sin²λ cos λ for flow at speed W over the pole, which grows with resolution.
-A sum around the pole does the same job without it, and is `repairs="123"` with `weighted=False` in the prototype. See
-[`sphere_gate.md`](sphere_gate.md), section 2, and section 3 there for the polar filter. The numbers below are with the weights.
+- **A sum around the pole, which the spec uses.** Keep the plain mean, and replace the spurious force it leaves by one sum over longitude that does the same work
+  (`repairs="123"` with `weighted=False` in the prototype). [`sphere_gate.md`](sphere_gate.md), section 2, derives and tests it.
+- *Weights by edge length,* which this page first chose: cos φ at the edge over cos φ at the centre, as in `cgrid.kinetic_energy`. This only changes the formula for the energy, and
+  everything else follows from its derivatives. The budgets are exact and the winds as accurate, but **the returned heat is wrong**: W³/(a Δφ) sin²λ cos λ
+  in the polar row for flow at speed W over the pole, which doubles when the grid is refined.
+
+The tables below are with the weights. The sum has nearly the same errors in the winds, and no false heating.
 
 All 16 cases above include the repairs. For steady flow over the poles (rigid rotation about an equatorial axis, no planetary rotation) the exact tendency is
 zero. The largest errors on 24 layers, in units of U²/a (`run.py pole`):
@@ -364,11 +368,33 @@ differentiation ([`horizontal_limit.py`](superpowers/specs/evidence/2026-12-23-d
 |---|---|---|---|---|
 | before | 3.5 (0.087) | 3.6 (0.042) | 8.7 (0.30) | 17.7 (0.31) |
 | repaired | 1.6 (0.037) | 1.6 (0.016) | 0.85 (0.037) | 0.50 (0.011) |
+| repaired, with the velocity filtered | 0.83 (0.028) | 0.80 (0.010) | 0.79 (0.037) | 0.44 (0.011) |
 | `cgrid`'s vector-invariant operators | 3.0 (0.075) | 2.8 (0.037) | 0.86 (0.035) | 0.77 (0.014) |
 
 Leaving out any one of the three brings back an error that grows, in u or in v. The same holds for the deep model, on Earth and Titan.
 **One error remains:** in the row next to the pole, ∂u/∂t has an error that does not shrink. It is of the size of the advection itself there, about half of that of the library's
 operators. It covers an area that shrinks as the square of the row spacing, so the rms converges.
+
+**The polar filter can keep both budgets exact in two ways.** Let S be the filter: a symmetric linear map of each row that keeps the row's sum. Both ways apply it to
+mass × acceleration at the end. They differ in the mass flux.
+
+*On the velocity.* Apply S to the velocity before that carries mass, so the mass flux is M S(ω):
+
+$$M\frac{dA}{dt} = S(X) \qquad\text{in place of}\qquad M\frac{dA}{dt} = X .$$
+
+The work is then Σ ω S(X) = Σ S(ω) X, which is the work that the unfiltered scheme already balances with the flux M S(ω). The torque Σ S(X) = Σ X is unchanged. So nothing is
+lost, and no heat has to be returned. This comes from the parallel work. In the prototype, with the library's own `polar_filter`, both budgets stay below 10⁻¹⁶ in the same 16 cases.
+The flow over the poles on 16 rows runs with a time step of 480 s, where the unfiltered scheme blows up, and with the same error as at 120 s (0.6 % of U at most).
+
+*On the mass flux.* Use the flux S(M ω). The torque is still Σ X, but the work no longer matches, and the difference has to be returned as heat, like the other remainders.
+Both budgets are then as exact.
+
+**The spec takes the second, provisionally,** because of the time step. S passes a smooth wind W over the pole untouched. With the velocity filtered, that wind carries mass
+anomalies across the narrow polar cells unfiltered, so the step is limited to √3 a Δφ Δλ/(2W), which falls as the square of the spacing. That is 7000 s for the run above, which
+cannot show it, but 98 s at 96 rows and 60 m/s. The largest stable steps there, from the eigenvalues of linear shallow water, are 92 s with the velocity filtered and 318 s with
+the mass flux filtered ([`sphere_gate.md`](sphere_gate.md), section 3). A direct comparison in three dimensions at 48 or more rows is still to be made.
+
+A third way, S on the mass flux and on the *acceleration*, conserves energy but not angular momentum.
 
 I have not found this combination published for these equations. Schemes that conserve momentum and kinetic energy together through
 the average of the flux and advective forms are established in computational fluid dynamics (Morinishi 2010, not read).

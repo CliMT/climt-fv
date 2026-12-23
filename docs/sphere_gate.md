@@ -63,8 +63,8 @@ The two pages agree on two repairs, the face value of a and the zonal flux in th
 polar cell is twice as long as the cell is wide at its centre, and the edge at the pole has length zero.
 
 - *Weights by edge length* (`dycore_equations.md`): the kinetic energy of a polar cell holds ½v₁², the full value.
-- *A sum around the pole* (`horizontal_grids.md`): the cell holds ¼v₁², and the force that is missing, ¼v₁² at each edge, is replaced by
-  v₁ Σ P·¼v₁² / Σ P v₁, with P the mass flux toward the pole and sums over longitude. It does the same work and vanishes for uniform flow.
+- *A sum around the pole* (`horizontal_grids.md`): the cell holds ¼v₁², which leaves a spurious force ¼v₁² at each edge. It is replaced by
+  v₁ Σ P·¼v₁² / Σ P v₁, with P the mass flux toward the pole and sums over longitude. That does the same work and vanishes for uniform flow.
 
 **Weights leave a force with nowhere to go.** The advection of v along a row moves ¼v₁² per edge, but the weighted energy changes by ½v₁². The
 difference, ¼ ∂(v₁²)/∂x, is a zonal force. It is not a difference of fluxes, so it is a torque. In the 3-D prototype the torque is replaced by a flux
@@ -203,6 +203,10 @@ In time (`gate.py run_3d`), five days of the same flow on 16 rows without dampin
 | no filter | 900 s | fails | fails |
 
 Halving the step divides the drift by eight, as expected of RK3. At 900 s it is above the spec's bound of 0.01 W m⁻², at 450 s below it.
+
+**Provisional.** The steps in the table come from eigenvalues of linear shallow water. The limit is in the mass equation, which is the same with layers, but the two
+filters have not been compared directly in three dimensions, where the only run in time is the one above, on 16 rows. A comparison at 48 or more rows is to
+settle the choice. `scheme.tendencies` has both: `smooth` filters the velocity, `polar` the mass flux.
 
 In shallow water there is no such reservoir. There one has to choose: M S(u) for exact energy, or S(M u) for the time step and a measured energy error.
 

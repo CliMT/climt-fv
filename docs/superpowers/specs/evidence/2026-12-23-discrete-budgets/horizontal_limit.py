@@ -7,7 +7,8 @@ The layers stay fixed and the horizontal grid is refined, so the exact answer is
 horizontal resolution. It is evaluated here at single points: each column is solved for its heights as a function of
 longitude and latitude, and that function is differentiated automatically. No horizontal difference is involved. Wind,
 entropy and surface mass are polynomials in Cartesian coordinates, so they are smooth at the poles, and the flow crosses
-them. Only the layers' formulas (energy per column, interface values) are the same as in the scheme."""
+them. "f" is the repaired form with the polar filter.
+Only the layers' formulas (energy per column, interface values) are the same as in the scheme."""
 
 import sys
 
@@ -16,6 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import scheme as s
+from run import polar_filter
 
 NZ = 4
 SHARES = jnp.full(NZ, 1 / NZ)
@@ -152,12 +154,13 @@ def main(name, depth, rows):
     _, _, m, S, heights = on_grid(lambda x, y: column(x, y, p), lam, phi)
     A_t = on_grid(lambda x, y: exact(x, y, p), half, phi)[0]
     B_t = on_grid(lambda x, y: exact(x, y, p), lam, edge)[1]
-    for weighted, variants in ((False, ("",)), (True, ("", "1", "2", "12"))):
+    for weighted, variants in ((False, ("",)), (True, ("", "1", "2", "12", "12f"))):
         g = s.Grid(2 * ny, ny, NZ, weighted)
         M = m * g.area
         z = s.hydrostatic_heights(A, B, M, S * g.area, heights, g, p, 4)
         for repairs in variants:
-            t = s.tendencies(A, B, M, S * g.area, z, None, g, p, SHARES, repairs=repairs)
+            t = s.tendencies(A, B, M, S * g.area, z, None, g, p, SHARES, repairs=repairs,
+                             smooth=polar_filter(g, p) if "f" in repairs else None)
             label = repairs + "3" * weighted or "none"
             errors = ("u", (t["A"] - A_t) / (p.a * g.cos), g.cos), ("v", (t["B"] - B_t) / p.a, np.cos(edge)[:, None])
             show(f"{name} {depth} {ny:3d} rows, repairs {label:4s}:", errors)
