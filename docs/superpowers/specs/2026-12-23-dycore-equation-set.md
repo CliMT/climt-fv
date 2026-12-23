@@ -1,6 +1,6 @@
 # The dycore's equations: four models, one system
 
-**Status:** third draft for the maintainer's approval, 2026-12-23. The polar filter's form in §6 is open: the maintainer has to choose. This is the equation-set phase of the compressible-dycore
+**Status:** third draft for the maintainer's approval, 2026-12-23. The maintainer chose the polar filter's form (§6) on 2026-12-24. This is the equation-set phase of the compressible-dycore
 design (`2026-12-23-compressible-dycore-design.md`, "the design" below; its §5 lists what this document must decide).
 No model code is written before it is approved.
 
@@ -10,7 +10,7 @@ discrete model can conserve energy and angular momentum together. **The change o
 discussed.**
 
 **What changed from the second draft,** all in §6, after the tests in `docs/sphere_gate.md`: v² next to the poles is balanced by a sum around the pole,
-not weighted by edge length; the polar filter acts on the whole momentum tendency, and on the velocity or the mass flux, which is open; face
+not weighted by edge length; the polar filter acts on the whole momentum tendency and on the velocity before it carries mass; face
 values are upwind-biased by default.
 
 **Justified in:** `docs/dycore_equations.md`, which derives the system, the discrete budgets and the case against the fixed radius, and `docs/sphere_gate.md`, which
@@ -90,11 +90,12 @@ The coordinate is climt's hybrid one, on total mass: g₀ ∫₀^η m dη = π �
 Integrating (1) over the column gives π_s, then η̇, both including the sink.
 
 - *Top:* η̇ = 0 and p = p_top, constant (an elastic lid). Then the conserved energy is E + p_top V(z_top), the invariant
-  Staniforth & Wood describe for a constant-pressure lid, and the lid exerts no torque. Hughes et al. (2026) rescale p_top by
-  r⁻² at the lid; with V(z) that is not needed.
+  Staniforth & Wood describe for a constant-pressure lid, and the lid exerts no torque. Tort et al. (2015, eq. 18) carry the same term. Wood & Staniforth (2003, §5) count E alone, and so find that such a lid
+  does not conserve energy. Hughes et al. (2026) rescale p_top by r⁻² at the lid; with V(z) that is not needed.
 - *Surface:* η̇ = 0 and z = z_s; w follows from (5).
 - *π is not pressure.* In a deep atmosphere at rest ∂p/∂η = g₀ m (a/r)⁴, so π_s exceeds the surface pressure, by about 4H/a
-  (4 % on Titan). The climt adapter must report p as pressure, never π, and convert layer mass to local area with (a/r)².
+  (4 % on Titan). π is Wood & Staniforth's Π: their (4.4)–(4.6), (4.9), (4.11) and (4.13) are the deep models here
+  [`true_radius_in_wood_and_staniforths_mass_coordinate`]. The climt adapter must report p as pressure, never π, and convert layer mass to local area with (a/r)².
 
 ### 3.3 Why A and B
 
@@ -102,7 +103,8 @@ Integrating (1) over the column gives π_s, then η̇, both including the sink.
   equation for w, which White et al. call "much more complicated", and a level that moves cannot change the angular momentum.
 - Γ = −∂K/∂r at fixed A and B [`centrifugal_term_is_the_derivative_of_kinetic_energy`]. So hydrostatic balance, deep or shallow, is
   ∂(energy)/∂z = 0. One energy function defines the pressure force, the balance and the budgets.
-- This is Dubos and Tort's formulation (2014; Tort et al. 2015), used in DYNAMICO (Dubos et al. 2015).
+- This is Dubos and Tort's formulation (2014; Tort et al. 2015), used in DYNAMICO (Dubos et al. 2015). In quasi-hydrostatic balance (2) and (3) are
+  Tort et al.'s (14) and (15) [`carried_momentum_in_tort_et_als_curl_form`].
 
 ## 4. Thermodynamics
 
@@ -172,19 +174,22 @@ h_c, both ways.
   shrink, at about half that of `cgrid`'s vector-invariant operators.
   - *Not v² weighted by edge length,* the second draft's choice. Its budgets are as exact and its errors in the winds as small, but wind at speed W over the pole heats the polar row falsely by
     up to 2W³/(3√3 a Δφ). *Measured* at 30 m/s: 0.68, 1.41 and 2.85 K/day at 16, 32 and 64 rows, against 0.0000 with the sum.
-- *Polar filter:* on the whole tendency, mass × acceleration, of m A and m B, so that each row keeps its sum and there is no torque. **Open: what it acts on in the mass flux.** Both forms below
-  keep both budgets exact in space (*measured* in all 16 cases).
-  - *(a) The velocity,* before it carries mass. Simple: no work is withheld, so no heat is returned. The step is limited by wind W crossing the polar cells, √3 a Δφ Δλ/(2W), which falls as the
-    square of the spacing. *Measured* in 3-D with 60 m/s over the pole: 344 s at 48 rows, 95 s at 96.
-  - *(b) The mass flux, with two additions:* entropy is carried by S(M u S(σ)), and the withheld work is returned as heat to the whole row in proportion to mass. The step is that of gravity waves:
-    688 and 336 s. It needs damping, and the same treatment for q, w and z, which has not been tested.
-  - *Not the mass flux alone,* which this draft first took. *Measured:* entropy then sets the same limit as in (a), 334 and 85 s, and the heat returned beside each edge makes disturbances grow by 1.7
+- *Polar filter* (the maintainer's choice, 2026-12-24): a symmetric linear map S of each row that keeps the row's sum, applied in two places. It acts on the velocity before that carries anything, so
+  the mass flux is M S(u), with M the mass at the edge, and every tracer moves with that flux. And it acts on the whole tendency, mass × acceleration, of m A and m B. Then there is no torque, the work
+  of the forces matches without returning heat, and both budgets are exact in space (*measured* in all 16 cases).
+  - *What it costs.* A smooth wind W over the pole passes S untouched, so the step is limited by W crossing the polar cells, √3 a Δφ Δλ/(2W). That falls as the square of the spacing.
+    *Measured* in 3-D with 60 m/s over the pole: 344 s at 48 rows, 95 s at 96. The formula gives 28 s at 1°.
+  - *When to look again.* If that step costs too much (fine grids, hot Jupiters), or if hot-Jupiter runs fail: in shallow water with upwind faces 3 of 5 finished, against 5 of 5 with the mass flux filtered.
+    Two candidates, neither ready. The mass flux filtered, with entropy carried by S(M u S(σ)) and the withheld work returned to the whole row as heat: 688 and 336 s, but it needs damping, and the
+    same treatment for q, w and z is untested. Or Tort et al.'s (2015, eqs. 57–60): filter the *divergence* of the fluxes of mass and of the heat variable, and the energy's derivatives in the
+    forces. Energy is exact without returned heat, and heat is filtered like mass. Its step, and whether it works with the flux form of the torque, are untested here.
+  - *Not the mass flux alone,* which this draft first took. *Measured:* entropy then sets the same limit, 334 and 85 s, and the heat returned beside each edge makes disturbances grow by 1.7
     e-foldings per day at 48 rows. Evidence: `docs/sphere_gate.md`, section 3, and `evidence/2026-12-23-polar-checks/`.
 - *Face values: third-order upwind-biased by default,* for σ, q, A and B. For A the upwind part acts on the angular velocity, so rigid rotation is untouched. The kinetic energy it removes is
   returned as heat. *Measured* in shallow water: centred faces fill with grid-scale noise, upwind-biased ones do not, with angular momentum exact. On HD 209458b, with the flux
   filtered, 5 of 5 runs finish against 1 of 5 with centred faces.
 - **Gate.** Passed in shallow water on the sphere, and for the space budgets in 3-D (`docs/sphere_gate.md`). Still open before 3-D model code depends on it: upwind-biased faces
-  for B, and third-order ones for A, in the 3-D prototype; the choice of filter above; and long 3-D runs, with both budgets at round-off in space.
+  for B, and third-order ones for A, in the 3-D prototype; and long 3-D runs, with both budgets at round-off in space.
 - *Fallback:* the vector-invariant form in A and B keeps everything else in this document and conserves energy. Its spurious torque is
   second order in smooth flow: *measured* 8×10⁻⁵ N m⁻² on Earth and 1×10⁻³ N m⁻² on Titan at 64 × 32 × 30.
 
@@ -206,7 +211,7 @@ must have the flux form too. There is no reference atmosphere, so there is none 
 - *Shallow:* explicit. p by summing g₀m downward, then z by summing α m upward.
 - *Deep:* Newton's method on ∂(energy)/∂z = 0, a symmetric tridiagonal system per column. The solution is a minimum of the energy (*measured* for resting
   columns up to 10 scale heights deep). In the first draft's column prototype, without Γ, the error reached round-off in 4 iterations on Earth,
-  5 on Titan and 6 on HD 209458b. In the time-stepping prototype 2 per stage, from the previous heights, are enough. The count is a
+  5 on Titan and 6 on HD 209458b. Tort et al. also needed at most 5 on Titan. In the time-stepping prototype 2 per stage, from the previous heights, are enough. The count is a
   fixed number in the configuration, so a restart is bit for bit.
 
 ## 7. What is conserved, and the bounds
@@ -223,7 +228,7 @@ must have the flux form too. There is no reference atmosphere, so there is none 
 
 These bounds are my calls, not published ones.
 
-**Rules that keep them.** The polar filter, damping and any sponge act on tendencies of m A, never on the stored velocity. The filter also acts on the velocity or the mass flux (§6, open), and the filtered
+**Rules that keep them.** The polar filter, damping and any sponge act on tendencies of m A, never on the stored velocity. The filter also acts on the velocity that carries mass (§6), and those
 fluxes carry everything. The filter and damping keep the zonal mean, and any energy they take from the winds is returned as heat.
 A sponge that drags the wind towards zero is an external torque and is reported as one.
 
@@ -256,19 +261,17 @@ must show an energy drift (both do in the prototype). The shallow model with cos
 ## 10. Sources, and what I could not read
 
 Read: White et al. (2005); Dubos et al. (2015, GMDD 8, 1749); Hughes et al. (2026, egusphere-2026-4425), §2; Cui et al. (2026, GMD 19, 10533), §2;
-Staniforth & Wood's ECMWF review, §2.2–2.3; parts of Taylor et al. (2020) and of Pierrehumbert & Ding (2016).
+Staniforth & Wood's ECMWF review, §2.2–2.3; parts of Taylor et al. (2020) and of Pierrehumbert & Ding (2016). Since 2026-12-24 also the two this
+section used to list as missing:
+- **Wood & Staniforth (2003), QJ 129, 1289.** Their coordinate, ∂Π/∂r = −ρG(r/a)² (3.2), is this one, and their equations are the deep models of §3 (tested, §3.2).
+- **Tort, Dubos & Melvin (2015), QJ 141, 3056.** The closest work to §6: the same A and B, mass coordinate, staggering and energy, with a symmetric zonal filter. What differs is the momentum form.
+  Theirs is the curl form with Sadourny's energy-conserving Coriolis term. Energy is exact in space. Angular momentum is shown to be exact for axisymmetric flow with uniform surface mass only
+  (their appendix B1). They absorb the remainder of vertical transport by adjusting the Bernoulli function (68, 69) where §6 returns it as heat. Leaving it out cost them about 0.1 mW m⁻².
 
-**Not read, and needed before the deep phase:**
-- **Tort, Dubos & Melvin (2015), QJ 141**, energy-conserving differences for the same quasi-hydrostatic equations. It is the closest work to §6. I know it
-  from its abstract and from Dubos et al. (2015).
-- **Wood & Staniforth (2003).** The design's gate asks for it in full and for a test against its equations. In its place, the mass coordinate is derived
-  here from White et al.'s height-coordinate equations and proved equivalent to them, and the definition ∂π/∂z = −ρg₀(r/a)² agrees with the one
-  Cui et al. and Hughes et al. attribute to that paper.
+Not read: Dubos & Tort (2014); Thuburn (2017), on which §4 does not rely; Simmons & Burridge (1981), whose copy here is a scan without text.
 
-Also not read: Dubos & Tort (2014); Thuburn (2017), on which §4 does not rely; Simmons & Burridge (1981), whose copy here is a scan without text.
-
-I have not seen the combination in §6 (exact angular momentum, exact energy, returned remainder) published for these equations. Tort et al. (2015) must be read before
-claiming it is new.
+Tort et al. do not have the combination in §6 (angular momentum exact for any flow, exact energy, returned remainder), and I have not seen it elsewhere for these equations. Before claiming it is
+new, Dubos & Tort (2014) and Simmons & Burridge (1981) must be read; Tort et al. credit the latter with both budgets for the hydrostatic primitive equations.
 
 ## 11. Changes to the design
 
@@ -278,7 +281,7 @@ claiming it is new.
 4. Risk 1 is smaller than stated: GMCORE is a deep non-hydrostatic model on a latitude–longitude C grid in this
    coordinate, with Runge–Kutta stages and an implicit vertical solve. I found no acoustic sub-stepping in it.
 5. Risk 6 goes: a radius that evolves costs a factor on the winds, not new metrics.
-6. The polar filter takes mass × acceleration, not the acceleration or the pressure gradient alone, and on the velocity or the mass flux (design §8; open, see §6).
+6. The polar filter takes mass × acceleration, not the acceleration or the pressure gradient alone, and acts on the velocity before that carries mass (design §8; see §6).
 
 ## 12. Left to the next phases
 

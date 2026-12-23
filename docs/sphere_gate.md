@@ -10,7 +10,7 @@ prototype.
 | Condition | If it is not met | Section |
 |---|---|---|
 | Next to the poles, balance v² with one **sum around the pole**, not with weights by edge length | false heating of ±8 K/day at 1° for 30 m/s over the pole, growing as W³/Δφ | 2 |
-| Filter the momentum tendencies as **mass × acceleration**, and the velocity *or* the mass flux. **Which one is open** | a torque; and with either one, as tested, the time step in 3-D falls as Δ², to 28 s at 1° for 60 m/s over the pole | 3 |
+| Filter the momentum tendencies as **mass × acceleration**, and the **velocity** before it carries mass (chosen 2026-12-24) | a torque, or work that has to be returned as heat. What it costs: the time step falls as Δ², to 28 s at 1° for 60 m/s over the pole | 3 |
 | Use **upwind-biased** face values, as the equation-set spec allows | grid-scale noise; a transonic layer empties, with or without the filter | 4 |
 | In any vector-invariant model on the sphere, average h to corners **by area** | thin layers under a jet blow up in 20–30 days | 5 |
 
@@ -228,7 +228,7 @@ caused it: 1.7 e-foldings per day at 48 rows and 60 m/s, against 0.1 with the wi
 **A repair, tested in the same check:** return the heat to the whole row in proportion to mass, and carry entropy with S(M u S(σ)). Both budgets stay at round-off and the step is that of gravity waves. Without
 damping it is the least robust form, failing within 60 h with eddies of 10 m/s; with first-order upwind faces it runs five days. Not tested: third-order faces, and vapour, w and z.
 
-**So two forms are left,** and the equation-set spec has to choose:
+**So two forms were left. The maintainer chose the velocity filter** (2026-12-24): it is exact without returned heat and needs nothing more. The other stays a candidate if the step becomes too costly:
 
 | | velocity filtered (`smooth`) | mass flux filtered, repaired (`row` and `entropy` in the check) |
 |---|---|---|
@@ -239,6 +239,11 @@ damping it is the least robust form, failing within 60 h with eddies of 10 m/s; 
 | needs | nothing more | the same treatment for vapour, w and z, and damping |
 
 The mass flux filtered without the repair has no advantage left in three dimensions.
+
+**A third form is in print,** and is not tested here. Tort, Dubos and Melvin (2015, eqs. 57–60) filter the *divergence* of the mass flux and of the flux of their heat variable, and the derivatives
+of the energy H that make up the forces, all with the same symmetric S. With F the mass flux, Σ ∂H/∂M · S(div F) = Σ S(∂H/∂M) · div F, so energy is exact without returned heat, and the heat variable
+is filtered like mass. Their pressure force is not in flux form. For exact angular momentum it would have to be replaced by the flux form and the difference returned as heat, as the spec's §6 does.
+It is the first thing to try if the step has to be longer.
 
 In shallow water there is no such reservoir. There one has to choose: M S(u) for exact energy, or S(M u) for the time step and a measured energy error.
 
@@ -362,12 +367,12 @@ not cover that. Thin layers give no reason to prefer one form over the other.
 |---|---|---|
 | `dycore_equations.md`, section 6, repair 3; the spec, §6 | weight v² by edge length | sum around the pole, kinetic energy with plain means |
 | `horizontal_grids.md`, section 8, "The polar filter" | filter the wind before multiplying by the mass | right for shallow water with an exact energy budget; it costs the time step |
-| the spec, §7, "Rules that keep them" | the filter acts on the mass fluxes and the pressure force alike | on the *whole* tendency of both momenta; and on the velocity or the mass flux, which is open |
+| the spec, §7, "Rules that keep them" | the filter acts on the mass fluxes and the pressure force alike | on the *whole* tendency of both momenta, and on the velocity before it carries mass |
 | the design, §8, "Energy" | a filtered flux or tendency gives no guarantee for the energy | true of the filter alone; with the heat returned, energy is exact |
 | the design, phase 3 | `shallow_water` on the sphere through `cgrid` | the same, with h averaged to corners by area |
 | `horizontal_grids.md`, section 6, "Strong flow" | the filter is a suspect | the runs fail without it too; upwind faces and the filter on the flux cure all five |
 
-The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that point here. The filter's form is open (section 3).
+The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that point here. The filter's form was chosen on 2026-12-24 (section 3).
 
 ## 7. Tried and dropped
 
@@ -379,6 +384,7 @@ The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that p
 
 ## 8. What is not shown
 
+- The time step with Tort et al.'s filter, and its angular momentum (section 3).
 - The repaired flux filter with third-order faces, with vapour, or in the non-hydrostatic model (section 3).
 - Upwind faces for v, and third-order ones for a, in the 3-D prototype, with their lost energy returned as heat. The runs with upwind faces are shallow water.
 - Any 3-D run longer than five days, near the grid scale, or over mountains. No acoustic sub-steps.
@@ -388,6 +394,7 @@ The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that p
 
 ## References
 
+- Tort, Dubos and Melvin 2015, *Q. J. R. Meteorol. Soc.* 141, 3056, doi:10.1002/qj.2590.
 - Wicker and Skamarock 2002, time-splitting with forward and third-order upwind fluxes, *Mon. Weather Rev.* 130, 2088. Known from the library's use of it.
 - Hollingsworth, Kållberg, Renner and Burridge 1983, *Q. J. R. Meteorol. Soc.* 109, 417, doi:10.1002/qj.49710946012, and Bell, Peixoto and Thuburn 2017, *Q. J. R.
   Meteorol. Soc.* 143, 563, doi:10.1002/qj.2950: instabilities of vector-invariant forms in thin layers. **Not read.** Whether the corner average of section 5 is
