@@ -36,7 +36,8 @@ Unreleased
 * **Added** — ``docs/sphere_gate.md``, tests of the angular-momentum scheme on
   the sphere: the rows next to the poles, the polar filter, noise near the
   grid scale and thin layers. Its code runs in the tests and needs JAX. The
-  3-D prototype gains a polar filter whose lost work is returned as heat.
+  3-D prototype has the polar filter in both forms, on the velocity and on the
+  mass flux with the lost work returned as heat.
 * **Added** — flake8 settings in ``setup.cfg``; the code, tests, examples and
   scripts pass them.
 * **Added** — a GitHub Actions workflow: lint and the fast tests, with and

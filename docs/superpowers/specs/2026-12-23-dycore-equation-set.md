@@ -1,6 +1,6 @@
 # The dycore's equations: four models, one system
 
-**Status:** second draft for the maintainer's approval, 2026-12-23. This is the equation-set phase of the compressible-dycore
+**Status:** third draft for the maintainer's approval, 2026-12-23. The polar filter's form in §6 is provisional. This is the equation-set phase of the compressible-dycore
 design (`2026-12-23-compressible-dycore-design.md`, "the design" below; its §5 lists what this document must decide).
 No model code is written before it is approved.
 
@@ -9,7 +9,12 @@ everywhere, which the maintainer leans towards, and carries angular momentum ins
 discrete model can conserve energy and angular momentum together. **The change of momentum variable and form (§6) is new and has not been
 discussed.**
 
-**Justified in:** `docs/dycore_equations.md`, which derives the system, the discrete budgets and the case against the fixed radius. This
+**What changed from the second draft,** all in §6, after the tests in `docs/sphere_gate.md`: v² next to the poles is balanced by a sum around the pole,
+not weighted by edge length; the polar filter acts on the mass fluxes and on the whole momentum tendency, and the work it withholds is returned as heat; face
+values are upwind-biased by default.
+
+**Justified in:** `docs/dycore_equations.md`, which derives the system, the discrete budgets and the case against the fixed radius, and `docs/sphere_gate.md`, which
+tests §6 at the poles, with the filter and near the grid scale. This
 document records the decisions.
 **Checked by:** `tests/test_dycore_equations.py` (sympy; test names in brackets), `tests/test_docs.py`, and the prototypes in
 `evidence/2026-12-23-discrete-budgets/` and `evidence/2026-12-23-radius-choice/`. *Measured* marks a number from a prototype.
@@ -157,16 +162,27 @@ h_c, both ways.
 - *For:* angular momentum is exact with any face value of A, limited or upwind, and at any time step. Energy is exact in space. Both hold for all four
   models (*measured*: below 10⁻¹⁶ of the summed terms, on random states over terrain).
 - *Against:* it does not control potential enstrophy, as the vector-invariant form can. `cgrid` needs these operators; the
-  existing Sadourny ones stay for the shallow-water model. Long runs near the grid scale and rest over mountains are untested.
+  existing Sadourny ones stay for the shallow-water model. Long 3-D runs and rest over mountains are untested.
 - *Next to the poles* the plain averages are wrong for flow that crosses a pole, by an error that grows as 1/Δφ. Three changes repair it and leave both budgets exact:
-  the face value R₁R₂(ū/R̄ + Ω) for A, a zonal flux of A in the polar row that does no work, and v² weighted by edge length in the kinetic energy.
-  *Measured* in the 3-D prototype for smooth flow across the poles: the ∂v/∂t error falls with resolution. The ∂u/∂t error in the polar row
-  is bounded but does not shrink, at about half that of `cgrid`'s vector-invariant operators. **Gate:** the shallow-water phase on the sphere must confirm this with the
-  polar filter and in long runs, with both budgets at round-off, before any 3-D code depends on it.
-- *Gate, first half (2026-12-23, `docs/sphere_gate.md`).* Passed in shallow water on the sphere, and for the space budgets of the 3-D prototype, with three changes that
-  this document should adopt: v² next to the poles by a sum around the pole, not by weights, which leave a false heating that grows with resolution; the filter on the
-  mass fluxes *and the whole tendency* of m A and m B, with the withheld work returned as heat; and upwind-biased faces by default. Still open: those
-  faces in the 3-D prototype, and long 3-D runs.
+  the face value R₁R₂(ū/R̄ + Ω) for A; a zonal flux of A in the polar row that does no work; and one sum around the pole for v². The energy keeps the plain mean of v²,
+  which gives the polar cell half of what it should have and so leaves a spurious force ¼v₁² at the first edge from the pole, v₁ being v there. That force is taken out, and
+  v₁ Σ P·¼v₁² / Σ P v₁ takes its place, with P the mass flux toward the pole and the sums over longitude. It does the same work around the pole, so energy stays exact, and it
+  vanishes for uniform flow over the pole.
+  *Measured* in the 3-D prototype for smooth flow across the poles: the ∂v/∂t error falls with resolution. The ∂u/∂t error in the polar row is bounded but does not
+  shrink, at about half that of `cgrid`'s vector-invariant operators.
+  - *Not v² weighted by edge length,* the second draft's choice. Its budgets are as exact and its errors in the winds as small, but wind at speed W over the pole heats the polar row falsely by
+    up to 2W³/(3√3 a Δφ). *Measured* at 30 m/s: 0.68, 1.41 and 2.85 K/day at 16, 32 and 64 rows, against 0.0000 with the sum.
+- *Polar filter:* **on the mass fluxes, and on the whole tendency, mass × acceleration, of m A and m B. The work it withholds is returned as heat** to the two cells beside
+  each edge. Each row keeps its sum, so there is no torque. *Measured* in the 3-D prototype: both budgets at round-off in all 16 cases.
+  - **Provisional.** The alternative is to filter the velocity before it carries mass. That keeps both budgets exact with no heat to return, so it is the simpler rule. But it passes a
+    smooth wind over the pole unfiltered, and the step is then limited to √3 a Δφ Δλ/(2W), which falls as the square of the spacing. *Measured* at 96 rows with 60 m/s over the
+    pole: 92 s, against 318 s with the flux filtered. These are eigenvalues of linear shallow water. An independent comparison of both filters in 3-D at 48 or more rows is to
+    confirm or reverse this choice: if the velocity filter runs there at the longer step, take it.
+- *Face values: third-order upwind-biased by default,* for σ, q, A and B. For A the upwind part acts on the angular velocity, so rigid rotation is untouched. The kinetic energy it removes is
+  returned as heat. *Measured* in shallow water: centred faces fill with grid-scale noise, upwind-biased ones do not, with angular momentum exact. On HD 209458b, with the flux
+  filtered, 5 of 5 runs finish against 1 of 5 with centred faces.
+- **Gate.** Passed in shallow water on the sphere, and for the space budgets in 3-D (`docs/sphere_gate.md`). Still open before 3-D model code depends on it: upwind-biased faces
+  for B, and third-order ones for A, in the 3-D prototype; the comparison of the two filters above; and long 3-D runs, with both budgets at round-off in space.
 - *Fallback:* the vector-invariant form in A and B keeps everything else in this document and conserves energy. Its spurious torque is
   second order in smooth flow: *measured* 8×10⁻⁵ N m⁻² on Earth and 1×10⁻³ N m⁻² on Titan at 64 × 32 × 30.
 
@@ -199,14 +215,14 @@ must have the flux form too. There is no reference atmosphere, so there is none 
 | uniform tracer | stays uniform | exact | round-off |
 | axial angular momentum | exact but for the mountain torque | exact in space and time | round-off: 10⁻¹² of the winds' part over a run, after the mountain torque and the sink |
 | energy, space | exact | exact | 10⁻¹² of the summed terms |
-| energy, time stepping | exact | order of the scheme | drift ≤ 0.01 W m⁻² on Earth without filter or damping; *measured* 10⁻⁴ over one day at 120 s, 24 × 12 × 8 |
+| energy, time stepping | exact | order of the scheme | drift ≤ 0.01 W m⁻² on Earth without filter or damping; *measured* 10⁻⁴ over one day at 120 s, 24 × 12 × 8. With the filter, over 5 days on 32 × 16 × 6 cells: 4.6×10⁻³ at 450 s, but 3.7×10⁻² at 900 s |
 | ∫ mσ without heating | exact | changes by the returned heat | rms returned heat ≤ 1 % of the adiabatic term; *measured* 0.2 % at 64 × 32 × 30 |
 | potential vorticity | exact for uniform composition | not targeted | none |
 
 These bounds are my calls, not published ones.
 
-**Rules that keep them.** The polar filter, damping and any sponge act on tendencies of m A and keep their zonal mean, never on velocity. The filter acts on the
-mass fluxes and the pressure force alike, as `polar_filter` already asks. Kinetic energy they remove is returned as heat.
+**Rules that keep them.** The polar filter, damping and any sponge act on tendencies of m A, never on the stored velocity. The filter also acts on the mass fluxes, and the filtered fluxes carry
+everything (§6, provisional). The filter and damping keep the zonal mean, and the energy they take from the winds is returned as heat.
 A sponge that drags the wind towards zero is an external torque and is reported as one.
 
 **Negative controls.** Replacing the flux-form torque by the energy's own force must show a spurious torque, and leaving out the returned heat
@@ -260,8 +276,9 @@ claiming it is new.
 4. Risk 1 is smaller than stated: GMCORE is a deep non-hydrostatic model on a latitude–longitude C grid in this
    coordinate, with Runge–Kutta stages and an implicit vertical solve. I found no acoustic sub-stepping in it.
 5. Risk 6 goes: a radius that evolves costs a factor on the winds, not new metrics.
+6. The polar filter takes mass × acceleration, not the acceleration or the pressure gradient alone, and the work it withholds is returned as heat (design §8; provisional, see §6).
 
 ## 12. Left to the next phases
 
-§6's momentum form with the polar filter, and its stability in long runs near the grid scale (shallow water on the sphere); the torque inside the
+The open items of §6's gate; the area-weighted depth at corners for vector-invariant shallow water (`docs/sphere_gate.md`, section 5); the torque inside the
 acoustic sub-steps, off-centring, divergence damping and sub-step count (vertical slice); rest over mountains (vertical slice).

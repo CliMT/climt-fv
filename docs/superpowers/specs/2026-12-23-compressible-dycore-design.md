@@ -462,7 +462,7 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   9.8 AU/r² for the streamfunction cos³φ cos 3λ. It is bounded and does not grow with L (on `gl` it can). A model that
   needs explicit diffusion near the poles will need another form.
 - *Polar filter.* On a C-grid v lives on the cell edges (nlat + 1 rows), so the filter works at `lat_edges` as well as
-  at the row centres. Filter the momentum tendencies (or the pressure gradient) and the mass fluxes U and V, and return
+  at the row centres. Filter the momentum tendencies, as mass × acceleration, and the mass fluxes U and V, and return
   the filtered fluxes from `fast_step`.
   - Why both: the square of a gravity wave's frequency is a product of the gradient and the divergence, so filtering one
     of them leaves √σ. *Measured*, largest frequency on `dh` at L = 90 for unit radius and wave speed: 6530 unfiltered,
@@ -470,8 +470,12 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   - Why the fluxes and not the mass tendency: a filtered mass tendency is no longer the divergence of the flux that
     moves the tracers. *Measured* in linear gravity waves on `dh` (L = 32, 20 steps): a uniform tracer departs from 1 by
     4.4×10⁻³ near the pole, against 2.4×10⁻¹⁵ with filtered fluxes.
-  - Energy: the filter removes variance from the field it is applied to. Applied to a tendency or a flux it gives no
-    such guarantee for the energy, so the energy budget has to be measured with the filter on.
+  - Energy and angular momentum: filtering mass × acceleration keeps each row's sum, so there is no torque; filtering the
+    acceleration does not. The work that the filter withholds is returned as heat, and energy is then exact in space. In
+    time it still drifts at the order of the scheme.
+  - *Provisional:* the mass flux, not the velocity before it is multiplied by the mass. Filtering the velocity is exact
+    without returned heat, but the step then falls as the square of the spacing when wind crosses the pole (equation set
+    §6; `docs/sphere_gate.md`, section 3). A comparison in 3-D at 48 or more rows is to confirm or reverse this.
 
 Divergence damping and the polar filter are the only numerical terms added to the dynamics by default; both are
 configuration fields.

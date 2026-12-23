@@ -63,8 +63,8 @@ The two pages agree on two repairs, the face value of a and the zonal flux in th
 polar cell is twice as long as the cell is wide at its centre, and the edge at the pole has length zero.
 
 - *Weights by edge length* (`dycore_equations.md`): the kinetic energy of a polar cell holds ½v₁², the full value.
-- *A sum around the pole* (`horizontal_grids.md`): the cell holds ¼v₁², and the force that is missing, ¼v₁² at each edge, is replaced by
-  v₁ Σ P·¼v₁² / Σ P v₁, with P the mass flux toward the pole and sums over longitude. It does the same work and vanishes for uniform flow.
+- *A sum around the pole* (`horizontal_grids.md`): the cell holds ¼v₁², which leaves a spurious force ¼v₁² at each edge. It is replaced by
+  v₁ Σ P·¼v₁² / Σ P v₁, with P the mass flux toward the pole and sums over longitude. That does the same work and vanishes for uniform flow.
 
 **Weights leave a force with nowhere to go.** The advection of v along a row moves ¼v₁² per edge, but the weighted energy changes by ½v₁². The
 difference, ¼ ∂(v₁²)/∂x, is a zonal force. It is not a difference of fluxes, so it is a torque. In the 3-D prototype the torque is replaced by a flux
@@ -204,6 +204,10 @@ In time (`gate.py run_3d`), five days of the same flow on 16 rows without dampin
 
 Halving the step divides the drift by eight, as expected of RK3. At 900 s it is above the spec's bound of 0.01 W m⁻², at 450 s below it.
 
+**Provisional.** The steps in the table come from eigenvalues of linear shallow water. The limit is in the mass equation, which is the same with layers, but the two
+filters have not been compared directly in three dimensions, where the only run in time is the one above, on 16 rows. A comparison at 48 or more rows is to
+settle the choice. `scheme.tendencies` has both: `smooth` filters the velocity, `polar` the mass flux.
+
 In shallow water there is no such reservoir. There one has to choose: M S(u) for exact energy, or S(M u) for the time step and a measured energy error.
 
 ## 4. Noise near the grid scale
@@ -322,7 +326,7 @@ not cover that. Thin layers give no reason to prefer one form over the other.
 
 ## 6. What this changes
 
-| Where | It says | It should say |
+| Where | It said | It says now |
 |---|---|---|
 | `dycore_equations.md`, section 6, repair 3; the spec, §6 | weight v² by edge length | sum around the pole, kinetic energy with plain means |
 | `horizontal_grids.md`, section 8, "The polar filter" | filter the wind before multiplying by the mass | right for shallow water with an exact energy budget; it costs the time step |
@@ -331,7 +335,7 @@ not cover that. Thin layers give no reason to prefer one form over the other.
 | the design, phase 3 | `shallow_water` on the sphere through `cgrid` | the same, with h averaged to corners by area |
 | `horizontal_grids.md`, section 6, "Strong flow" | the filter is a suspect | the runs fail without it too; upwind faces and the filter on the flux cure all five |
 
-Notes at these places point here.
+The documents were changed on 2026-12-23; `horizontal_grids.md` has notes that point here. The filter's form is provisional (section 3).
 
 ## 7. Tried and dropped
 
@@ -342,6 +346,7 @@ Notes at these places point here.
 
 ## 8. What is not shown
 
+- The two forms of the filter side by side in 3-D at 48 or more rows, where they should differ (section 3).
 - Upwind faces for v, and third-order ones for a, in the 3-D prototype, with their lost energy returned as heat. The runs with upwind faces are shallow water.
 - Any 3-D run longer than five days, near the grid scale, or over mountains. No acoustic sub-steps.
 - How much upwind damping is right. A quarter was enough at 32 rows for one initial state; the cost in energy at climate resolution is not measured.
