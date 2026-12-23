@@ -20,6 +20,12 @@ def decay_step(state, t, dt, traced, static):
     return Pair(*(y - dt * traced * y for y in state)), ()
 
 
+def ramp_step(state, t, dt, traced, static):
+    """One forward-Euler step of y' = k t, with ``traced`` = k. The flux is the tendency of each field and t."""
+    flux = Pair(*(traced * t + 0.0 * y for y in state)), t
+    return Pair(*(y + dt * f for y, f in zip(state, flux[0]))), flux
+
+
 def finite(xp, state):
     return (xp.all(xp.isfinite(state.a)) & xp.all(xp.isfinite(state.b)),)
 
@@ -67,6 +73,28 @@ def test_nsteps_zero():
     assert res.flux is None
     assert res.t == 0
     assert res.snapshots.a.shape == (0, 4) and res.snapshots.b.shape == (0, 2, 4)
+
+
+def check_ramp(state, nsteps):
+    """Step n (from 0) of ``ramp_step`` starts at n dt, so y = y₀ + k dt² N(N − 1)/2 after N steps, and the flux
+    returned is that of the last step, which starts at (N − 1) dt."""
+    k, dt = 0.3, 0.1
+    res = run(ramp_step, state, dt, nsteps, health=finite, guard=finite_guard, traced=k, check_every=3)
+    for got, y0 in zip(res.state, initial()):
+        np.testing.assert_allclose(got, y0 + k * dt**2 * nsteps * (nsteps - 1) / 2, rtol=0, atol=1e-14)
+    assert res.t == nsteps * dt
+    if nsteps == 0:
+        assert res.flux is None
+        return
+    fields, t = res.flux
+    np.testing.assert_allclose(t, (nsteps - 1) * dt, rtol=1e-14)
+    for got, y0 in zip(fields, initial()):
+        np.testing.assert_allclose(got, np.full_like(y0, k * (nsteps - 1) * dt), rtol=1e-14)
+
+
+@pytest.mark.parametrize("nsteps", [0, 1, 7])
+def test_time_dependent_step_with_flux(nsteps):
+    check_ramp(initial(), nsteps)
 
 
 def test_guard_names_step():

@@ -309,7 +309,7 @@ def test_polar_faces_are_zero(sampling):
 @pytest.mark.parametrize("sampling", ["mw", "mwss"])
 @pytest.mark.parametrize("north_first", [True, False])
 def test_rows_on_poles_refused(sampling, north_first):
-    with pytest.raises(ValueError, match='"gl"'):
+    with pytest.raises(ValueError, match='"dh"'):
         CGridMetrics.latlon(_grid(sampling, north_first=north_first))
 
 

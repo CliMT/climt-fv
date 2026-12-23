@@ -22,18 +22,18 @@ from climt_fv.cgrid import (  # noqa: E402
     to_centres,
     to_faces,
 )
-from tests.test_cgrid import _grid, _operators, _random_fields  # noqa: E402
+from tests.test_cgrid import SAMPLINGS, _grid, _operators, _random_fields  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def gl():
-    """(metrics, random fields) of a small Gaussian grid."""
-    grid = _grid("gl", 12)
+@pytest.fixture(scope="module", params=SAMPLINGS)
+def sphere(request):
+    """(metrics, random fields) of a small grid."""
+    grid = _grid(request.param, 12)
     return CGridMetrics.latlon(grid), _random_fields(grid)
 
 
-def test_parity(gl):
-    m, f = gl
+def test_parity(sphere):
+    m, f = sphere
     expected = _operators(f, m)
     got = jax.jit(lambda fields: _operators(fields, m))({name: jnp.asarray(a) for name, a in f.items()})
     for name, a in expected.items():
@@ -41,9 +41,9 @@ def test_parity(gl):
         np.testing.assert_allclose(got[name], a, rtol=0, atol=1e-13 * np.max(np.abs(a)), err_msg=name)
 
 
-def test_gradients_are_finite_at_the_poles(gl):
+def test_gradients_are_finite_at_the_poles(sphere):
     """``len_v`` and ``dist_v`` are 0 on the polar faces: a division by them, even masked, would give NaN here."""
-    m, f = gl
+    m, f = sphere
 
     def loss(u, v):
         Vu, Vv = laplacian_vector(u, v, m, 1.0e5)
@@ -68,8 +68,8 @@ OPERATORS = {
 
 
 @pytest.mark.parametrize("name", list(OPERATORS))
-def test_float32_raises(gl, name):
+def test_float32_raises(sphere, name):
     """Also where the first product is with a float64 metric, which would hide a float32 input."""
-    m, f = gl
+    m, f = sphere
     with pytest.raises(JaxPrecisionError):
         OPERATORS[name]({key: jnp.asarray(a, dtype=jnp.float32) for key, a in f.items()}, m)

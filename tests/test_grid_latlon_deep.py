@@ -7,7 +7,7 @@ from climt_fv.grids.latlon import LatLonGrid
 from climt_fv.transport import split_sweeps
 
 A = 6.371e6
-SAMPLINGS = ["gl", "mwss"]
+SAMPLINGS = ["gl", "dh", "mwss"]
 RADII = A * np.array([1.0, 1.1, 1.2])
 
 
