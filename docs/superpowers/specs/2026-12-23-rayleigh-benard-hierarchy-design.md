@@ -173,7 +173,7 @@ ventilation. `drops.py` tabulates it from the ground to 300 hPa for 0.1 to 100 m
     evaporation = (1 − H)₊ 4.42×10³ (ρr)^0.674 ρ^0.194/(F_k + F_d) kg m⁻³ s⁻¹     within 3 %
 
 At 850 hPa and 10 mm h⁻¹: 5.3 m s⁻¹, and 0.6 % of the rain per second in dry air; light rain evaporates faster per unit mass (2 % at 0.1 mm h⁻¹). The
-first prototype runs used 5 m s⁻¹ and 0.1 % per second, 4 to 20 times too slow below 700 hPa. Emanuel's formula gives 2.5 times the physical
+first prototype runs used 5 m s⁻¹ and 0.1 % per second, 5 to 13 times too slow for 1 to 10 mm h⁻¹ below 700 hPa. Emanuel's formula gives 2.5 times the physical
 rate before his factor for the share of rain that meets dry air. V Δt must stay below the thinnest layer. Ice is not treated. For another planet the script's drops are recomputed and refitted. Evaporation in one step never exceeds the slab's water. The slab holds energy E_s = c_s
 T_s + W_s h_c(T_s) and water W_s, both prognostic, and receives the opposite of every surface term.
 
