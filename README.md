@@ -8,6 +8,19 @@ semi-Lagrangian and method-of-lines fluxes, split-sweep transport on
 latitude-longitude grids, and SSP-RK3 and Wicker–Skamarock RK3 integrators. See
 the [design spec](docs/superpowers/specs/2026-12-12-climt-fv-design.md).
 
+## Layout
+
+Imports point down only: apps use models and core, models use core.
+
+- **Core** (`import climt_fv`): reconstruction, limiters, fluxes, split-sweep transport, grids and time integrators,
+  including RK3 with acoustic sub-steps.
+- **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
+  latitude-longitude grids; `climt_fv.filters`, the polar Fourier filter.
+- **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it. A compressible dynamical
+  core is [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet.
+
+[AGENTS.md](AGENTS.md) has the rules for adding to each layer.
+
 ## Installation
 
 From GitHub, pinned to a release tag (valid once the repository is public):
@@ -73,9 +86,11 @@ of h, a free Coriolis reference latitude and sponges.
 ## Status
 
 Milestone 1 ([plan](docs/superpowers/plans/2026-12-12-climt-fv-milestone-1.md)).
-On the sphere, with Δt ∝ Δx, convergence in non-uniform flow (e.g. solid-body
-rotation over the poles) is only about first order, because the face-wind Courant
-numbers are first order in time; a fix is pending.
+On the sphere, with Δt ∝ Δx, transport converges at second order or better in flow
+that stays away from the poles (2.3 from L = 64 to 128 in solid-body rotation
+along the equator and in deformational flow). Over the poles the order is only about
+1.5 (1.2 for a path 0.05 rad off the pole), because of the error made in the polar
+cap; this is open (`tests/test_sphere_transport.py`).
 
 ## Validated
 

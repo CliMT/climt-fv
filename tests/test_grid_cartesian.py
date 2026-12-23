@@ -83,4 +83,3 @@ def test_bad_axis_raises(axis):
         g.courant(1.0, 1.0, axis)
     with pytest.raises(ValueError):
         g.is_periodic(axis)
-

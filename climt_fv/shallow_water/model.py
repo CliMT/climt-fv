@@ -11,24 +11,23 @@ plus, from ``p.winds``, Σ T(t) τ/(ρ₀ h_face) on u (τˣ) or v (τʸ), and f
 Wall-face tendencies are exactly 0, so the normal velocity on a wall stays 0
 at every RK stage.
 
-``run`` takes NumPy or JAX states. Under JAX one jitted chunk function (a
-``lax.scan`` of at most ``check_every`` steps; ``p``, ``forcing`` and the
-chunk length static; state, dt, step counters, wind scale and the physical
-scalars ``SWPhys`` traced) is reused for every
-chunk of a run; between chunks the host checks that the fields are finite
-and h > 0, and takes snapshots.
+``run`` checks its arguments and hands ``step`` to the shared run loop
+(``climt_fv.driver``). Under JAX, ``p`` and ``forcing`` are static, and the
+state, dt, the wind scale and the physical scalars ``SWPhys`` are traced.
+Between chunks the host checks that the fields are finite and h > 0 (``run``
+says what happens to these checks under ``jax.grad``, ``vmap`` and ``jit``).
 """
 
 import functools
 import math
-from typing import Any, NamedTuple
 
 import numpy as np
 
-from climt_fv._xp import is_jax_array, namespace, tree_map
+from climt_fv import driver
+from climt_fv._xp import namespace
+from climt_fv.cgrid import grad_to_faces
 from climt_fv.integrate import ssp_rk3
 from climt_fv.shallow_water.operators import (
-    _diff_to_faces,
     bernoulli,
     divergence,
     h_at_u,
@@ -68,9 +67,9 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     B = bernoulli(state, p, ph)
     Vu, Vv = viscous(u, v, p, g, ph)
     h_u = h_at_u(h, p) if p.nonlinear else ph.H
-    du = (Cu - _diff_to_faces(xp, B, -1, p.periodic_x, g.dx)
+    du = (Cu - grad_to_faces(B, -1, g.metrics)
           + wind_scale * g.tau_u / (p.rho0 * h_u) - ph.r * u + Vu)
-    dv = Cv - _diff_to_faces(xp, B, -2, p.periodic_y, g.dy) - ph.r * v + Vv
+    dv = Cv - grad_to_faces(B, -2, g.metrics) - ph.r * v + Vv
     dh = -divergence(U, V, p, g) - ph.gamma_h * (h - ph.H)
     if g.tau_terms:
         h_v = h_at_v(h, p) if p.nonlinear else ph.H
@@ -161,25 +160,11 @@ def max_stable_dt(p, safety=0.9, phys=None):
 # ------------------------------------------------------------------ run
 
 
-class RunResult(NamedTuple):
-    """Final state, snapshots (leading time axis, or None), step flux of the
-    last step (None if nsteps == 0) and final time."""
-
-    state: Any
-    snapshots: Any
-    flux: Any
-    t: Any
-
-
-def _stop_points(nsteps, save_every, check_every):
-    """Steps after which the host checks the fields (and saves, at multiples
-    of save_every): every multiple of check_every and save_every, and nsteps."""
-    pts = set(range(check_every, nsteps + 1, check_every))
-    if save_every is not None:
-        pts.update(range(save_every, nsteps + 1, save_every))
-    if nsteps > 0:
-        pts.add(nsteps)
-    return sorted(pts)
+def _run_step(state, t, dt, traced, static):
+    """``step`` in the form ``climt_fv.driver.run`` calls it."""
+    wind_scale, phys = traced
+    p, forcing = static
+    return step(state, p, dt, t, forcing, wind_scale, phys)
 
 
 def _health(xp, state):
@@ -187,7 +172,7 @@ def _health(xp, state):
     return finite, xp.min(state.h)
 
 
-def _guard(n, finite, hmin, dt):
+def _guard(n, dt, finite, hmin):
     """Raise FloatingPointError naming step ``n`` unless finite and min h > 0."""
     finite = bool(finite)
     if finite and bool(hmin > 0):
@@ -208,17 +193,7 @@ def _guard(n, finite, hmin, dt):
 def _check_args(p, dt, nsteps, save_every, check_every, phys):
     if not isinstance(p, SWParams):
         raise TypeError(f"p must be SWParams, got {type(p).__name__}")
-    for name, val in (("nsteps", nsteps), ("check_every", check_every), ("save_every", save_every)):
-        if name == "save_every" and val is None:
-            continue
-        if not isinstance(val, (int, np.integer)) or isinstance(val, bool):
-            raise ValueError(f"{name} must be an integer, got {val!r}")
-    if nsteps < 0:
-        raise ValueError(f"nsteps must be >= 0, got {nsteps}")
-    if check_every < 1:
-        raise ValueError(f"check_every must be >= 1, got {check_every}")
-    if save_every is not None and save_every < 1:
-        raise ValueError(f"save_every must be >= 1 or None, got {save_every}")
+    driver.check_schedule(nsteps, save_every, check_every)
     dt = float(dt)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {dt!r}")
@@ -229,16 +204,6 @@ def _check_args(p, dt, nsteps, save_every, check_every, phys):
             f"{limit:.6g} s; use dt <= max_stable_dt(p) = {max_stable_dt(p, phys=phys):.6g} s."
         )
     return dt
-
-
-def _identity(state):
-    return state
-
-
-def _stack(xp, states, like):
-    if states:
-        return tree_map(lambda *xs: xp.stack(xs), *states)
-    return tree_map(lambda x: xp.zeros((0,) + x.shape, dtype=x.dtype), like)
 
 
 def _concrete_phys(p, phys):
@@ -267,10 +232,12 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     so pass a new function instead. ``wind_scale`` multiplies the wind
     stress; under JAX it is traced (changing it neither recompiles nor goes
     stale) and ``jax.grad`` of a function of the result with respect to it
-    works. The guards after each chunk are skipped while tracing (jit, vmap,
-    grad, ...); the step-0 guard needs a concrete state, so grad with respect
-    to the initial state, or jit of ``run`` itself, raises a concretization
-    error.
+    works, as does ``jax.grad`` with respect to the initial state. With
+    jax 0.10: under ``jax.grad`` the guards run, so an unstable run raises;
+    under ``jax.vmap`` over ``wind_scale`` the guards after each chunk are
+    skipped; ``jax.jit`` of a function that calls ``run``, and ``jax.vmap``
+    over the initial state, raise a concretization error at the step-0 guard,
+    which needs concrete values.
 
     ``phys`` (an ``SWPhys`` of concrete scalars; None means ``p.phys()``)
     replaces g′, H, r, γ_h and A of ``p``. Under JAX it is passed to the chunk as
@@ -286,81 +253,6 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     h ≤ 0 that recovers between two checks goes unseen."""
     phys = _concrete_phys(p, phys)
     dt = _check_args(p, dt, nsteps, save_every, check_every, phys)
-    if snapshot is None:
-        snapshot = _identity
-    state = SWState(*state)
-    use_jax = any(is_jax_array(x) for x in state)
-    xp = namespace(*state)
-    _guard(0, *_health(xp, state), dt)
-    stops = _stop_points(nsteps, save_every, check_every)
-    if use_jax:
-        return _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale, phys,
-                        snapshot)
-
-    snaps, flux, n = [], None, 0
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        for stop in stops:
-            while n < stop:
-                state, flux = step(state, p, dt, n * dt, forcing, wind_scale, phys)
-                n += 1
-            _guard(n, *_health(np, state), dt)
-            if save_every is not None and n % save_every == 0:
-                snaps.append(snapshot(state))
-    snapshots = None if save_every is None else _stack(np, snaps, None if snaps else snapshot(state))
-    return RunResult(state, snapshots, flux, nsteps * dt)
-
-
-@functools.lru_cache(maxsize=None)
-def _jax_chunk():
-    """The jitted chunk function (built on first use; jax imported here).
-
-    A ``lax.scan`` of ``length`` steps of which the first ``n_active`` are
-    kept: later iterations still compute a step but ``jnp.where`` discards
-    it. Masking with ``where`` rather than ``lax.cond`` keeps the loop as
-    fast as an unmasked scan (``cond`` made the linear model 2.3× slower on
-    CPU) and, unlike a ``fori_loop`` with a traced trip count, stays
-    reverse-mode differentiable."""
-    import jax
-    import jax.numpy as jnp
-
-    def chunk(state, flux, offset, n_active, dt, wind_scale, phys, *, p, forcing, length):
-        def body(carry, i):
-            t = (offset + i).astype(jnp.float64) * dt
-            new = step(carry[0], p, dt, t, forcing, wind_scale, phys)
-            keep = i < n_active
-            return tree_map(lambda a, b: jnp.where(keep, a, b), new, carry), None
-
-        (state, flux), _ = jax.lax.scan(body, (state, flux), jnp.arange(length))
-        finite, hmin = _health(jnp, state)
-        return state, flux, finite, hmin
-
-    return jax.jit(chunk, static_argnames=("p", "forcing", "length"))
-
-
-def _run_jax(state, p, dt, nsteps, stops, save_every, forcing, wind_scale, phys, snapshot):
-    import jax
-    import jax.numpy as jnp
-
-    chunk = _jax_chunk()
-    # One compiled chunk length for the whole run: the longest gap between
-    # stops (<= check_every). With save_every dividing check_every or the
-    # reverse, every chunk is full except possibly the last.
-    gaps = [b - a for a, b in zip([0] + stops[:-1], stops)]
-    length = max(gaps, default=1)
-    state = SWState(*(jnp.asarray(x, dtype=jnp.float64) for x in state))
-    flux = tuple(jnp.zeros_like(x) for x in mass_fluxes(state, p, phys))
-    dt_j = jnp.asarray(dt, dtype=jnp.float64)
-    ws = jnp.asarray(wind_scale, dtype=jnp.float64)
-    phys_j = SWPhys(*(jnp.asarray(x, dtype=jnp.float64) for x in phys))
-    snaps, n = [], 0
-    for stop in stops:
-        state, flux, finite, hmin = chunk(
-            state, flux, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64),
-            dt_j, ws, phys_j, p=p, forcing=forcing, length=length)
-        n = stop
-        if not isinstance(finite, jax.core.Tracer):  # skipped under jax.grad
-            _guard(n, finite, hmin, dt)
-        if save_every is not None and n % save_every == 0:
-            snaps.append(snapshot(state))
-    snapshots = None if save_every is None else _stack(jnp, snaps, None if snaps else snapshot(state))
-    return RunResult(state, snapshots, flux if nsteps > 0 else None, nsteps * dt)
+    return driver.run(_run_step, SWState(*state), dt, nsteps, health=_health, guard=_guard,
+                      traced=(wind_scale, phys), static=(p, forcing), save_every=save_every,
+                      check_every=check_every, snapshot=snapshot)

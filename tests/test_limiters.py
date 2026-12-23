@@ -15,7 +15,8 @@ def _random_cells(n=400, seed=0):
 
 def test_matches_reference():
     qbar, qL, qR = _random_cells()
-    np.testing.assert_allclose(L.parabola_minimum(qbar, qL, qR), R.parabola_minimum_ref(qbar, qL, qR), rtol=1e-13)  # measured max rel err 0.0 (all four functions)
+    # measured max rel err 0.0 (all four functions)
+    np.testing.assert_allclose(L.parabola_minimum(qbar, qL, qR), R.parabola_minimum_ref(qbar, qL, qR), rtol=1e-13)
     for f, fr in [(L.positive_parabola, R.positive_parabola_ref), (L.ppm_monotone, R.ppm_monotone_ref)]:
         for a, b in zip(f(qbar, qL, qR), fr(qbar, qL, qR)):
             np.testing.assert_allclose(a, b, rtol=1e-13)  # measured 0.0

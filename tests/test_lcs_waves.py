@@ -234,7 +234,8 @@ def test_packet_envelope(which):
 
 @pytest.mark.parametrize("build, ratio", [
     (lambda d: waves.rossby_packet(d, MODE, d0=0.10, envelope=False), 0.2136),
-    (lambda d: waves.yanai_packet(d, MODE, d0=0.10, envelope=False), math.sqrt(2.0) * math.pi ** -0.25 * math.exp(-0.5)),
+    (lambda d: waves.yanai_packet(d, MODE, d0=0.10, envelope=False),
+     math.sqrt(2.0) * math.pi ** -0.25 * math.exp(-0.5)),
 ])
 def test_packet_peak_sea_level(build, ratio):
     """d0 of the packets is the coefficient p₀/g, not their peak sea level

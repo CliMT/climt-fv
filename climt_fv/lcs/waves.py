@@ -41,7 +41,7 @@ import math
 import numpy as np
 
 from climt_fv.lcs.domain import BETA_EQ, G, RE, Domain, Mode, h_from_p
-from climt_fv.shallow_water.params import SWState, geometry
+from climt_fv.shallow_water import SWState, geometry
 
 __all__ = ["coastal_kelvin", "cosine_bump", "equatorial_kelvin", "free_wave_fields", "group_velocity",
            "hermite_function", "k_of_omega", "omega_of_k", "rossby_packet", "yanai_k", "yanai_packet"]

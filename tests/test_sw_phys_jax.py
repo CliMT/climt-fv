@@ -11,8 +11,8 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
+from climt_fv.driver import _jax_chunk  # noqa: E402
 from climt_fv.shallow_water import SWParams, SWState, geometry, max_stable_dt, run  # noqa: E402
-from climt_fv.shallow_water.model import _jax_chunk  # noqa: E402
 from tests.helpers import assert_tree_allclose  # noqa: E402
 
 
