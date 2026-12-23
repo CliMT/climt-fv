@@ -340,6 +340,10 @@ assert zero((l1**2 + l1 * l2 + l2**2) / 6 * (l2 - l1) - (l2**3 - l1**3) / 6)
 Weight each edge's v² by its length, cos φ at the edge over cos φ at the centre, as `cgrid.kinetic_energy` does. This only changes the formula for the energy, and everything
 else follows from its derivatives.
 
+**Found since:** the weights leave a false heating in the polar rows, W³/(a Δφ) sin²λ cos λ for flow at speed W over the pole, which grows with resolution.
+A sum around the pole does the same job without it, and is `repairs="123"` with `weighted=False` in the prototype. See
+[`sphere_gate.md`](sphere_gate.md), section 2, and section 3 there for the polar filter. The numbers below are with the weights.
+
 All 16 cases above include the repairs. For steady flow over the poles (rigid rotation about an equatorial axis, no planetary rotation) the exact tendency is
 zero. The largest errors on 24 layers, in units of U²/a (`run.py pole`):
 

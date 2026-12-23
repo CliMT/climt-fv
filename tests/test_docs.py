@@ -19,6 +19,8 @@ def test_page(page, monkeypatch):
     monkeypatch.setattr(sys, "path", [str(ROOT), *sys.path])        # what a page adds to the path goes with it
     path = ROOT / "docs" / page
     text = path.read_text(encoding="utf-8")
+    if re.search(r"^import jax$", text, re.M):
+        pytest.importorskip("jax")
     blocks = list(re.finditer(r"^```python\n(.*?)^```$", text, re.M | re.S))
     assert blocks, f"{page} has no Python block"
     namespace = {"__name__": page}

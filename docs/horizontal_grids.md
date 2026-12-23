@@ -328,6 +328,7 @@ of a third-order scheme.
 In ten days it did so in 1 of 5 runs on hexagons and in 5 of 5 on latitude–longitude, with either form. Five coarse runs do not settle why. The polar
 filter is a suspect: it slows waves but not advection next to the poles. One of the cases that failed (vorticity form, day 1.5) ran past that time
 without the filter at 1/30 of the time step, while with the filter a quarter of the time step did not help. **This is the main open question for hot Jupiters on a latitude–longitude grid.**
+*Found since:* runs without the filter fail too. With upwind faces and the filter on the mass flux all five finish ([`sphere_gate.md`](sphere_gate.md), section 4).
 
 ## 7. With layers
 
@@ -375,6 +376,8 @@ The vertical coordinate, the true radius and the choice of heat variable belong 
   Φ = m S(u), du/dt = S(m × force)/m. The work Σ m S(u) × force is then the same on both sides, and each row keeps its total force. The design
   document filters the mass fluxes and the velocity tendencies instead. That conserves energy as well, if the filtered fluxes are used in both
   the mass equation and the vorticity flux, but it changes the angular momentum.
+  *Found since:* that rule leaves the mass flux of a smooth wind over the pole unfiltered, so the time step falls as the square of the spacing. With layers the
+  mass fluxes can be filtered and the withheld work returned as heat: [`sphere_gate.md`](sphere_gate.md), section 3.
 - **Limiters and upwinding.** In section 5 they do not affect angular momentum. The energy they remove has to be returned as heat.
 - **Viscosity.** It is free of torque only if it leaves rigid rotation alone. The vector Laplacian of `climt_fv.cgrid` damps it at the rate 2ν/r².
 

@@ -567,6 +567,8 @@ mass loss equals the integrated sink to round-off and the energy and momentum bu
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
+- *Thickness at corners.* Average h to corners by cell area, not plainly as the Cartesian model does. With the plain mean, thin layers under
+  a zonal jet are unstable: *measured* 0.15–1.3 per day for layers of 100 m to 1 m at 24 rows and 30 m/s (`docs/sphere_gate.md`, section 5).
 - *Traced radius.* `CGridMetrics` will need a way to scale the metrics of a grid of radius 1 by a traced radius: r for
   the lengths, r² for the areas.
 - *q at the poles.* With the enstrophy scheme, h averaged to a polar corner with `existing=True` differs by longitude

@@ -130,17 +130,22 @@ def hydrostatic_heights(A, B, M, S, z, g, p, iterations):
 
 
 def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momentum="centred",
-               repairs="12"):
+               repairs="12", polar=None):
     """Time derivatives, with b_k the layers' fixed shares of the column mass.
 
     torque   "flux":   the pressure torque is a difference of face values: angular momentum is exact, and the work it
                        fails to do, with that of vertical transport, is returned as heat, so energy is exact too.
              "energy": the pressure force from the energy's derivatives: energy is exact but for vertical transport.
     tracer, momentum:  "centred" or "upwind" face values of sigma, and of A in the horizontal.
-    repairs  which of two repairs for flow across the poles to use, "" for none. The third is Grid's ``weighted``. All
-             three are needed for accuracy; the budgets are exact with any of them."""
+    repairs  which repairs for flow across the poles to use, "" for none. "3" is the sum around the pole, for a Grid
+             with ``weighted=False``; Grid's ``weighted`` is the older form of it, which leaves a false heating in the
+             polar rows. All three are needed for accuracy; the budgets are exact with any of them.
+    polar    a filter in longitude, or None. It acts on the mass fluxes and on the tendencies of the two momenta. The
+             work it withholds is returned as heat."""
     H_A, H_B, H_M, H_S, H_z = derivatives(A, B, M, S, z, w, g, p)
     F, G = H_A / g.dlam, with_poles(H_B / g.dphi)                  # mass fluxes across u- and v-edges
+    if polar is not None:
+        F, G = polar(F), polar(G)
     s = S / M
     s_x, s_y, s_z = .5 * (s + east(s)), .5 * (s[:, 1:] + s[:, :-1]), .5 * (s[1:] + s[:-1])
 
@@ -209,6 +214,14 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
                - .5 * (work_bx[:, 1:] + work_bx[:, :-1]))
     force_B = (H_M[:, 1:] - H_M[:, :-1] + s_y * (H_S[:, 1:] - H_S[:, :-1]) - .5 * (work_by[:, 1:] + work_by[:, :-1])
                - .5 * (work_y + west(work_y)))
+    if "3" in repairs:
+        # With a plain mean of v^2 (Grid's weighted=False) the edges next to the poles feel a spurious force of v^2/4.
+        # The same total work around the pole, spread as v, vanishes for uniform flow over it.
+        ends, sign = np.array([0, -1]), np.array([1., -1.])[:, None]
+        g_1, v_1, q = G[:, 1:-1][:, ends], phi_t[:, ends], .25 * sign * phi_t[:, ends] * B[:, ends]
+        size = jnp.sum(g_1 * v_1, -1, keepdims=True)
+        total = jnp.sum(g_1 * q, -1, keepdims=True) / jnp.where(size > 0, size, 1.)
+        force_B = force_B.at[:, ends].add(v_1 * total - q)
     vertical = (H_M[1:] - H_M[:-1] + s_z * (H_S[1:] - H_S[:-1]) - .5 * (work_z + west(work_z))
                 - .5 * (work_bz[:, 1:] + work_bz[:, :-1]))
     out = {}
@@ -258,7 +271,17 @@ def tendencies(A, B, M, S, z, w, g, p, b, torque="flux", tracer="centred", momen
         out["mountain_torque"] = -jnp.sum(g.area * on_slope[-1]) / g.dlam
         out["adiabatic"] = with_ends(W[1:-1] * .5 * (p.Rg * T[1:] / pressure[1:] + p.Rg * T[:-1] / pressure[:-1])
                                      * (pressure[1:] - pressure[:-1]))
-    out.update(A=-advect_A / M_u - force_A / g.dlam, B=-advect_B / M_v - force_B / g.dphi, M=M_t, S=S_t + heat / T,
+    push_A, push_B = -advect_A - M_u * force_A / g.dlam, -advect_B - M_v * force_B / g.dphi
+    if polar is not None:
+        # The budget above closes for the filtered fluxes. What the filtered forces do on the true winds instead is
+        # made up by heat, edge by edge.
+        raw_A, raw_B = push_A, push_B
+        push_A, push_B = polar(raw_A), polar(with_poles(raw_B))[:, 1:-1]
+        lost = H_A / M_u * push_A - lam_t * raw_A
+        heat = heat - .5 * (lost + west(lost))
+        lost = with_poles(H_B / M_v * push_B - phi_t * raw_B)
+        heat = heat - .5 * (lost[:, 1:] + lost[:, :-1])
+    out.update(A=push_A / M_u, B=push_B / M_v, M=M_t, S=S_t + heat / T,
                heat=heat, W=W)
     out["MA"] = M_u * out["A"] + A * .5 * (M_t + east(M_t))        # tendency of the angular momentum of a u-cell
     return out
@@ -275,6 +298,23 @@ def vector_invariant_MA(A, B, M, S, z, g, p, out):
     M_u = .5 * (M + east(M))
     A_t = (.5 * (vortex[:, 1:] + vortex[:, :-1]) - (east(H_M) - H_M) - .5 * (s + east(s)) * (east(H_S) - H_S)) / g.dlam
     return M_u * A_t - .5 * (a_z[1:] + a_z[:-1]) + A * .5 * (out["M"] + east(out["M"]))
+
+
+def vector_invariant(A, B, M, S, z, g, p, b):
+    """Tendencies of the same hydrostatic model in the energy-conserving vector-invariant form."""
+    H_A, H_B, H_M, H_S, _ = derivatives(A, B, M, S, z, None, g, p)
+    out = tendencies(A, B, M, S, z, None, g, p, b, torque="energy")          # mass and entropy move in the same way
+    F, W, s = H_A / g.dlam, out["W"], S / M
+    A_t = vector_invariant_MA(A, B, M, S, z, g, p, out)
+    M_u, M_v = .5 * (M + east(M)), .5 * ((g.south * M)[:, 1:] + (g.north * M)[:, :-1])
+    circulation = (east(B) - B) * g.dphi - (A[:, 1:] - A[:, :-1]) * g.dlam
+    corner_mass = .25 * (M[:, 1:] + M[:, :-1] + east(M[:, 1:] + M[:, :-1]))
+    vortex = circulation / corner_mass * .5 * (F[:, 1:] + F[:, :-1])
+    b_z = with_ends(.5 * (W[:, 1:] + W[:, :-1])[1:-1] * (B[1:] - B[:-1]))
+    B_t = (-.5 * (vortex + west(vortex)) - (H_M[:, 1:] - H_M[:, :-1])
+           - .5 * (s[:, 1:] + s[:, :-1]) * (H_S[:, 1:] - H_S[:, :-1])) / g.dphi - .5 * (b_z[1:] + b_z[:-1]) / M_v
+    M_t = out["M"]
+    return dict(A=(A_t - A * .5 * (M_t + east(M_t))) / M_u, B=B_t, M=M_t, S=out["S"], heat=out["heat"], W=W, MA=A_t)
 
 
 # ------------------------------------------------------------------ states

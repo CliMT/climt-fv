@@ -163,6 +163,10 @@ h_c, both ways.
   *Measured* in the 3-D prototype for smooth flow across the poles: the ∂v/∂t error falls with resolution. The ∂u/∂t error in the polar row
   is bounded but does not shrink, at about half that of `cgrid`'s vector-invariant operators. **Gate:** the shallow-water phase on the sphere must confirm this with the
   polar filter and in long runs, with both budgets at round-off, before any 3-D code depends on it.
+- *Gate, first half (2026-12-23, `docs/sphere_gate.md`).* Passed in shallow water on the sphere, and for the space budgets of the 3-D prototype, with three changes that
+  this document should adopt: v² next to the poles by a sum around the pole, not by weights, which leave a false heating that grows with resolution; the filter on the
+  mass fluxes *and the whole tendency* of m A and m B, with the withheld work returned as heat; and upwind-biased faces by default. Still open: those
+  faces in the 3-D prototype, and long 3-D runs.
 - *Fallback:* the vector-invariant form in A and B keeps everything else in this document and conserves energy. Its spurious torque is
   second order in smooth flow: *measured* 8×10⁻⁵ N m⁻² on Earth and 1×10⁻³ N m⁻² on Titan at 64 × 32 × 30.
 
