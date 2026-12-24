@@ -25,4 +25,5 @@ testpaths = ["tests"]
 markers = [
     "jax: tests that need JAX",
     "slow: slow tests",
+    "gate: published or analytic benchmarks, with the source of their bars",
 ]

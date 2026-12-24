@@ -76,6 +76,17 @@ def with_local_wind(mass, state, config):
     return tuple(face_mean(mass, shift) * u for u, shift in zip(state.wind, config.geometry.shifts, strict=True))
 
 
+def _work(state, forces, force_w, config):
+    """Work (W/m2 per layer) on the winds by ``forces`` (N/m2 per direction) and, non-hydrostatic, by ``force_w``."""
+    lattice = config.geometry
+    work = 0.
+    for u, force, shift in zip(state.wind, forces, lattice.shifts, strict=True):
+        work = work + .5 * lattice.weight * (u * force + ahead(u * force, shift))
+    if config.nonhydrostatic:
+        work = work + to_layers(state.w * force_w)
+    return work
+
+
 def source_rates(sources, state, slopes, config):
     """The rates of change of the state by ``sources``, a ``DycoreState`` per second; ``slopes`` from ``energy.slopes``.
 
@@ -88,18 +99,14 @@ def source_rates(sources, state, slopes, config):
     _check_waters(state.water, sources.water, "the state", "the sources")
     xp = namespace(state.mass, *state.wind, state.w, sources.mass, *sources.water, *sources.momentum,
                    sources.energy, sources.force_w)
-    lattice = config.geometry
-    wind_rate, work = [], 0.
-    for u, momentum, brought, shift in zip(state.wind, sources.momentum,
-                                           with_local_wind(sources.mass, state, config), lattice.shifts, strict=True):
-        force = momentum - brought
-        wind_rate.append(force / face_mean(state.mass, shift))
-        work = work + .5 * lattice.weight * (u * force + ahead(u * force, shift))
+    forces = [momentum - brought for momentum, brought in zip(
+        sources.momentum, with_local_wind(sources.mass, state, config), strict=True)]
+    wind_rate = [force / face_mean(state.mass, shift)
+                 for force, shift in zip(forces, config.geometry.shifts, strict=True)]
     w_rate = xp.zeros_like(state.w)
     if config.nonhydrostatic:
         w_rate = sources.force_w / interface_mass(state.mass)
-        work = work + to_layers(state.w * sources.force_w)
-    heat = sources.energy - slopes.mass * sources.mass - work
+    heat = sources.energy - slopes.mass * sources.mass - _work(state, forces, sources.force_w, config)
     heat = heat - sum(slope * water for slope, water in zip(slopes.water, sources.water, strict=True))
     return DycoreState(tuple(wind_rate), xp.zeros_like(state.mass), heat / slopes.entropy, tuple(sources.water),
                        xp.zeros_like(state.z), w_rate)

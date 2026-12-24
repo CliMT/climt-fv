@@ -87,6 +87,9 @@ Unreleased
   names, signatures and results (to round-off) are the same.
 * **Changed** — ``tests`` is a regular package, so ``tests.helpers`` imports
   even when another installed package also ships a ``tests`` package.
+* **Added** — ``climt_fv.dycore.cases.slice``, the box cases ``wave``,
+  ``hill``, ``density_current`` and ``bubble``, the viscosity of the density
+  current, ``diffusion``, and the position of its ``front``.
 
 0.2.0
 -----

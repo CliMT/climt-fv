@@ -6,13 +6,14 @@ import numpy as np
 import pytest
 
 from climt_fv.dycore import motion as motion_module
+from climt_fv.dycore.cases.slice import hill
 from climt_fv.dycore.config import DycoreConfig, behind
 from climt_fv.dycore.energy import balanced_heights, slopes
 from climt_fv.dycore.motion import motion
 from climt_fv.dycore.state import Column, DycoreState, interface_mass
 from climt_fv.dycore.thermo import sigma
 from climt_fv.planet import Planet
-from tests.dycore_helpers import hill_at_rest, rough_state
+from tests.dycore_helpers import rough_state
 
 PLANET = Planet.earth()
 SHAPES = (((5, 6, 7), "squares"), ((5, 6, 7), "hexagons"), ((5, 1, 7), "squares"))
@@ -206,8 +207,7 @@ def test_hydrostatic_motion_leaves_heights_and_w_alone(config):
 @pytest.mark.parametrize("nonhydrostatic", (True, False))
 @pytest.mark.parametrize("nz, bar", ((10, 1.3e-2), (20, 4.2e-3), (40, 1.2e-3)))
 def test_rest_over_a_hill(nz, bar, nonhydrostatic):
-    config = DycoreConfig((nz, 1, 6 * nz), 1.2e5 / (6 * nz), nonhydrostatic=nonhydrostatic)
-    state, column = hill_at_rest(config, PLANET)
+    config, _, column, state = hill(nz, nonhydrostatic=nonhydrostatic)
     slope = slopes(state, config, PLANET, column)
     rates, _ = motion(state, slope, 0 * state.mass, config, PLANET, column)
     assert np.abs(rates.wind[0]).max() < bar
