@@ -129,16 +129,23 @@ def test_courant_dispatch():
 
 
 def _face_errors(L, order):
+    """Errors of ``faces_from_centres`` against the exact face means of
+    u = cos φ cos λ and v = cos φ sin λ: u averaged in latitude over each
+    x-face, (sin φ_b − sin φ_a)/(φ_b − φ_a)·cos λ_f, and v averaged in longitude
+    over each y-face, cos φ_e·sin λ·sin(Δλ/2)/(Δλ/2)."""
     g = LatLonGrid.from_sampling("gl", L)
     lat, lon = g.lat[:, None], g.lon[None, :]
     u = np.cos(lat) * np.cos(lon)
     v = np.cos(lat) * np.sin(lon)
     ux, vy = g.faces_from_centres(u, v, order=order)
-    lon_f = (g.lon - 0.5 * (g.lon[1] - g.lon[0]))[None, :]
-    eu = np.max(np.abs(ux - np.cos(lat) * np.cos(lon_f)))
-    le = g.lat_edges[:, None]
-    away = np.abs(g.lat_edges) < np.radians(60.0)
-    ev = np.max(np.abs(vy - np.cos(le) * np.sin(lon))[away])
+    dlon = 2 * np.pi / g.nlon
+    lon_f = (g.lon - 0.5 * dlon)[None, :]
+    e = g.lat_edges
+    mean_cos = (np.diff(np.sin(e)) / np.diff(e))[:, None]
+    eu = np.max(np.abs(ux - mean_cos * np.cos(lon_f)))
+    le = e[:, None]
+    away = np.abs(e) < np.radians(60.0)
+    ev = np.max(np.abs(vy - np.cos(le) * np.sin(lon) * np.sin(dlon / 2) / (dlon / 2))[away])
     assert np.all(vy[[0, -1]] == 0.0)
     return eu, ev
 
@@ -147,9 +154,52 @@ def _face_errors(L, order):
 def test_faces_from_centres_order(order, minimum):
     errs = np.array([_face_errors(L, order) for L in (32, 64, 128)])
     rates = np.log2(errs[:-1] / errs[1:])
-    # measured rates (u, v) L=32->64->128: order 4 u 4.04/4.02, v 3.95/3.98;
-    # order 2 u 2.02/2.01, v 1.98/1.99
+    # measured rates against face means, L=32->64->128: order 4 u 4.06/4.03,
+    # v 3.94/3.97; order 2 u 2.04/2.02, v 1.95/1.98 (u was 0.99/0.99 with the
+    # point value at the cell-centre latitude)
     assert np.all(rates >= minimum), rates
+
+
+def _stream_winds(lon, lat):
+    """A non-divergent flow from ψ = cos²φ·sin²λ − 0.3·sin φ (u = −∂ψ/∂φ,
+    v = (1/cos φ)·∂ψ/∂λ, unit sphere): u = sin²λ·sin 2φ + 0.3·cos φ,
+    v = sin 2λ·cos φ. Its first part, like LSPT2012's deformational flow,
+    makes u vary linearly with colatitude near the poles."""
+    u = np.sin(lon) ** 2 * np.sin(2 * lat) + 0.3 * np.cos(lat)
+    v = np.sin(2 * lon) * np.cos(lat)
+    return u, v
+
+
+def _max_divergence(g, order):
+    """max over cells of |net outflow|/cell_measure, the outflow taken as
+    u_x·len_x and v_y·len_y from ``faces_from_centres`` (in units of the
+    wind over the radius)."""
+    lat, lon = np.meshgrid(g.lat, g.lon, indexing="ij")
+    ux, vy = g.faces_from_centres(*_stream_winds(lon, lat), order=order)
+    sign = -1.0 if g.north_first else 1.0  # index direction of northward v
+    fx, fy = ux * g.len_x, sign * vy * g.len_y
+    net = (np.roll(fx, -1, axis=-1) - fx) + (fy[1:] - fy[:-1])
+    return np.abs(net / g.cell_measure).max() * g.radius
+
+
+@pytest.mark.parametrize("sampling", ["gl", "mw", "mwss", "dh"])
+@pytest.mark.parametrize("order", [4, 2])
+def test_face_fluxes_converge_to_nondivergent(sampling, order):
+    """For a non-divergent flow the net outflow of the face fluxes from every
+    cell, polar rows included, falls at 2nd order with resolution. With point
+    values of u at the cell-centre latitude it stayed at ≈ 0.5 (wind/radius)
+    in the polar rows for every L: the polar row's node is not at the middle
+    of its latitude span, so u(φ_c)·Δφ misses ∫u dφ by a fixed fraction there,
+    and courant_x multiplies by the face length R·Δφ."""
+    errs = [_max_divergence(LatLonGrid.from_sampling(sampling, L, north_first=(L != 128)), order)
+            for L in (64, 128, 256)]
+    rates = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
+    # measured, L = 64->128->256: gl order 4 1.85/1.96 (set by the polar rows;
+    # 4.0 in mid-latitudes; 1.26 from 32 to 64, not yet asymptotic), order 2
+    # 2.02/2.01; mw, mwss and dh 1.95-2.05. Before the fix: ≈ 0 for gl, mw and
+    # mwss, max ≈ 0.50; dh converged already (its polar nodes are centred).
+    assert np.all(rates >= 1.7), (errs, rates)
+    assert errs[0] < 0.01, errs
 
 
 def test_open_cells_poles_closed():

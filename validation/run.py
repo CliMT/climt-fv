@@ -179,9 +179,13 @@ def run_2d(cfg: Run2D) -> dict:
     ``until``·T and at t = 0 (cell-centre point values, LSPT2012 Sect. 2.2);
     ``cmax`` holds max |c| over every step taken, zonal ("x") and meridional
     ("y"); ``steps`` the steps taken, ``dt`` the step in seconds, ``mass`` the
-    final air mass (it drifts from ``grid.cell_measure`` because interpolated
-    face winds are not discretely non-divergent, and with ``mass_flux="stream"``
-    because each sweep of the split step is divergent on its own) and
+    final air mass (it drifts from ``grid.cell_measure``: with face winds
+    because their fluxes are non-divergent only to O(Δx²) and the split step
+    has a time error second order in Δt, in the polar rows at L = 32 3% at
+    126 steps and 0.4% at 504; with
+    ``mass_flux="stream"`` because each sweep of the split step is divergent
+    on its own and the Eulerian swept areas lack the departure term, a drift
+    first order in Δt) and
     ``mass_flux`` the configuration's mass-flux path.
 
     A bad configuration (unknown flow, variant, tracer or mass flux,

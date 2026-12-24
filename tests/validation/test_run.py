@@ -45,7 +45,9 @@ def test_moved_cases_unchanged():
     was written at 245b99d by calling that file's functions:
     gaussian_hills, cosine_bells (b = 0.1 and b = 0), slotted_cylinders,
     _gaussian_hill(λ, θ, 3π/2, 0), and both flows' (u, v) at t = 0 and 0.3 T
-    with R = the grid radius."""
+    with R = the grid radius. The bar is relative to each field's maximum:
+    NumPy versions round sin, cos and exp differently in the last digit
+    (4e-16 of the maximum between 2.2 and 2.4)."""
     ref = np.load(DATA / "lauritzen2012_L16.npz")
     grid = LatLonGrid.from_sampling("gl", 16)
     lon, lat = lz.cell_centres(grid)
@@ -61,7 +63,7 @@ def test_moved_cases_unchanged():
             got[f"{name}_u_t{t}"], got[f"{name}_v_t{t}"] = w(lon, lat, t * lz.PERIOD, grid.radius)
     assert sorted(got) == sorted(ref.files)
     for name, value in got.items():
-        np.testing.assert_allclose(value, ref[name], rtol=1e-15, atol=0, err_msg=name)
+        np.testing.assert_allclose(value, ref[name], rtol=0, atol=2e-15 * np.abs(ref[name]).max(), err_msg=name)
 
 
 def test_correlated_bells_on_curve():
@@ -242,20 +244,29 @@ def _polar_drift(out):
     return np.abs(out["mass"][[0, -1]] / m0[[0, -1]] - 1).max()
 
 
-def test_stream_reduces_polar_drift():
-    """Cosine bells, non-divergent flow, L = 32, "sp", one period: the air mass
-    of the polar rows drifts less with stream-function fluxes than with
-    interpolated face winds; Σm and Σm·q are conserved to roundoff.
+def test_polar_drift_small():
+    """Cosine bells, non-divergent flow, L = 32, "sp", one period, at 252 and
+    504 steps per period (CN 0.6 and 0.3): the polar rows' air mass drifts by
+    about 1% or less with face winds, less than with stream-function fluxes,
+    whose drift is first order in Δt; Σm and Σm·q are conserved to roundoff.
 
-    Run at 252 and 504 steps per period (CN 0.6 and 0.3), not at the CN 1.2
-    of ``steps_per_period`` (126 steps), where the order reverses (0.56 for
-    "stream" against 0.48 for "faces", Task 4b report). The two drifts have
-    different causes, which the step ladder separates: the face path's polar
-    drift is spatial (the discrete divergence of the face fluxes) and barely
-    changes with Δt (measured ratio 0.97 from 252 to 504 steps); the stream
-    path's is first order in Δt (ratio 0.55): its Eulerian swept areas
-    Δt·R·Δψ lack the ½u(∂u/∂x)Δt² departure term, so the splitting error does
-    not cancel between the alternating x-y and y-x steps."""
+    Measured polar drift (faces, stream): 126 steps 0.031, 0.56; 252 steps
+    0.0092, 0.34; 504 steps 0.0039, 0.19; 1008 steps 0.0025 (faces). The face
+    path's drift is a time error second order in Δt (the equatorial rows':
+    0.0105, 0.0025, 0.00061, 0.00016) on top of a spatial floor, the discrete
+    divergence of the face fluxes. Three library errors made it larger or
+    first order: u on x-faces at the cell-centre latitude instead of its
+    latitude mean (0.48 at every step count: a divergence that did not
+    converge in Δx); the meridional departure points' rate interpolated
+    linearly between the face next to the pole and the pole (0.092, 0.040,
+    0.019: an O(Δt²) error per step in c_y at every resolution); and the
+    zonal midpoint wind linear between faces, an O(Δt²·Δx) error per step
+    (0.018, 0.0049, 0.0038, the equatorial rows 0.0084, 0.0018, 0.0011,
+    flattening at O(Δt)). That last error has the opposite sign to the
+    second-order time error here, so at 126 and 252 steps it made the drift
+    smaller. The stream path's Eulerian swept areas Δt·R·Δψ lack the
+    ½u(∂u/∂x)Δt² departure term, so its splitting error does not cancel
+    between alternating steps."""
     base = {"case": "drift", "flow": "nondivergent", "dlambda_deg": DL32, "cn": 1.2,
             "variant": "sp", "until": 1.0, "tracers": ("cosine_bells",)}
     drift = {}
@@ -265,13 +276,14 @@ def test_stream_reduces_polar_drift():
         assert faces["status"] == "ok" and stream["status"] == "ok", stream["reason"]
         assert faces["mass_flux"] == "faces" and stream["mass_flux"] == "stream"
         drift[steps] = _polar_drift(faces), _polar_drift(stream)
-        assert drift[steps][1] < drift[steps][0], drift
-        m0 = stream["grid"].cell_measure * np.ones_like(stream["mass"])
-        q0, q = stream["initial"]["cosine_bells"], stream["fields"]["cosine_bells"]
-        np.testing.assert_allclose(np.sum(stream["mass"] * q), np.sum(m0 * q0), rtol=1e-12)
-        np.testing.assert_allclose(np.sum(stream["mass"]), np.sum(m0), rtol=1e-12)
-        assert q.min() >= 0.1 - 1e-14 * 0.9 and q.max() <= 1.0 + 1e-14 * 0.9
-    assert drift[504][0] / drift[252][0] > 0.9, drift  # faces: spatial
+        assert drift[steps][0] < 0.015, drift  # was 0.48, then 0.040/0.019
+        assert drift[steps][0] < drift[steps][1], drift
+        for out in (faces, stream):
+            m0 = out["grid"].cell_measure * np.ones_like(out["mass"])
+            q0, q = out["initial"]["cosine_bells"], out["fields"]["cosine_bells"]
+            np.testing.assert_allclose(np.sum(out["mass"] * q), np.sum(m0 * q0), rtol=1e-12)
+            np.testing.assert_allclose(np.sum(out["mass"]), np.sum(m0), rtol=1e-12)
+            assert q.min() >= 0.1 - 1e-14 * 0.9 and q.max() <= 1.0 + 1e-14 * 0.9
     assert drift[504][1] / drift[252][1] < 0.65, drift  # stream: first order in Δt
 
 

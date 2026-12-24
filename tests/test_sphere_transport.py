@@ -139,11 +139,17 @@ def test_solid_body_rotation_order(alpha, known_miss):
         np.testing.assert_allclose(np.sum(m * q), np.sum(m0 * q0), rtol=1e-12)
     assert steps == [212, 421, 839]
     orders = _orders(errors)
-    # measured l2 at L = 32/64/128 → orders (Σ m·q drift ≤ 2.2e-16):
-    #   alpha = 0:          1.625e-2, 1.835e-3, 3.741e-4 → 3.15, 2.29
-    #   alpha = π/2 − 0.05: 6.300e-2, 1.335e-2, 5.668e-3 → 2.24, 1.24 (xfail)
-    #   alpha = π/2:        6.348e-2, 2.034e-2, 7.101e-3 → 1.64, 1.52 (xfail);
-    #                       L = 256 (1673 steps) 2.517e-3, order 128→256 1.50
+    # measured l2 at L = 32/64/128 → orders (Σ m·q drift ≤ 2.2e-16), face winds as
+    # face means, courant_y's departure latitude by the midpoint rule on dφ/dt
+    # with v quadratic in latitude, courant_x's midpoint wind cubic (2026-12-13):
+    #   alpha = 0:          1.685e-2, 1.473e-3, 1.524e-4 → 3.52, 3.27
+    #   alpha = π/2 − 0.05: 6.181e-2, 1.307e-2, 5.629e-3 → 2.24, 1.22 (xfail)
+    #   alpha = π/2:        6.225e-2, 2.015e-2, 7.073e-3 → 1.63, 1.51 (xfail)
+    # (rate quadratic and linear zonal wind: 6.218e-2, 1.316e-2, 5.641e-3 and
+    # 6.253e-2, 2.019e-2, 7.081e-3, the same orders; face means alone:
+    # 2.23/1.28 and 1.66/1.53). The departure points are not the polar-cap miss.
+    # With point-value u on x-faces: 3.15/2.29, 2.24/1.24, 1.64/1.52 (L = 256,
+    # 1673 steps: 2.517e-3, order 128→256 1.50); the polar-cap miss is not that.
     # Face-wind Courant numbers (before 2026-12-13) gave 1.04/0.97 and 0.99/0.99.
     _check_order(orders, errors, known_miss, floor=None if known_miss is None else 1.2)
 
@@ -164,10 +170,15 @@ def test_deformational_gaussian_hills_order():
         m, q = _run(grid, q0, nondivergent_winds, nsteps, limiter=None)
         errors.append(_l2(grid, q, q0))
         np.testing.assert_allclose(np.sum(m * q), np.sum(grid.cell_measure * q0), rtol=1e-12)
-    assert steps == [208, 411, 819]
+    assert steps == [207, 411, 819]
     orders = _orders(errors)
-    # measured: 208/411/819 steps, l2 3.579e-1, 1.479e-1, 2.968e-2 → orders 1.27, 2.32;
-    # L = 256 (1633 steps) l2 3.185e-3, order 128→256 3.22.
+    # measured: 207/411/819 steps, l2 3.596e-1, 1.487e-1, 2.985e-2 → orders 1.27, 2.32
+    # (face-mean winds, departure points as in the solid-body test; courant_y's
+    # rate quadratic with linear zonal wind 3.595e-1, 1.487e-1, 2.986e-2; face
+    # means alone 3.589e-1, 1.485e-1, 2.985e-2).
+    # Before face-mean winds (2026-12-13): 208/411/819 steps (max |c_y| from the
+    # point value of v), l2 3.579e-1, 1.479e-1, 2.968e-2 → 1.27, 2.32; L = 256
+    # (1633 steps) l2 3.185e-3, order 128→256 3.22.
     # Face-wind Courant numbers (before 2026-12-13): 4.056e-1, 2.017e-1, 8.340e-2 →
     # 1.01, 1.27, and 1.06 from 128 to 256.
     assert orders[-1] >= 1.8, (errors, orders)

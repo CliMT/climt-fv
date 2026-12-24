@@ -71,17 +71,21 @@ class LatLonGrid:
         self._up_hi = np.clip(k, 0, n - 1)  # upwind row for w < 0
         self._pole = np.zeros((n + 1, 1), bool)
         self._pole[[0, -1]] = True
-        # Meridional departure points (courant_y): the neighbour face on each
-        # side, the latitude step to it (1 where clipped, at the poles only,
-        # so it is never 0) and Δσ = |Δ sin φ| per row.
-        self._face_lo = np.clip(k - 1, 0, n)
-        self._face_hi = np.clip(k + 1, 0, n)
-        dphi_lo = (lat_edges[self._face_lo] - lat_edges)[:, None]
-        dphi_hi = (lat_edges[self._face_hi] - lat_edges)[:, None]
-        self._dphi_lo = np.where(dphi_lo == 0.0, 1.0, dphi_lo)
-        self._dphi_hi = np.where(dphi_hi == 0.0, 1.0, dphi_hi)
+        # Meridional departure points (courant_y): the three faces of each
+        # face's quadratic for v in latitude, k − 1, k, k + 1 shifted to avoid
+        # the polar faces (v_y is 0 there, not the cross-polar wind's limit,
+        # and the polar faces' own Courant numbers are 0), its nodes and its
+        # Lagrange denominators, and Δσ = |Δ sin φ| per row. Fewer than four
+        # rows leave no three off-pole faces: the stencil then keeps them.
+        lo = np.clip(k - 1, 1, n - 3) if n >= 4 else np.clip(k - 1, 0, n - 2)
+        self._yq_faces = [lo + d for d in range(3)]
+        nodes = [lat_edges[f] for f in self._yq_faces]
+        self._yq_nodes = [x[:, None] for x in nodes]
+        self._yq_den = [np.prod([nodes[s] - nodes[t] for t in range(3) if t != s], axis=0)[:, None]
+                        for s in range(3)]
         self._dsig = np.abs(np.diff(np.sin(lat_edges)))[:, None]
         self._v_weights = {o: self._meridional_weights(o) for o in (2, 4)}
+        self._u_weights = {o: self._row_mean_weights(o) for o in (2, 4)}
 
     # ------------------------------------------------------------ constructors
     @classmethod
@@ -193,22 +197,65 @@ class LatLonGrid:
             W[k, rows] = _lagrange_weights(self.lat[rows], self.lat_edges[k])
         return W
 
+    def _row_mean_weights(self, order):
+        """(nlat, nlat) matrix taking row point values to means in latitude over
+        each row's span [φ_j, φ_{j+1}] (``lat_edges``): the integral of the
+        Lagrange polynomial through ``order`` rows (degree order − 1) over the
+        span, divided by its width. The rows are the ``order`` nearest the
+        span's middle, two on each side of it for order 4 (one-sided at the
+        poles), so the mean is accurate to O(Δφ^order)."""
+        n = self.nlat
+        size = min(order, n)
+        x, w = np.polynomial.legendre.leggauss(3)  # exact for degree ≤ 5
+        M = np.zeros((n, n))
+        for j in range(n):
+            a, b = self.lat_edges[j], self.lat_edges[j + 1]
+            mid = 0.5 * (a + b)
+            # the pair of rows (k, k + 1) whose latitudes bracket the middle
+            k = j if j < n - 1 and (self.lat[j] - mid) * (self.lat[j + 1] - mid) <= 0 else j - 1
+            lo = int(np.clip(k - (size // 2 - 1), 0, n - size))
+            rows = np.arange(lo, lo + size)
+            for xi, wi in zip(x, w):
+                M[j, rows] += 0.5 * wi * _lagrange_weights(self.lat[rows], mid + 0.5 * (b - a) * xi)
+        return M
+
     def faces_from_centres(self, u, v, *, order=4):
-        """Point values of ``u`` on x-faces and ``v`` (northward) on y-faces."""
+        """Face means of the face-normal wind from cell-centre point values
+        ``u`` (eastward) and ``v`` (northward), accurate to ``order`` (2 or 4).
+
+        These are what :meth:`courant_x` and :meth:`courant_y` need: the area
+        swept through an x-face is Δt·∫u·a dφ = Δt·ū·``len_x``, and through a
+        y-face Δt·a·cos φ_e·∫v dλ = Δt·v̄·``len_y``. Returns
+
+        * ``u_x`` (nlat, nlon): u interpolated in longitude to x-face i
+          (between columns i − 1 and i) and averaged in latitude over the
+          face's span (:meth:`_row_mean_weights`). A point value at the
+          cell-centre latitude would be only first order wherever a row's
+          latitude is off the middle of its span, as in the Gauss–Legendre
+          polar rows; the zonal flux divergence there then does not converge
+          (≈ 0.5 wind/radius in the polar rows at every resolution for a
+          non-divergent flow), and the air mass drifts by O(1) in a period.
+        * ``v_y`` (nlat + 1, nlon): v averaged in longitude over each y-face
+          ((v_{i−1} + 22·v_i + v_{i+1})/24 for order 4; the point value, a
+          2nd-order mean, for order 2) and interpolated in latitude to the
+          face (``lat_edges``). Exactly 0 on the polar faces."""
         if order not in (2, 4):
             raise ValueError(f"order must be 2 or 4, got {order!r}")
         xp = namespace(u, v)
         if order == 4:
             u_x = (9.0 * (xp.roll(u, 1, axis=-1) + u)
                    - (xp.roll(u, 2, axis=-1) + xp.roll(u, -1, axis=-1))) / 16.0
+            v = (xp.roll(v, 1, axis=-1) + 22.0 * v + xp.roll(v, -1, axis=-1)) / 24.0
         else:
             u_x = 0.5 * (xp.roll(u, 1, axis=-1) + u)
+        u_x = xp.einsum("fj,...jl->...fl", xp.asarray(self._u_weights[order]), u_x)
         v_y = xp.einsum("fj,...jl->...fl", xp.asarray(self._v_weights[order]), v)
         return u_x, v_y
 
     def courant_x(self, u_x, dt):
         """Zonal Courant numbers from eastward ``u_x`` on x-faces (eastward is
-        increasing index): the distance in cells from each face to its
+        increasing index), ``u_x`` the mean over each face's latitude span (as
+        :meth:`faces_from_centres` gives it): the distance in cells from each face to its
         departure point under the zonal wind along the row, found with the
         midpoint rule (spec §5.6.2). Cells of a row are equal, so this is the
         swept area over the cell area. Pass the time-centred wind."""
@@ -223,21 +270,40 @@ class LatLonGrid:
 
         Each is the area swept between the face and its departure point under
         the meridional wind along the column, over the upwind cell's area
-        (spec §5.6.2). In σ = sin φ the swept area is a²·Δλ·|σ_face − σ_d|, and
-        dσ/dt = v·cos φ/a. The midpoint rule takes the rate at
-        φ_mid = φ_face − ½Δt·v_face/a, interpolated linearly in latitude
-        between the face and its upwind neighbour face; |c| < 1 keeps φ_mid in
-        the upwind cell. Pass the time-centred wind."""
+        (spec §5.6.2). In σ = sin φ the swept area is a²·Δλ·|σ_face − σ_d|.
+
+        The departure latitude is the midpoint rule on dφ/dt = v/a:
+        φ_mid = φ_face − ½Δt·v_face/a, φ_d = φ_face − Δt·v(φ_mid)/a, with v at
+        φ_mid from the quadratic in latitude through three faces (the face and
+        its neighbours, shifted off the polar faces, where v_y is 0 rather than
+        the cross-polar wind's limit); |c| < 1 keeps φ_d in the upwind cell.
+        The swept σ, sin φ_face − sin φ_d, is then exact for that φ_d.
+
+        Near a pole the polar cell's Δσ ≈ x₁²/2 (x₁ the polar row's width in
+        colatitude) is O(Δφ²), not O(Δφ), so a departure error of O(Δt³) would
+        be first order in c unless something O(x) multiplies it. Here the
+        error in φ_d is multiplied by cos φ ≈ x in the swept σ: c converges at
+        2nd order on the face next to the pole too. The midpoint rule taken on
+        dσ/dt = v·cos φ/a instead errs by ∝ Δt³·∂²(v cos φ)/∂φ², whose part
+        −2·(∂v/∂φ)·sin φ does not vanish at the pole: first order there for a
+        cross-polar wind that varies with latitude. Pass the time-centred
+        wind."""
         xp = namespace(v_y, dt)
         v = xp.asarray(v_y)
-        rate = v * (self.len_y / (self.radius**2 * (2 * np.pi / self.nlon)))  # dσ/dt
+        phi = xp.asarray(self.lat_edges)[:, None]
+        half = np.pi / 2
+        phi_mid = xp.clip(phi - (0.5 * dt / self.radius) * v, -half, half)
+        v_mid = 0.0
+        for s in range(3):
+            num = 1.0
+            for t in range(3):
+                if t != s:
+                    num = num * (phi_mid - self._yq_nodes[t])
+            v_mid = v_mid + (num / self._yq_den[s]) * v[..., self._yq_faces[s], :]
+        phi_d = xp.clip(phi - (dt / self.radius) * v_mid, -half, half)
         w = self._sign * v  # index direction
-        up_is_lo = w >= 0  # upwind cell k-1, neighbour face k-1
-        rate_nb = xp.where(up_is_lo, rate[..., self._face_lo, :], rate[..., self._face_hi, :])
-        dphi_nb = xp.where(up_is_lo, self._dphi_lo, self._dphi_hi)  # φ_nb − φ_face, ≠ 0
-        f = xp.clip((-0.5 * dt / self.radius) * v / dphi_nb, 0.0, 1.0)
-        rate_mid = (1.0 - f) * rate + f * rate_nb
+        up_is_lo = w >= 0  # upwind cell k − 1
         dsig = self._dsig
         dsig_up = xp.where(up_is_lo, dsig[self._up_lo], dsig[self._up_hi])
-        c = (self._sign * dt) * rate_mid / dsig_up
+        c = self._sign * (xp.sin(phi) - xp.sin(phi_d)) / dsig_up
         return xp.where(self._pole, 0.0, c)
