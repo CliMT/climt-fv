@@ -96,7 +96,7 @@ def rainy(ra, gamma, beta=1.2, alpha=3.0, tau=0.05, levels=24, aspect=4, slip=(F
     of all fields.
 
     From plate to plate b + gamma q falls only for gamma > (beta - 1)/(1 - exp(-alpha)), 0.21 at the defaults. With
-    gamma = 0.19, the value printed in that paper, the motion dies out."""
+    gamma = 0.19, the value printed in that paper, the motion dies out at Ra 2e6 and beta 1.2."""
     length = aspect if wavenumber is None else 2 * np.pi / wavenumber
     shape = (levels, 1, round(levels * length))
     config = BoussinesqConfig(shape, size=(length, 1.0), hydrostatic=hydrostatic, scalar_scheme=scheme,

@@ -28,7 +28,15 @@ from climt_fv.integrate import ws_rk3
 from climt_fv.transport import face_value
 
 _AXES = (-3, -2, -1)  # z, y, x
-_COURANT_LIMIT = 1.4  # of ws_rk3 with the upwind schemes, for the sum over the axes of speed * dt / spacing
+
+# The limits of ws_rk3 on a linear problem, where a step multiplies a mode of rate lambda by 1 + z + z²/2 + z³/6 with
+# z = lambda dt, which must not exceed 1 in size.
+# For the sum over the axes of speed * dt / spacing. A margin, not a derived limit: in one dimension, with the largest
+# eigenvalues of each scheme, ws_rk3 is stable up to 1.63 for "upwind3", 1.43 for "upwind5" (and "weno5z" in smooth
+# flow) and 1.73 for "centred2", but only 1.26 for "upwind1" and "centred4".
+_COURANT_LIMIT = 1.4
+# For dt times the largest rate of decay: on the negative real axis the factor is -1 at z = -2.51.
+_DECAY_LIMIT = 2.5
 
 
 class BoussinesqParams(NamedTuple):
@@ -120,6 +128,7 @@ def saturation(b, config, params):
 
 def _between(c, axis):
     """Means of neighbours along a periodic axis: entry k lies between entries k - 1 and k of ``c``."""
+    # Not cgrid.to_faces, which needs a CGridMetrics that this box does not build.
     xp = namespace(c)
     return 0.5 * (xp.roll(c, 1, axis) + c)
 
@@ -274,29 +283,34 @@ def _step_limits(config, params, speed=1.0):
     """The limits of ``max_stable_dt``, keyed by what sets them."""
     # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
     inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
-    limits = {"advection": _COURANT_LIMIT / (speed * sum(inverse)),
-              "diffusion": 2.5 / (4 * max(_diffusivities(params)) * sum(i**2 for i in inverse))}
+    limits = {"advection": _COURANT_LIMIT / (speed * sum(inverse))}
+    # The second difference decays a mode at up to 4 times the diffusivity times the sum of 1/spacing².
+    diffusion = 4 * max(_diffusivities(params)) * sum(i**2 for i in inverse)
     if config.moist:
-        limits["condensation, 2.5 tau/(1 + alpha gamma q)"] = 2.5 * params.tau / (
-            1 + params.alpha * params.gamma * max(params.q_lower, params.q_upper))
+        condensation = (1 + params.alpha * params.gamma * max(params.q_lower, params.q_upper)) / params.tau
+        limits["diffusion and condensation, the latter at the rate (1 + alpha gamma q)/tau"] = (
+            _DECAY_LIMIT / (diffusion + condensation))
+    else:
+        limits["diffusion"] = _DECAY_LIMIT / diffusion
     return limits
 
 
 def max_stable_dt(config, params, speed=1.0, safety=0.8):
-    """``safety`` times the smallest of three limits on the time step: advection by winds of at most ``speed`` along
-    each axis, 1.4/(speed (1/dx + 1/dy + 1/dz)); diffusion, 2.5/(4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²)); and, if
-    ``config.moist``, condensation, 2.5 tau/(1 + alpha gamma max(q_lower, q_upper)). A horizontal axis with one cell
-    drops out.
+    """``safety`` times the smaller of two limits on the time step: advection by winds of at most ``speed`` along each
+    axis, 1.4/(speed (1/dx + 1/dy + 1/dz)); and the processes that only damp, 2.5 over the sum of their rates, which
+    in dry air is that of diffusion, 4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²), and, if ``config.moist``, that plus the
+    rate of condensation, (1 + alpha gamma max(q_lower, q_upper))/tau. A horizontal axis with one cell drops out.
 
     Condensation: rain lowers q and, by warming the air, raises saturation q_s, so the excess q - q_s decays at the rate
     (1 + alpha gamma q_s)/tau. Where it rains q_s < q, and transport and diffusion keep q at or below the larger of its
     plate values. That fails for a start with q above both of them and where a scheme without a limiter overshoots.
-    Above the limit q jumps across saturation at every step; it stays bounded and the budgets close, so nothing else
-    reports it.
+    Diffusion damps the excess too, so their rates add. Above the limit q jumps across saturation at every step; it
+    stays bounded and the budgets close, so nothing else reports it.
 
     A heuristic, not a guarantee: winds can exceed the free-fall speed of 1, in the hydrostatic model without bound;
-    "centred4" is stable up to 1.26 only, not 1.4 (the default safety covers it); and each limit is for its process
-    alone. The bulk formula has none here: it matters for ``exchange`` above 1 only."""
+    "upwind1" and "centred4" are stable up to 1.26 only, not 1.4 (the default safety covers it); and advection and the
+    damping processes are limited each by itself. The bulk formula has no limit here: it matters for ``exchange`` above
+    1 only."""
     return safety * min(_step_limits(config, params, speed).values())
 
 
@@ -311,20 +325,27 @@ def _health(xp, state):
     return finite, xp.max(abs(state.w)) * (state.w.shape[-3] - 1)  # the depth is 1
 
 
+def _number(x, digits=4):
+    """``x`` to ``digits`` digits; "(traced)" for a tracer of jax.grad, which can be compared but not converted."""
+    try:
+        return f"{float(x):.{digits}g}"
+    except TypeError:
+        return "(traced)"
+
+
 def _guard(n, dt, finite, speed_over_dz):
     """Raise FloatingPointError naming step ``n`` unless the fields are finite and w is slow enough for ``dt``."""
     if not bool(finite):
+        if n == 0:
+            raise FloatingPointError("step 0: the initial state is not finite: u, v, w, b or q holds NaN or inf; "
+                                     "check the state passed to run")
         what = "u, v, w, b or q is no longer finite (NaN or inf)"
     elif bool(speed_over_dz * dt > _COURANT_LIMIT):
-        try:
-            value = f" is {float(speed_over_dz * dt):.3g},"
-        except TypeError:  # traced under jax.grad, where it can be compared but not converted
-            value = " is"
-        what = f"the largest |w| dt/dz{value} above the stability limit {_COURANT_LIMIT}"
+        what = f"the largest |w| dt/dz is {_number(speed_over_dz * dt, 3)}, above the stability limit {_COURANT_LIMIT}"
     else:
         return
-    raise FloatingPointError(f"step {n}: {what} (t = {n * dt:.6g}); reduce dt, now {dt:.3g}. max_stable_dt takes the "
-                             "largest speed of the run as its argument speed.")
+    raise FloatingPointError(f"step {n}: {what} (t = {_number(n * dt, 6)}); reduce dt, now {_number(dt, 3)}. "
+                             "max_stable_dt takes the largest speed of the run as its argument speed.")
 
 
 def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
@@ -340,11 +361,11 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
     finite or |w| dt/dz exceeds 1.4."""
     limit = max_stable_dt(config, params, safety=1.0)
     if not 0 < dt <= limit:
-        exceeded = "".join(f", above the limit of {name} = {value:.4g}"
+        exceeded = "".join(f", above the limit of {name} = {_number(value)}"
                            for name, value in _step_limits(config, params).items() if dt > value)
-        raise ValueError(f"dt must be > 0 and at most max_stable_dt(config, params, safety=1.0) = {limit:.4g}, got "
-                         f"dt = {dt:.4g}{exceeded}; use max_stable_dt(config, params) = "
-                         f"{max_stable_dt(config, params):.4g}")
+        raise ValueError(f"dt must be > 0 and at most max_stable_dt(config, params, safety=1.0) = "
+                         f"{_number(limit)}, got dt = {_number(dt)}{exceeded}; use max_stable_dt(config, params) = "
+                         f"{_number(max_stable_dt(config, params))}")
     return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=params, static=(config,),
                       save_every=save_every, check_every=check_every)
 
@@ -362,8 +383,11 @@ def budget(before, after, config, params, time):
     The others are mean Nusselt numbers. ``nusselt_lower`` and ``nusselt_upper`` are the fluxes through the plates over
     the flux conducted between them. In dry air these are the fluxes of b, over kappa (b_lower - b_upper). In moist air
     they are those of m = b + gamma q, over kappa (m_lower - m_upper), because rain exchanges b for q but leaves m: at
-    rest m is conducted along a straight line, rain or not, and both are 1. They are of no use where m_lower - m_upper
-    is near 0, and a negative one means only that m rises with height.
+    rest m is conducted along a straight line, rain or not. Between two conducting plates both are then 1. With
+    ``config.lower = "bulk"`` the drop across the lower plate takes up part of m_lower - m_upper, and both are
+    1/(kappa/exchange + 1 - dz/2) at rest. They are of no use where m_lower - m_upper is near 0. A negative one means
+    that the flux runs against the one that would be conducted from m_lower to m_upper: at rest it is positive
+    whichever way m slopes.
 
     For dry air there are also ``nusselt_work``, 1 + work/(kappa (b_lower - b_upper)), from the work of buoyancy, and
     ``nusselt_friction``, the same with friction. In a steady flow between two conducting plates (``config.lower`` is

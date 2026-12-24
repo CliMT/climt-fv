@@ -71,9 +71,10 @@ def test_the_largest_stable_step():
     for params in (viscous, conducting):                         # nu = 0.5, then kappa = 0.5
         assert max_stable_dt(config, params, safety=1.) == pytest.approx(2.5 / (4 * .5 * (64 + 4 + 25)), rel=1e-14)
     moist = replace(config, moist=True)
-    assert max_stable_dt(moist, slow._replace(tau=.01), safety=1.) == pytest.approx(.025, rel=1e-14)
+    diffusion = 4 * 1e-3 * (64 + 4 + 25)                       # nu = kappa = 1e-3
+    assert max_stable_dt(moist, slow._replace(tau=.01), safety=1.) == pytest.approx(2.5 / (diffusion + 100), rel=1e-14)
     warming = slow._replace(tau=.01, alpha=3., gamma=.4, q_lower=.5, q_upper=1.)
-    assert max_stable_dt(moist, warming, safety=1.) == pytest.approx(.025 / 2.2, rel=1e-14)
+    assert max_stable_dt(moist, warming, safety=1.) == pytest.approx(2.5 / (diffusion + 220), rel=1e-14)
     assert max_stable_dt(config, warming) == max_stable_dt(config, slow)
     plane = BoussinesqConfig((8, 1, 10), size=(2., .01))         # nothing varies along y
     assert max_stable_dt(plane, slow, safety=1.) == pytest.approx(1.4 / (8 + 5), rel=1e-14)
@@ -99,7 +100,7 @@ def test_a_run_that_outgrows_its_step_says_so(size):
         factor = number / (np.max(abs(state.w)) * dt * 6)
         return state._replace(u=factor * state.u, v=factor * state.v, w=-factor * state.w)
 
-    with pytest.raises(FloatingPointError, match=r"step 0.*dt"):
+    with pytest.raises(FloatingPointError, match=r"step 0.*above the stability limit.*reduce dt"):
         run(scaled(3.), config, params, dt, 1)
     with pytest.raises(FloatingPointError, match=r"step 0.*dt"):
         run(scaled(1.41), config, params, dt, 0)
@@ -111,14 +112,15 @@ def test_a_field_that_is_not_finite_stops_the_run(name):
     config, params, state = cases.box(1e5, cells=4)
     broken = getattr(state, name).copy()
     broken[2, 1, 1] = np.nan
-    with pytest.raises(FloatingPointError, match=r"step 0.*finite.*dt"):
+    with pytest.raises(FloatingPointError, match=r"step 0: the initial state is not finite") as error:
         run(state._replace(**{name: broken}), config, params, .01, 1)
+    assert "reduce dt" not in str(error.value)
 
 
 def test_a_failure_during_a_run_names_its_step():
     """Heavy fluid from a plate 1e4 times too cold: w outgrows the step after the start has passed."""
     config, params, state = cases.box(1e5, cells=4, hydrostatic=True)
-    with pytest.raises(FloatingPointError, match=r"step \d?[05]:.*dt"):
+    with pytest.raises(FloatingPointError, match=r"step (?!0:)\d*[05]:.*dt"):
         run(state, config, params._replace(b_upper=-1e4), .05, 200, check_every=5)
 
 

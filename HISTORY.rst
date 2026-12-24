@@ -20,7 +20,11 @@ Unreleased
   ``max_stable_dt``, ``run`` (on the shared run loop; it refuses a step above
   the stability limit and stops with the step's number when w outgrows it) and
   ``budget``, which returns the heat and energy that the ledger leaves
-  unexplained and four Nusselt numbers.
+  unexplained and four Nusselt numbers. ``run`` says if the initial state is
+  not finite, and its errors are of the same type under ``jax.grad`` with
+  respect to the parameters. ``BoussinesqConfig`` raises ``ValueError`` naming
+  the field for a ``shape``, ``size``, ``slip``, ``hydrostatic`` or ``moist``
+  of the wrong type.
 * **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box``, and ``REFERENCES``,
   growth rates, critical Rayleigh numbers and Nusselt numbers with their
   sources, each a ``Reference``.
@@ -28,11 +32,13 @@ Unreleased
   of Vallis, Parker and Tobias (2019): with ``BoussinesqConfig(moist=True)`` a
   dilute vapour q rains out above ``saturation`` and warms the air, and with
   ``lower="bulk"`` a bulk formula replaces diffusion of b and q at the lower
-  plate. The limiter "positive" acts on q only. ``max_stable_dt`` limits the
-  step to 2.5 tau/(1 + alpha gamma max(q_lower, q_upper)) in moist air, and the
-  error of ``run`` names the limits that a step exceeds. ``budget`` returns
-  ``unexplained_water``, and Nusselt numbers of b + gamma q, for moist air; for
-  dry air its Nusselt numbers now hold for any difference between the plates.
+  plate. The limiter "positive" acts on q only. In moist air ``max_stable_dt``
+  limits the step to 2.5/(4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²) +
+  (1 + alpha gamma max(q_lower, q_upper))/tau), diffusion and condensation
+  together, and the error of ``run`` names the limits that a step exceeds.
+  ``budget`` returns ``unexplained_water``, and Nusselt numbers of b + gamma q,
+  for moist air; for dry air its Nusselt numbers now hold for any difference
+  between the plates.
 * **Added** — ``climt_fv.benard.cases.rainy``, two-dimensional moist convection,
   and the reference ``moist_critical_ra``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values

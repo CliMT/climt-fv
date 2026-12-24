@@ -63,3 +63,14 @@ def test_the_guard_speaks_under_grad():
     assert jax.grad(final_heat)(1.) == 0
     with pytest.raises(FloatingPointError, match=r"step 0.*w.*dt"):
         jax.grad(final_heat)(30.)
+
+
+def test_a_refused_step_is_a_value_error_under_grad():
+    """There the parameters, and so the limit, cannot be printed."""
+    config, params, state = cases.box(1., cells=5)
+
+    def final_heat(ra):
+        return jax.numpy.mean(run(on_jax(state), config, params._replace(ra=ra), .05, 1).state.b)
+
+    with pytest.raises(ValueError, match=r"dt must be > 0.*diffusion"):
+        jax.grad(final_heat)(1.)

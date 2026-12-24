@@ -7,7 +7,7 @@ from climt_fv.benard import BoussinesqConfig, divergence, project
 from tests.benard_helpers import random_wind
 
 
-@pytest.mark.parametrize("shape", ((8, 6, 10), (8, 1, 9), (5, 7, 1)))
+@pytest.mark.parametrize("shape", ((8, 6, 10), (8, 1, 9), (5, 7, 1), (1, 6, 10)))
 @pytest.mark.parametrize("hydrostatic", (False, True))
 def test_projection_leaves_no_divergence(shape, hydrostatic):
     config = BoussinesqConfig(shape, size=(2., 1.5), hydrostatic=hydrostatic)
@@ -15,9 +15,23 @@ def test_projection_leaves_no_divergence(shape, hydrostatic):
     out = project(u, v, w, config)
     assert [a.shape for a in out] == [u.shape, v.shape, w.shape]
     assert np.max(abs(divergence(*out, config))) < 1e-12
-    assert np.all(out[2][[0, -1]] == 0) or hydrostatic and np.max(abs(out[2][-1])) < 1e-13
+    assert np.all(out[2][[0, -1]] == 0)
+    if hydrostatic:                                    # one pressure per column
+        for removed in (u - out[0], v - out[1]):
+            np.testing.assert_allclose(removed, np.broadcast_to(removed[:1], removed.shape), atol=1e-13)
     for a, b in zip(project(*out, config), out):       # nothing left to remove
         np.testing.assert_allclose(a, b, atol=1e-12)
+
+
+@pytest.mark.parametrize("shape", ((8, 6, 10), (1, 6, 10)))
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_projection_takes_leading_batch_axes(shape, hydrostatic):
+    config = BoussinesqConfig(shape, size=(2., 1.5), hydrostatic=hydrostatic)
+    winds = [random_wind(shape, seed) for seed in range(3)]
+    got = project(*(np.stack(a) for a in zip(*winds)), config)
+    for member, wind in enumerate(winds):
+        for a, b in zip(got, project(*wind, config)):
+            np.testing.assert_allclose(a[member], b, rtol=0, atol=1e-13)
 
 
 def test_pressure_does_no_work():
@@ -38,7 +52,9 @@ def test_config_is_hashable_and_holds_tuples():
 @pytest.mark.parametrize("field, value", (("shape", (8, 6)), ("shape", (8, 0, 4)), ("shape", (8, 6.5, 4)),
                                           ("size", (1., 0.)), ("size", (1.,)), ("scalar_scheme", "upwind2"),
                                           ("momentum_scheme", "spectral"), ("limiter", "tvd"), ("lower", "wall"),
-                                          ("slip", (True,))))
+                                          ("slip", (True,)), ("shape", 8), ("shape", "abc"), ("size", 2.),
+                                          ("size", ("a", 1.)), ("size", None), ("slip", True), ("slip", ("free", 0)),
+                                          ("hydrostatic", "no"), ("hydrostatic", None), ("moist", 1)))
 def test_config_names_the_bad_field(field, value):
     with pytest.raises(ValueError, match=field):
         BoussinesqConfig(**{"shape": (8, 6, 10), field: value})

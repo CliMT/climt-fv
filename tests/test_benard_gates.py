@@ -59,7 +59,10 @@ def test_no_convection_below_onset(hydrostatic):
     ({"ra": 2e3, "hydrostatic": True}, cases.REFERENCES["nusselt_hydrostatic"].value)),
     ids=("air", "full", "hydrostatic"))
 def test_nusselt_number_converges(case, reference):
-    """At second order, so that the values on 16 and 32 levels extrapolate to the spectral one."""
+    """At second order, so that the values on 16 and 32 levels extrapolate to the spectral one.
+
+    The factor 1/3 is that of halving the spacing. It is exact in z, but not in x where the number of columns does not
+    double (from 32 to 65, not 64, at wavenumber 3.117); the effect on the extrapolated value is at most 2e-4."""
     coarse, fine = (steady(levels=levels, **case)[-1]["nusselt_lower"] for levels in (16, 32))
     extrapolated = fine + (fine - coarse) / 3
     assert abs(extrapolated / reference - 1) < 1e-3

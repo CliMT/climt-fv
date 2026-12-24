@@ -153,7 +153,7 @@ def test_budgets_close_at_an_instant(scheme, lower, hydrostatic):
 
 
 @both_plates
-@every_scheme
+@pytest.mark.parametrize("scheme", [pytest.param(s, marks=pytest.mark.slow) if s == "weno5z" else s for s in SCHEMES])
 def test_water_and_static_energy_close(scheme, lower):
     config, params, state = cases.rainy(2e6, .38, scheme=scheme, lower=lower)
     dt = max_stable_dt(config, params)
@@ -195,6 +195,23 @@ def test_the_nusselt_numbers_of_dry_air_count_the_difference_between_the_plates(
         assert scaled[name] == pytest.approx(terms[name], rel=1e-11), name
 
 
+def test_the_nusselt_numbers_of_a_bulk_surface_at_rest():
+    """m = b + gamma q lies on the steady line, so that it stays there whatever the rain does. The drop across the lower
+    plate, flux/exchange, takes up part of m_lower - m_upper, and the Nusselt numbers are not 1."""
+    config, params, state = column(1e3, .38, 8, lower="bulk")
+    kappa, exchange, dz = 1e3**-.5, params.exchange, 1 / 8
+    m_lower, m_upper = (b + .38 * q for b, q in ((params.b_lower, params.q_lower), (params.b_upper, params.q_upper)))
+    flux = (m_lower - m_upper) / (1 / exchange + (1 - dz / 2) / kappa)
+    m = m_lower - flux / exchange - flux / kappa * (heights(config) - dz / 2)
+    state = state._replace(b=m - .38 * state.q)
+    dt = max_stable_dt(config, params)
+    terms = budget(state, run(state, config, params, dt, 10).state, config, params, 10 * dt)
+    expected = 1 / (kappa / exchange + 1 - dz / 2)
+    assert expected == pytest.approx(.39704, abs=5e-6)
+    for name in ("nusselt_lower", "nusselt_upper"):
+        assert terms[name] == pytest.approx(expected, rel=1e-12), name
+
+
 # The time step
 
 def test_condensation_time_limits_the_step():
@@ -207,13 +224,17 @@ def test_condensation_time_limits_the_step():
     assert "tau" not in str(error.value) and "advection" in str(error.value)
 
 
-def test_a_step_inside_the_limit_settles():
-    """Rain warms the air and so raises saturation: the excess of q decays at (1 + alpha gamma q_s)/tau, not at 1/tau.
-    Above the limit q jumps across saturation at every step, which no budget and no guard would show."""
-    config, params, state = column(1e3, .38, 8, tau=.005)
-    limit = 2.5 * .005 / (1 + 3 * .38)
+@pytest.mark.parametrize("ra", (100., 300., 1e3))
+def test_a_step_inside_the_limit_settles(ra):
+    """Rain warms the air and so raises saturation: the excess of q decays at (1 + alpha gamma q_s)/tau, not at 1/tau,
+    and diffusion, on the same negative real axis, adds its rate to that. Above the limit q jumps across saturation at
+    every step, which no budget and no guard would show."""
+    tau = .005 if ra == 1e3 else .05
+    config, params, state = column(ra, .38, 8, tau=tau)
+    diffusion = 4 * ra**-.5 * 8**2                                # nu = kappa, and only z has more than one cell
+    limit = 2.5 / (diffusion + (1 + 3 * .38) / tau)
     assert max_stable_dt(config, params, safety=1.) == pytest.approx(limit, rel=1e-14)
-    for dt in (1.01 * limit, 2.49 * .005):
+    for dt in (1.01 * limit, 2.49 * tau):
         with pytest.raises(ValueError, match="tau"):
             run(state, config, params, dt, 1)
 
@@ -300,7 +321,7 @@ def test_rest_state_is_a_straight_line():
 
 def moist_growth(ra, levels=24, dt=1.25e-3, scheme="centred2"):
     """Growth rates over t = 50 to 55 and 55 to 60 of one wave of 1e-8 in b on the state at rest, which is spun up as a
-    single column for 120 time units at Ra 1e3 and 20 at ``ra``. dt must stay below 1.59 tau."""
+    single column for 120 time units at Ra 1e3 and 20 at ``ra``. dt must stay below ``max_stable_dt``, about 1.5 tau."""
     case = {"gamma": .19, "beta": 1.1, "tau": 1e-3, "levels": levels, "slip": (False, True), "scheme": scheme}
     single, params, still = column(ra, **case)
     config, _, state = cases.rainy(ra, wavenumber=2.68, **case)
@@ -325,28 +346,35 @@ def test_moist_onset_matches_the_published_one():
     """The halves of the window agree, so that a run whose condensation oscillates cannot pass.
 
     Centred faces, as in the other comparisons with linear theory: the face value of an upwind scheme jumps where w
-    changes sign, so the buoyancy force of a small wave is not proportional to it, however small."""
-    numbers = (1.4e4, 1.8e4)
+    changes sign, so the buoyancy force of a small wave is not proportional to it, however small.
+
+    The growth rate is curved in Ra, so the zero of the straight line between two of them lies too high: by linear
+    theory, 181 between 1.4e4 and 1.8e4 and 26 between the two used here. On 24 levels the zero is at 15583, 0.1 %
+    below the published 1.56e4; the tolerance is 0.5 %."""
+    numbers = (1.5e4, 1.65e4)
     rates = [moist_growth(ra) for ra in numbers]
     for first, second in rates:
         assert abs(second / first - 1) < 1e-3
     below, above = (np.mean(pair) for pair in rates)
     assert below < 0 < above
     critical = np.interp(0., (below, above), numbers)
-    assert abs(critical / cases.REFERENCES["moist_critical_ra"].value - 1) < .02
+    assert abs(critical / cases.REFERENCES["moist_critical_ra"].value - 1) < .005
 
 
 @pytest.mark.slow
 @pytest.mark.jax
 def test_published_case_is_stable_as_printed():
     """gamma = 0.19 is the value printed by Vallis, Parker and Tobias (2019); Oishi and Brown (2025, appendix B) found
-    that the published runs were effectively at 0.293. The energy of the convecting run varies between 3e-5 and 4e-4,
-    that of the other one falls."""
+    that the published runs were effectively at 0.293. At 0.19 the kinetic energy decays, from 3e-6 at t = 200 to 2e-7
+    at t = 250; that of the convecting run varies between 3e-5 and 4e-4."""
     energy = {}
     for gamma in (.19, .38):
-        config, params, state = cases.rainy(2e6, gamma)
-        dt = max_stable_dt(config, params)
-        after = run(on_jax(state), config, params, dt, int(np.ceil(250 / dt))).state
-        energy[gamma] = float(kinetic_energy(after, config))
-    assert energy[.19] < 1e-6
-    assert energy[.38] > 1e-5
+        config, params, now = cases.rainy(2e6, gamma)
+        now, dt = on_jax(now), max_stable_dt(config, params)
+        for time, span in ((200, 200.), (250, 50.)):
+            steps = int(np.ceil(span / dt))
+            now = run(now, config, params, span / steps, steps).state
+            energy[gamma, time] = float(kinetic_energy(now, config))
+    assert energy[.19, 250] < .5 * energy[.19, 200]
+    assert energy[.19, 250] < 1e-6
+    assert energy[.38, 250] > 1e-5
