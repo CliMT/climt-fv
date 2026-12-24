@@ -5,6 +5,42 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
+  doubly periodic box, hydrostatic or not, dry or with vapour that rains out,
+  the Rainy-Benard model of Vallis, Parker and Tobias (2019).
+  ``BoussinesqConfig`` holds the grid and the switches, ``BoussinesqParams``
+  the physical parameters. ``tendency`` returns a ``BoussinesqState`` whose
+  ``BoussinesqLedger`` has every term of the budgets of heat, water and energy,
+  the kinetic energy lost to the face values included; the budgets close to
+  round-off in space for every scheme. ``project`` removes the ``divergence``
+  of a wind exactly for the discrete operators. With ``lower="bulk"`` a bulk
+  formula replaces diffusion of b and q at the lower plate. The limiter
+  "positive" acts on q only, and the scheme ``weno5js`` is refused, because it
+  needs an ``eps`` that the configuration does not hold. Also ``step``,
+  ``saturation``, ``kinetic_energy`` and ``potential_energy``.
+* **Added** — ``climt_fv.benard.run``, on the shared run loop, and
+  ``max_stable_dt``. They raise ``ValueError`` naming a parameter that is out
+  of its range, and ``run`` one naming the limits that a step exceeds:
+  advection, and diffusion and condensation together. A wind that outgrows the
+  step, or a field that is not finite, stops the run with the step's number.
+  ``jax.grad`` with respect to the parameters works. ``budget`` returns the
+  heat, water and energy that the ledger leaves unexplained, and Nusselt
+  numbers, in moist air those of b + gamma q.
+* **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box`` and ``rainy``,
+  two-dimensional moist convection, and ``REFERENCES``, growth rates, critical
+  Rayleigh numbers and Nusselt numbers, each a ``Reference`` with its source.
+* **Added** — ``scripts/experiments/benard_stress_test.py`` runs dry or rainy
+  convection with a scheme, hydrostatic or not, and prints a table of the
+  kinetic energy that each scheme takes out (in z, and in x and y), the winds,
+  the Nusselt numbers and the errors of the budgets.
+  ``docs/benard_hierarchy.md`` holds the table for six choices of scheme and
+  says what it shows and what it does not. Below the onset of convection a weak
+  flow remains with upwind faces, and with the limiter "monotone" on centred
+  ones: compare with linear theory on centred faces without a limiter.
+* **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
+  on the faces that the method-of-lines fluxes advect: the mass flux times the
+  value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
+  the mean of the two edge values, and on walls it is 0.
 * **Added** — ``climt_fv.driver``, the run loop shared by the models: ``run``,
   ``RunResult``, ``check_schedule`` and ``stop_points``.
 * **Added** — ``climt_fv.cgrid``, C-grid operators with metrics for Cartesian
@@ -30,10 +66,22 @@ Unreleased
   model's grid.
 * **Added** — ``AGENTS.md``, the rules for adding to climt-fv: layers and
   imports, one place for each thing, testing tiers and the refactor rule.
+* **Added** — ``docs/horizontal_grids.md``, what latitude-longitude, hexagonal
+  and cubed-sphere grids can conserve, derived and checked by
+  ``tests/test_docs.py``, which runs the page's code.
+* **Added** — ``docs/sphere_gate.md``, tests of the angular-momentum scheme on
+  the sphere: the rows next to the poles, the polar filter, noise near the
+  grid scale and thin layers. Its code runs in the tests and needs JAX. The
+  3-D prototype has the polar filter in both forms, on the velocity and on the
+  mass flux with the lost work returned as heat.
 * **Added** — flake8 settings in ``setup.cfg``; the code, tests, examples and
   scripts pass them.
 * **Added** — a GitHub Actions workflow: lint and the fast tests, with and
   without JAX, on pull requests; the slow tests daily and on demand.
+* **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
+  tests of its reductions and conservation laws. ``docs/dycore_equations.md``
+  derives them step by step; its code blocks run in the tests. No model code
+  yet.
 * **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over
   each face, not its value at one point, and ``courant_x``, ``courant_y`` and
   ``grids`` departure points interpolate the wind at higher order, also next to
@@ -51,6 +99,9 @@ Unreleased
   names, signatures and results (to round-off) are the same.
 * **Changed** — ``tests`` is a regular package, so ``tests.helpers`` imports
   even when another installed package also ships a ``tests`` package.
+* **Fixed** — ``climt_fv.flux.upwind_flux`` with one cell on a bounded axis
+  returns its two faces, which carry nothing. It returned an empty array, and
+  so did ``mol_tendency``. Results for two or more cells are the same.
 
 0.2.0
 -----
