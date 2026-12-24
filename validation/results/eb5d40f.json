@@ -1,0 +1,77 @@
+[
+ {
+  "bar": {
+   "suite": "2",
+   "test": "2b",
+   "quantity": "q1_l1",
+   "resolution_deg": 2.0,
+   "cn": null,
+   "variant": "sp",
+   "time": "24 h",
+   "value": 0.181,
+   "better": "lower",
+   "tolerance": "rel:1e-3",
+   "source": "Kent et al. 2014 Table 6, l1, 2\u00b0"
+  },
+  "ours": 0.25540414318269955,
+  "verdict": "fail",
+  "cmax": {
+   "x": 0.16097300996489478,
+   "y": 0.7426342867834529,
+   "z": 0.7460906786125985
+  },
+  "steps": 96,
+  "dt": 900.0,
+  "wall_s": 240.46785587491468
+ },
+ {
+  "bar": {
+   "suite": "2",
+   "test": "2b",
+   "quantity": "q1_l2",
+   "resolution_deg": 2.0,
+   "cn": null,
+   "variant": "sp",
+   "time": "24 h",
+   "value": 0.2047,
+   "better": "lower",
+   "tolerance": "rel:1e-3",
+   "source": "Kent et al. 2014 Table 6, l2, 2\u00b0"
+  },
+  "ours": 0.2664430280431662,
+  "verdict": "fail",
+  "cmax": {
+   "x": 0.16097300996489478,
+   "y": 0.7426342867834529,
+   "z": 0.7460906786125985
+  },
+  "steps": 96,
+  "dt": 900.0,
+  "wall_s": 240.46785587491468
+ },
+ {
+  "bar": {
+   "suite": "2",
+   "test": "2b",
+   "quantity": "q1_linf",
+   "resolution_deg": 2.0,
+   "cn": null,
+   "variant": "sp",
+   "time": "24 h",
+   "value": 0.4705,
+   "better": "lower",
+   "tolerance": "rel:1e-3",
+   "source": "Kent et al. 2014 Table 6, linf, 2\u00b0"
+  },
+  "ours": 0.5612416699100645,
+  "verdict": "fail",
+  "cmax": {
+   "x": 0.16097300996489478,
+   "y": 0.7426342867834529,
+   "z": 0.7460906786125985
+  },
+  "steps": 96,
+  "dt": 900.0,
+  "wall_s": 240.46785587491468
+ }
+]
