@@ -49,7 +49,7 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 
 ## What an app exposes
 
-`Config`/`Params` and `State` types; `cases.<name>(...) -> (config, params, state)`; `tendency`, `step`,
+`Config`/`Params` and `State` types; `cases.<name>(...) -> (config, params, state)` (the dycore's: `(config, planet, column, state)`); `tendency`, `step`,
 `max_stable_dt`; `run`, a thin call into the shared run loop; budget and error diagnostics; `estimate` of cost and
 memory. Errors say what failed, where, and what to change.
 

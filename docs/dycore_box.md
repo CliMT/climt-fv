@@ -10,8 +10,8 @@ energy, and one rule, the same for every process, turns this into the rates of c
     T dS/dt = energy brought − (derivative of the energy with mass) × mass brought − (derivative with water) × water brought − work done on the winds
 
 S is the layer's mass × σ, with σ = c_p ln(T/T₀) − R ln(p/p₀), so T dS is the heat the layer gains. **This is an identity:** the energy of the air changes by exactly
-the stated energy. The principle is not new: Simmons and Burridge (1981) already choose the pressure force to conserve angular momentum and then the thermodynamic equation
-to conserve energy.
+the stated energy. The principle is not new: Tort, Dubos and Melvin (2015) credit Simmons and Burridge (1981) with both budgets, of angular momentum and of energy, for
+the hydrostatic primitive equations (the 1981 paper has not been read here).
 
 The equations are derived in [the equation set](superpowers/specs/2026-12-23-dycore-equation-set.md), and the scores are in [the vertical slice](vertical_slice.md).
 The blocks below run in order in one Python session, on NumPy (`tests/test_docs.py`). The times are in seconds, everything else in SI units.
@@ -41,29 +41,42 @@ A process is a function `processes(state, t, config, planet, column) -> Sources`
 horizontal area (kg/m²/s), and a constructor in `climt_fv.dycore.sources` turns it into what arrives. Here vapour above saturation condenses over 600 s and rains out
 within the step (`raining_out`). The saturation formula is this example's choice, not part of the dycore.
 
+Write a process over the state's own array module, `xp = namespace(...)`: NumPy for a NumPy state, `jax.numpy` for a JAX one, where `run` compiles it. A call of `np.` on the
+state fails under JAX.
+
 **Do not divide by the vapour or by the relative humidity.** Third-order faces can make the vapour slightly negative in very dry air; the budgets do not mind, but a
 process that divides by it can run to infinity (equation set, section 6). Below, the rate is clipped at zero.
 
 ```python
+from climt_fv._xp import namespace
 from climt_fv.dycore.sources import raining_out
 
 
 def rain(state, config, planet):
     """(sources, fallen): vapour above saturation condenses over 600 s and falls to the ground."""
+    xp = namespace(state.mass)
     depth = state.z[:-1] - state.z[1:]
     p, T = thermo.pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
-    saturation_pressure = 611. * np.exp(thermo.latent_heat(273.15, planet) / planet.r_vap * (1 / 273.15 - 1 / T))
+    saturation_pressure = 611. * xp.exp(thermo.latent_heat(273.15, planet) / planet.r_vap * (1 / 273.15 - 1 / T))
     ratio = planet.r_dry / planet.r_vap
     saturation = ratio * saturation_pressure / (p - (1 - ratio) * saturation_pressure)     # mass fraction
-    excess = np.maximum(state.water[0] / state.mass - saturation, 0.)
+    excess = xp.maximum(state.water[0] / state.mass - saturation, 0.)
     return raining_out(state.mass * excess / 600., state, config, planet)
 
 
 def processes(state, t, config, planet, column):
     return rain(state, config, planet)[0]
+
+
+config, planet, column, state = cases.bubble(500., humidity=.008)      # moist: vapour 0.008 everywhere
+dt = 60. / np.ceil(60. / max_stable_dt(state, config, planet))
+end = run(state, config, planet, column, dt, round(60. / dt), processes=processes).state
+lost = totals(state, config, planet, column).mass - totals(end, config, planet, column).mass
+print(f"after 60 s: {lost:.3f} kg/m2 has rained out")
+assert lost > 0
 ```
 
-`run` takes `processes` as it is. To write a budget you also need what reached the ground (`Fallen`), so step by hand: `step` holds the sources from the start of the
+To write a budget you also need what reached the ground (`Fallen`), so step by hand: `step` holds the sources from the start of the
 step, and so does the sum below. The box means are per unit area (J/m², kg/m²).
 
 ```python
@@ -158,7 +171,7 @@ print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s
       f"{max_stable_dt(state, wide, planet, safety=1.):.2f} s with cells of 100 km")
 ```
 
-So about 1 s for layers of 400 m, however wide the cells. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
+So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
 hydrostatic model (`nonhydrostatic=False`) has no vertical limit.
 
 ## Scores
@@ -166,8 +179,8 @@ hydrostatic model (`nonhydrostatic=False`) has no vertical limit.
 Measured, and held by `tests/test_dycore_gates.py`; the tables, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4.
 
 - **Waves** under the lid, against a linear solution: the error of T′ falls 3.3 to 4.1 times per halving of the grid.
-- **Air at rest over a 1000 m hill** for 3 hours: the largest false wind is 0.63 m/s hydrostatic and 0.51 m/s not, with 10 layers.
-- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 433 m at 400 m spacing and 15 479 m at 200 m, inside the published 14 533 to 17 070 m.
+- **Air at rest over a 1000 m hill** with 10 layers: the largest false wind after 1 and 3 hours is 0.82 and 0.63 m/s hydrostatic, 0.56 and 0.51 m/s not.
+- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 433 m at 400 m spacing and 15 479 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
 - **Two checks fail** and are marked as expected failures: the front at 200 m is not within 100 m of the prototype's, and with rain the energy remainder does not fall more than
   fivefold at half the step (it is first order, as above).
 

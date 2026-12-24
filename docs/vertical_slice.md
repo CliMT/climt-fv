@@ -113,7 +113,7 @@ faces and a hill of 100 m made no difference. The hydrostatic model was fine.
 2. *Undamped sound, to be cured by a little damping.* No: a bulk viscosity, which sees nothing but sound, slows the growth when small and speeds it up in proportion when larger.
 3. *The exchange of mass between layers.* Yes: without it the growth is gone.
 
-**The mechanism.** Mass W (positive downward) crosses an interface to keep the layers on the coordinate. No air moves; only the labels do. The prototype moved the interface by +W/ρ, along with the mass. The layers' mass
+**The mechanism.** Mass W (positive downward) crosses an interface to keep the layers on the coordinate. No air moves; only the labels do. The prototype moved the interface by +W/ρ: up, while W crosses it downward. The layers' mass
 and entropy change by their own differences, and the depth those need for balance is not quite the depth that +W/ρ gives. So relabelling leaves the
 column slightly out of balance, and W, which is a sum over the divergence of the whole column, drives sound. The hydrostatic model works out z from the balance and cannot make this error.
 That it is this mismatch, and not something else in the exchange, is what the next step tests.
@@ -181,7 +181,8 @@ The models of Straka et al. put the front between 14 533 and 17 070 m, as quoted
 ### The package beside the prototype
 
 The package (`climt_fv/dycore`, `tests/test_dycore_gates.py`; `-s` prints the scores) is not the prototype: its advection of momentum and w uses the whole third-order
-face value, and its balanced exchange uses g − lift (section 3).
+face value, and its balanced exchange uses, in place of g, g minus the mean of (∂H/∂z)/m_i over the layer's two
+interfaces (section 3).
 
 **Waves,** same grids as above:
 
