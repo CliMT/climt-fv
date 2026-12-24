@@ -113,8 +113,8 @@ faces and a hill of 100 m made no difference. The hydrostatic model was fine.
 2. *Undamped sound, to be cured by a little damping.* No: a bulk viscosity, which sees nothing but sound, slows the growth when small and speeds it up in proportion when larger.
 3. *The exchange of mass between layers.* Yes: without it the growth is gone.
 
-**The mechanism.** Mass W crosses an interface downward to keep the layers on the coordinate. No air moves; only the labels do. The prototype moved the interface by −W/ρ. The layers' mass
-and entropy change by their own differences, and the depth those need for balance is not quite the depth that −W/ρ gives. So relabelling leaves the
+**The mechanism.** Mass W (positive downward) crosses an interface to keep the layers on the coordinate. No air moves; only the labels do. The prototype moved the interface by +W/ρ, along with the mass. The layers' mass
+and entropy change by their own differences, and the depth those need for balance is not quite the depth that +W/ρ gives. So relabelling leaves the
 column slightly out of balance, and W, which is a sum over the divergence of the whole column, drives sound. The hydrostatic model works out z from the balance and cannot make this error.
 That it is this mismatch, and not something else in the exchange, is what the next step tests.
 
@@ -135,11 +135,11 @@ assert sp.simplify(sp.expand_log(D(depth, tau) / depth - rate, force=True)) == 0
 ```
 
 **Out of balance this ṗ is not right.** Relabelling moves no air, so the pressure in the middle of a layer changes by −½(W_above + W_below) ∂p/∂m, with m the mass above. That is
-−½g(W_above + W_below) in balance only. Otherwise ∂p/∂m = g − (∂H/∂z)/m_i, with ∂H/∂z the vertical force on an interface of mass m_i, so the package (`climt_fv/dycore/motion.py`) replaces g by g minus the mean of
-that force per unit mass over the layer's two interfaces. With g alone z would drift from the air it belongs to by a relative (∂H/∂z)/(g m_i), however thin the layers. At rest the force is zero and the
+−½g(W_above + W_below) in balance only. Otherwise ∂p/∂m = g − (∂H/∂z)/m_i, with ∂H/∂z the derivative of the energy with the height of an interface of mass m_i (−∂H/∂z is the upward force on it), so the package (`climt_fv/dycore/motion.py`) replaces g by g minus the mean of
+(∂H/∂z)/m_i over the layer's two interfaces. With g alone z would drift from the air it belongs to by a relative (∂H/∂z)/(g m_i), however thin the layers. At rest the derivative is zero and the
 two agree, so the growth rates here hold for both. The prototype's scores in section 4 were made with the balanced form.
 
-The interfaces follow by adding up from the ground. The energy that this adds, compared with −W/ρ, is ∂H/∂z times the difference. It vanishes in balance, and goes with the returned heat, so
+The interfaces follow by adding up from the ground. The energy that this adds, compared with +W/ρ, is ∂H/∂z times the difference. It vanishes in balance, and goes with the returned heat, so
 the energy budget stays exact: *measured* 4×10⁻¹⁷ of its terms on squares and 2×10⁻¹⁷ on hexagons, over hills (`damping_energy.py`).
 
 With it **no mode grows in any of eight configurations**, with or without viscosity (at most 3×10⁻¹¹ per hour).
@@ -177,6 +177,46 @@ With the repairs every error falls by 3.6 to 4.0 at the last halving, and the fi
 | lowest θ′ | −8.56 K | −9.28 K |
 
 The models of Straka et al. put the front between 14 533 and 17 070 m, as quoted by later papers ([arXiv:2302.04836](https://arxiv.org/abs/2302.04836) and its follow-ups); I have not read the original. Those models have a rigid lid at 6.4 km. The two halves are mirror images to 10⁻¹² K.
+
+### The package beside the prototype
+
+The package (`climt_fv/dycore`, `tests/test_dycore_gates.py`; `-s` prints the scores) is not the prototype: its advection of momentum and w uses the whole third-order
+face value, and its balanced exchange uses g − lift (section 3).
+
+**Waves,** same grids as above:
+
+| | T′ | u | w |
+|---|---|---|---|
+| hydrostatic | 0.100, 0.028, 0.0068 | 0.133, 0.039, 0.010 | – |
+| non-hydrostatic | 0.078, 0.023, 0.0064 | 0.113, 0.039, 0.011 | 0.256, 0.111, 0.030 |
+
+**Air at rest** over the same hill, 10 layers, largest wind after 1 and 3 hours: 0.82, 0.63 m/s hydrostatic; 0.56, 0.51 m/s non-hydrostatic.
+
+**Density current,** after 900 s. The face value of a momentum component u on a face, upwind of which the flux F points, can be written as
+
+    package:            u_face = (u₋₁ + u₀)/2 + (fourth-order mean − second-order mean) + sign(F) (u₁ − 3u₀ + 3u₋₁ − u₋₂)/12
+    dissipative only:   u_face = (u₋₁ + u₀)/2 + sign(F) (u₁ − 3u₀ + 3u₋₁ − u₋₂)/12
+
+with u₋₁, u₀ the cells on the two sides of the face. The first is third-order upwind; the second, the prototype's, keeps only its damping part on top of the plain mean.
+The second column of each pair was run by patching it into the package in a scratch script (not committed).
+
+| spacing | front, package | front, dissipative only | lowest θ′, package | lowest θ′, dissipative only |
+|---|---|---|---|---|
+| 400 m | 15 433 m | 15 131 m | −9.74 K | −8.50 K |
+| 200 m | 15 479 m | 15 289 m | −10.36 K | −9.24 K |
+| 100 m | 15 345 m | 15 289 m | −9.69 K | −9.38 K |
+| 50 m | 15 278 m | 15 265 m | −9.59 K | −9.53 K |
+
+*Shows:* the two forms approach each other (fronts 302, 190, 56, 13 m apart), so their gap at 200 m is a truncation error, not two limits, as far as these grids go.
+*Does not show:* a converged front (the package still moves by 67 m from 100 to 50 m, and neither sequence is monotone), or that either form is more accurate on coarse grids (at
+200 m the dissipative one is nearer the 50 m values, and why was not looked into). The lid is a surface of constant pressure, where the published one is rigid, and the
+time-step error was not separated. The check |front at 200 m − 15 289 m| < 100 m therefore fails, and is marked as an expected failure.
+
+**Condensation at a prescribed rate** (warm bubble, 600 s): mass and vapour lost equal the sink to round-off. The energy not accounted for by what the process stated is
+−1.75 and −0.39 J/m² (rain to the ground, at the full and half step; ratio 4.5) and −1.59 and −0.32 J/m² (vapour that leaves; ratio 5.1), against 3.7×10⁶ and 3.8×10⁶ J/m² stated. The sources are held over a step, so this part of the
+error is first order, and the ratio tends to 2 at short steps. The bar of more than fivefold fails for rain, and is marked as an expected failure.
+
+**Hexagons and squares** of equal cell area (warm bubble, 300 s): largest w 12.15 and 12.08 m/s.
 
 ## 5. What this does not show
 

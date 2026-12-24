@@ -573,6 +573,34 @@ a slice with a prescribed condensation sink. Gate: the gravity-wave error conver
 conserved to round-off; the hydrostatic run reproduces the hydrostatic linear solution; with the sink, the column
 mass loss equals the integrated sink to round-off and the energy and momentum budgets close with the sink terms.
 
+*Record, 2026-12-24, first plan of phase 2 (the box with explicit time steps).* Built: `climt_fv.planet`; `climt_fv.dycore` with `thermo`, `config` (squares,
+hexagons, a slice), `state`, `energy`, `motion`, `sources`, `model`, `budgets` and `cases.slice`; `docs/dycore_box.md` and `examples/density_current.py`.
+
+| Gate item | Result |
+|---|---|
+| Linear gravity wave | The waves are those of an isothermal atmosphere under a lid of constant pressure, not Skamarock & Klemp's channel (`docs/vertical_slice.md` §1). The error of T′ falls 3.3 to 4.1 times per halving, both models. |
+| Hydrostatic run against the hydrostatic linear solution | Within 1.25 times the prototype's error on three grids. |
+| Mass | Exact to round-off, with and without the sink. |
+| Budgets with the sink | Mass and vapour lost equal the integrated sink to round-off. The energy not accounted for is −1.75 J/m² of 3.7×10⁶ stated (rain) and falls 4.5 times at half the step; vapour that leaves, 5.1 times. |
+| Rest over a 1000 m hill, 3 h | 0.63 m/s hydrostatic, 0.51 m/s non-hydrostatic (bars 1.03 and 0.70). |
+| Density current | Front inside the published range at 400 and 200 m. |
+| Hexagons against squares | Largest w differs by 0.6 %. |
+
+What departs from the plan or the design:
+- *No `tridiagonal`, `vertical`, `acoustic` or `sink`.* `sources` takes the place of the sink: processes state mass, water, momentum and energy. The box has its own
+  lattices in place of `CartesianGrid`, since the energy argument is made on both squares and hexagons.
+- *Exchange of heights out of balance.* The plan, and `docs/vertical_slice.md` §3, change the pressure of a layer that exchanges mass by g₀ per unit mass crossing. The
+  package uses g₀ − lift, with lift = (∂H/∂z)/m_i, which equation (5) of the equation set (Dz/Dt = w) requires off balance; at rest the two are the same. The
+  equation set's §6 says "as the depth of a balanced column does" and needs the maintainer's approval to be reworded.
+- *Two gate checks are strict expected failures and await the maintainer's decision.* (1) |front at 200 m − 15 289 m| < 100 m: the package gives 15 479 m. 15 289 m is
+  the prototype's score with momentum faces that hold only the dissipative part of third-order upwind; the two forms give 15 278 and 15 265 m at 50 m
+  (`docs/vertical_slice.md` §4). Choices: keep the bar, take another reference, or the dissipative form. (2) The energy not accounted for falls more than fivefold at
+  half the step: 4.5 for rain. The sources are held over a step (§8), which is first order, so the ratio tends to 2. Choices: a bar that fits a first-order source, or
+  evaluating the sources at every stage. Vapour that leaves passes by 1 %, for the same reason.
+
+Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
+times longer steps. The Rayleigh–Bénard box can start on this box.
+
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.

@@ -19,22 +19,32 @@ Unreleased
 * **Added** — ``climt_fv.dycore.config``: ``face_mean``, ``layer_mean``,
   ``with_ground`` and ``to_layers``, which give amounts per face or per
   interface to layers.
+* **Added** — ``climt_fv.dycore.state``: ``DycoreState``, ``Column`` and
+  ``interface_mass``; and ``climt_fv.dycore.energy``: ``kinetic``,
+  ``total_energy``, its derivatives ``slopes`` (``Slopes``) and
+  ``balanced_heights``.
+* **Added** — ``climt_fv.dycore.motion.motion``, the rates of change by adiabatic
+  motion on squares or hexagons, hydrostatic or not, for any of the schemes:
+  mass, water, momentum and energy are exact in space.
 * **Added** — ``climt_fv.dycore.sources``, what a process brings to the air
   (``Sources``, with ``Sources.zero``, ``add`` and ``with_local_wind``), the one
   rule that turns it into rates of change (``source_rates``), and the sources of
   ``condensation``, ``falling`` rain, ``raining_out``, ``leaving`` vapour and
   vapour ``from_ground``; ``Fallen`` is what reaches the ground.
-* **Added** — ``climt_fv.dycore.state``: ``DycoreState``, ``Column`` and
-  ``interface_mass``; and ``climt_fv.dycore.energy``: ``kinetic``,
-  ``total_energy``, its derivatives ``slopes`` (``Slopes``) and
-  ``balanced_heights``.
 * **Added** — ``climt_fv.dycore.model``, the dycore in time: ``tendency``, the
   Wicker-Skamarock RK3 ``step``, the time-step limit ``max_stable_dt`` and the
   run loop ``run``; and ``climt_fv.dycore.budgets`` with ``totals`` and
   ``Totals``.
-* **Added** — ``climt_fv.dycore.motion.motion``, the rates of change by adiabatic
-  motion on squares or hexagons, hydrostatic or not, for any of the schemes:
-  mass, water, momentum and energy are exact in space.
+* **Added** — ``climt_fv.dycore.cases.slice``, the box cases ``wave``,
+  ``hill``, ``density_current`` and ``bubble``, the viscosity of the density
+  current, ``diffusion``, and the position of its ``front``.
+* **Added** — ``climt_fv.dycore`` exports ``DycoreConfig``, ``DycoreState``,
+  ``Column``, ``Planet``, ``Sources``, ``tendency``, ``step``, ``run``,
+  ``max_stable_dt``, ``totals``, ``balanced_heights`` and the modules
+  ``sources``, ``thermo`` and ``cases``.
+* **Added** — ``docs/dycore_box.md``, how to use the box and write a process
+  (its code runs in the tests); ``examples/density_current.py``; and the
+  package's scores beside the prototype's in ``docs/vertical_slice.md``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
@@ -78,8 +88,7 @@ Unreleased
   without JAX, on pull requests; the slow tests daily and on demand.
 * **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
   tests of its reductions and conservation laws. ``docs/dycore_equations.md``
-  derives them step by step; its code blocks run in the tests. No model code
-  yet.
+  derives them step by step; its code blocks run in the tests.
 * **Changed** — ``shallow_water.run`` steps through ``climt_fv.driver.run``;
   its signature and results are the same. ``shallow_water.RunResult`` is now
   ``climt_fv.driver.RunResult``.
@@ -87,9 +96,6 @@ Unreleased
   names, signatures and results (to round-off) are the same.
 * **Changed** — ``tests`` is a regular package, so ``tests.helpers`` imports
   even when another installed package also ships a ``tests`` package.
-* **Added** — ``climt_fv.dycore.cases.slice``, the box cases ``wave``,
-  ``hill``, ``density_current`` and ``bubble``, the viscosity of the density
-  current, ``diffusion``, and the position of its ``front``.
 
 0.2.0
 -----

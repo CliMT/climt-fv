@@ -1,0 +1,13 @@
+"""The names that climt_fv.dycore exports."""
+
+import climt_fv.dycore as dycore
+
+NAMES = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
+         "totals", "balanced_heights", "sources", "thermo", "cases"]
+
+
+def test_the_public_names_exist_and_are_listed():
+    assert sorted(dycore.__all__) == sorted(NAMES)
+    for name in NAMES:
+        assert hasattr(dycore, name), name
+    assert dycore.__experimental__
