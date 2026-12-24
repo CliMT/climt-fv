@@ -20,6 +20,9 @@ Unreleased
   ``interface_mass``; and ``climt_fv.dycore.energy``: ``kinetic``,
   ``total_energy``, its derivatives ``slopes`` (``Slopes``) and
   ``balanced_heights``.
+* **Added** — ``climt_fv.dycore.motion.motion``, the rates of change by adiabatic
+  motion on squares or hexagons, hydrostatic or not, for any of the schemes:
+  mass, water, momentum and energy are exact in space.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
