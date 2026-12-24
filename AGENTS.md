@@ -8,7 +8,7 @@ climt adapter follows [climt's AGENTS.md](https://github.com/CliMT/climt/blob/de
 ## Layers and imports
 
 ```
-apps:     shallow_water   lcs (on shallow_water's public API)   dycore
+apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   filters (polar)   planet
 core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity
 ```
@@ -86,5 +86,5 @@ test-only twin of the old code.
 ```bash
 PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q -m "not slow"   # fast suite
 PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q                 # everything
-conda run -n climt-dev python -m flake8 climt_fv tests examples scripts    # lint
+conda run -n climt-dev python -m flake8 climt_fv validation tests examples scripts    # lint
 ```

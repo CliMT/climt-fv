@@ -21,7 +21,7 @@ def upwind_flux(qL, qR, mass_flux, *, axis=-1, periodic):
     else:
         Mi = M[..., 1:-1]
         inner = xp.maximum(Mi, 0.0) * R[..., :-1] + xp.minimum(Mi, 0.0) * L[..., 1:]
-        zero = xp.zeros_like(inner[..., :1])
+        zero = xp.zeros_like(inner, shape=inner.shape[:-1] + (1,))  # inner is empty if there is one cell
         F = xp.concatenate([zero, inner, zero], axis=-1)
     return xp.moveaxis(F, -1, axis)
 
@@ -42,7 +42,7 @@ def upwind_value(qL, qR, mass_flux, *, axis=-1, periodic):
         below, above, M = R[..., :-1], L[..., 1:], M[..., 1:-1]
     value = xp.where(M > 0, below, xp.where(M < 0, above, 0.5 * (below + above)))
     if not periodic:
-        zero = xp.zeros_like(value[..., :1])
+        zero = xp.zeros_like(value, shape=value.shape[:-1] + (1,))  # value is empty if there is one cell
         value = xp.concatenate([zero, value, zero], axis=-1)
     return xp.moveaxis(value, -1, axis)
 

@@ -313,7 +313,7 @@ an O(Δt²) error per step, so O(Δt) over a run wherever the wind varies along 
 
     s_mid = s_k − ½·Δt·w(s_k),    s_d = s_k − Δt·w(s_mid),
 
-with w the face wind interpolated linearly between faces along the sweep: in cell index along a row, and, meridionally, the rate dσ/dt = v·cos φ/a interpolated linearly in latitude with φ_mid = φ_k − ½Δt·v_k/a. Its error is O(Δt³) per step. The wind is held constant over the step; with the time-centred wind (time level n + ½) the rule stays second order, because s_mid only needs to be accurate to O(Δt²). The grid's `courant` methods compute this, so the caller passes the step's effective wind as before. Measured on B5 (§8): deformational flow 1.01/1.27 → 1.27/2.32 (3.22 from L = 128 to 256); solid body across the pole 0.99/0.99 → 1.64/1.52. RK4 trajectories with 16 sub-steps give the same orders as the midpoint rule, so departure-point accuracy is no longer the limit. Evidence: `evidence/2026-12-13-b5-time-order/`.
+with w between faces a cubic in cell index along a row. Meridionally the rule is taken on the latitude, dφ/dt = v/a, with v a quadratic in latitude that leaves out the polar faces, and the swept area sin φ_k − sin φ_d is then exact. (Both changed after the first version, which interpolated w and v·cos φ linearly. That erred by O(Δt²) per step, and next to the poles it made the air mass drift.) Its error is O(Δt³) per step. The wind is held constant over the step; with the time-centred wind (time level n + ½) the rule stays second order, because s_mid only needs to be accurate to O(Δt²). The grid's `courant` methods compute this, so the caller passes the step's effective wind as before. Measured on B5 (§8): deformational flow 1.01/1.27 → 1.27/2.32 (3.22 from L = 128 to 256); solid body across the pole 0.99/0.99 → 1.64/1.52. RK4 trajectories with 16 sub-steps give the same orders as the midpoint rule, so departure-point accuracy is no longer the limit. Evidence: `evidence/2026-12-13-b5-time-order/`.
 
 **Properties that follow from the construction.**
 - **Constant q stays constant.** If q ≡ q₀, then F^q = q₀·F^m. The two-field update (§5.7.3) then returns exactly q₀ in any flow, divergent or not.
@@ -424,8 +424,10 @@ Every grid supplies:
 - **Metrics:** cell area A = a²Δλ(sin φ_{j+½} − sin φ_{j−½}); zonal face length a(φ_{j+½} − φ_{j−½}); meridional face length a·cos φ_edge·Δλ, which is zero at the poles.
   - The radius a may be an array that broadcasts over levels. A deep-atmosphere geometry is then a change of input, not of code: radius rᵢ at layer centres and r_{k+½} at interfaces, with vertical face areas r²·(solid angle). Milestone 1 tests only constant a.
 - **Winds.** The dycore's (u, v) at cell centres (A-grid) are interpolated to face-normal components on the C-grid:
-  - u to x-faces by 2nd- or 4th-order averaging in longitude;
-  - v to y-faces by 2nd- or 4th-order interpolation in latitude on the non-uniform spacing.
+  - u to x-faces by 2nd- or 4th-order averaging in longitude, then averaged in latitude over the face's span;
+  - v to y-faces by 2nd- or 4th-order interpolation in latitude on the non-uniform spacing, averaged in longitude over the face at 4th order.
+
+  Both are means over the face, because the swept area is the integral of the wind along it. A point value of u at the row's latitude is only first order where that latitude is off the middle of the row, as in the Gauss–Legendre polar rows. The divergence of a non-divergent flow then does not converge there.
 
   The grid then gives Courant numbers as swept area over cell area (§5.6.2): c = uΔt·L_z/A zonally, uniform along a row; and α = |v|Δt·L_m/A_upwind meridionally.
 - **Index space.** Reconstruction works in index space. Gaussian latitudes are close to uniform in φ, so this costs little accuracy horizontally. Vertical layers are not uniform in mass. There, mode 2 measures the swept region in mass, and the reconstruction stays in index space, as CM1 does on stretched grids.

@@ -97,7 +97,9 @@ Units: depth H, free-fall time, temperature difference between the plates. ν = 
 free-slip, each separately; b and q fixed, or a bulk flux V(b_s − b₁), V(q_s − q₁) at the lower one.
 
 **Discretisation.** C grid, b, q, p at centres, w on interfaces, level 0 at the bottom.
-- *Transport.* Flux form for everything, face values from `climt_fv.reconstruct`, any scheme and limiter.
+- *Transport.* Flux form for everything, face values from `climt_fv.reconstruct`, any scheme except `weno5js` (it needs
+  an `eps` that the configuration does not hold). Limiters act on b and q, not on the winds, and "positive" on q only,
+  because b has no sign.
 - *Buoyancy.* **The force on w uses the face value of b that the vertical flux of b uses.** Then buoyancy's work equals
   the potential energy lost with any scheme. *Measured* with third-order upwind faces: if the force uses the plain mean
   instead, energy goes missing: 41 % of the scheme's own dissipation in the full model, 3 % in the hydrostatic one.
@@ -216,6 +218,21 @@ fluxes, in W m⁻²:
 These are a comparison and not a test to round-off. Their microphysics has cloud water and snow, their wind has an imposed shear, their
 model lost 4.8 (dry) and 1.7 W m⁻² (moist), and they inferred the moistening term from the latent heat flux (their 21).
 
+*Measured, dry* (`lattice_runs.py equilibrium 40 20 0 1 128 40 4 upwind out.npz`: hydrostatic, 128 columns, no imposed shear), mean of days 20–40, entropy
+production × 298.15 K as in the table: sensible heat 108.9 W m⁻², radiation −111.6; production by the scheme's returned heat 9.3, by the ground warming the
+air 3.5, by friction 0.2, in all 12.9. On day 40 sensible heat (109.4) and radiation (−111.2) still differ by 1.8 W m⁻², so the run is close to
+equilibrium but not at it. The sensible heat is within 3 % of Pauluis & Held's 111.7. The production terms do not map one to one: theirs has an imposed shear and a
+subgrid diffusion of heat, ours has the scheme in place of both.
+
+*Measured, moist* (`lattice_runs.py equilibrium 60 20 1 1 128 40 4 upwind out.npz`: the same, with rain that falls and evaporates), mean of days 40–60, × 281.3 K: sensible heat
+20.8 W m⁻², latent 132.6, radiation −158.3; production by moistening 8.3, by falling rain 2.4, by the scheme's returned heat 1.7, by the ground warming the air 0.1, in all
+12.5. The run is **not at equilibrium**: the ground supplies 5 W m⁻² less than radiation takes, and the gap was not closing over the last 20 days. The moistening term equals
+Pauluis & Held's 8.3, which they inferred and this computes; their rain's drag is larger (3.7), as is their latent heat flux (143.3). With other microphysics and no equilibrium, one equal
+number is not a confirmation.
+
+Both runs are hydrostatic, so the growing sound mode of §8.1's warning is absent; but their third-order faces were first order next to the ground and the lid
+(`docs/vertical_slice.md` on branch `feature/dycore-box`), which adds to what the scheme dissipates and mixes there.
+
 ### 6.2 Squares or hexagons
 
 On a plane both grids are lattices: a cell's neighbours lie in two or three fixed directions, and each is a shift of the array.
@@ -275,16 +292,24 @@ published values where I have them.
 | Nu, Pr = 0.71, k = 3.117, Ra = 5×10³, 10⁴, 5×10⁴ | 2.11026, 2.65250, 4.1577 | 2.1103, 2.6525, 4.1577 extrapolated |
 | Nu, Pr = 1, k = 2π, full Ra = 10⁴ / hydrostatic Ra = 2×10³ | 2.26563 / 1.61238 | 2.2751 / 1.6175 at 48² |
 | the same from the *box*, density contrast 0.1, 24² | same | 2.319 / 1.658 |
-| moist critical Ra, α = 3, γ = 0.19, β = 1.1, upper plate free-slip | 1.56×10⁴ (Oishi & Brown 2025, reproduced) | 1.543×10⁴, 1.556×10⁴ at 12, 24 levels |
+| moist critical Ra, α = 3, γ = 0.19, β = 1.1, upper plate free-slip | 1.56×10⁴ (Oishi & Brown 2025, reproduced: 15599) | 15430, 15557 at 12, 24 levels, extrapolated 15600, from `climt_fv.benard` (see the last two traps) |
 | state at rest with rain: b + γq is a straight line | exact | 10⁻¹⁴ |
 | dilute − non-dilute, temperature | ∝ q | 104–123 K × q over q = 3×10⁻⁴ to 0.02 |
 
-Two traps found on the way:
+Four traps found on the way:
 - *Vallis et al.'s case γ = 0.19, β = 1.2 is stable with the plates as printed.* Oishi & Brown (2025, appendix B) found,
   with the authors, that the published runs were effectively at γ = 0.293. The prototype stays at rest at 0.19, as it
   should, and convects at 0.38.
 - *Oishi & Brown call their plates "standard" without naming them in the parts I read.* Their value needs a no-slip
   lower and a free-slip upper plate; with two no-slip plates it is 2.53×10⁴.
+- *Rain limits the step more than 2.5 τ says.* Rain at the rate (q − q_s)/τ also warms the air and so raises q_s, and the excess decays at (1 + αγq_s)/τ. The limit
+  is 2.5 τ/(1 + αγq_s): 1.6 τ for γ = 0.19 and 1.2 τ for γ = 0.38 at q_s = 1. Above it q jumps across saturation at every step but stays bounded, so neither the
+  budgets nor a check for infinities shows it. Diffusion damps in the same way, so the two rates add: Δt ≤ 2.5/(4 max(ν, κ)(1/Δx² + 1/Δy² + 1/Δz²) + (1 + αγq_s)/τ). The prototype's onset runs used 2 τ, so the
+  values first printed here, 1.543×10⁴ and 1.556×10⁴, came from an unstable step.
+- *The growth rate is curved in Ra.* Its zero, found on a straight line between Ra = 1.4×10⁴ and 1.8×10⁴, lies 181 too high, by linear theory (`onset.py`). With stable steps
+  that put the model at 15609 and 15738 for 12 and 24 levels, moving away from the reference as the grid was refined. Between 1.5×10⁴ and 1.65×10⁴ the error is 26. The values in the
+  table are corrected for it, and both brackets give them within 2. The condensation time, 10⁻³ here and 0 in the linear theory, does not matter: from 5×10⁻⁴ to 4×10⁻³
+  the onset moves by less than 0.1 %.
 
 **Negative controls.** Each must fail the test that the model passes. *Measured* cost in the non-dilute box, with 161 mm
 day⁻¹ of rain:
@@ -303,7 +328,8 @@ day⁻¹ of rain:
 - Third-order upwind faces at Ra = 10⁶ on 24³ cells dissipate 8 % as much as viscosity in the full model, but 26 % in
   the hydrostatic one. Hydrostatic convection grows fastest at short waves (free-slip, Ra = 10⁴: the third wave across
   the box, against the first in the full model), so it always works at the grid scale. The hydrostatic rung is the
-  harder test of a scheme.
+  harder test of a scheme. That holds in dry air. In the rainy case of `docs/benard_hierarchy.md` it does not: fifth-order
+  upwind faces go from taking 1.1 % of friction to giving 0.6 %, and weno5z takes about the same in both models.
 - **The loss to the scheme can be negative.** On grid noise every upwind-biased scheme takes energy out (40 of 40 random
   states each). In smooth flow the higher-order part of a face value does work of either sign, up to 0.6 % of the
   exchange for `upwind5` and `weno5z`. In the steady rolls `upwind3` adds 0.08 % of friction at Ra = 5×10⁴ on 32 levels.
@@ -337,6 +363,11 @@ heating: dh_core/dz = −(c/z)(h_core − h_around), h being moist static energy
 
 **The test that decides** (`entrainment.py`; two dimensions, three members, 5 hours). *Prediction, written before the results:* c changes more between 2 km and 500 m
 than between 40 % and 80 % humidity. If so, data at these spacings teach the grid's mixing and not the atmosphere's. The box is usable where the change on halving the spacing is well below the change with humidity.
+
+**Warning, 2026-12-24: these results are in doubt.** The dycore work found that the prototype's non-hydrostatic form has a growing sound mode, even at rest: with cells of 2 km
+and less, 5 to 21 e-foldings per hour in four of its set-ups, while every budget stays exact (`docs/vertical_slice.md`, section 3, on branch `feature/dycore-box`). The runs below are
+non-hydrostatic, last 5 hours and use 2 km, 1 km and 500 m. The growth depends on the grid spacing, which is just what the test varies, so the change of c with spacing may come from
+the mode and not from entrainment. Nobody has looked for the mode in these runs. Repeat them with the repaired prototype before using any number or conclusion of this section.
 
 *Results.* c, the range over the three members, and the height the core reaches:
 

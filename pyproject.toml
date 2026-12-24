@@ -14,7 +14,8 @@ dependencies = ["numpy>=1.22"]
 
 [project.optional-dependencies]
 jax = ["jax>=0.5"]
-test = ["pytest>=7", "scipy", "sympy"]
+test = ["pytest>=7", "scipy", "sympy", "netCDF4"]
+validation = ["netCDF4", "matplotlib"]
 
 [tool.setuptools.packages.find]
 include = ["climt_fv", "climt_fv.*"]
@@ -26,4 +27,6 @@ markers = [
     "jax: tests that need JAX",
     "slow: slow tests",
     "gate: published or analytic benchmarks, with the source of their bars",
+    "validation: full validation against published CAM-FV results (spec 2026-12-13)",
+    "validation_quick: coarsest-resolution subset of validation",
 ]
