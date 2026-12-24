@@ -19,39 +19,64 @@ from climt_fv.positivity import renormalise_outflow
 from climt_fv.reconstruct import edge_pairs
 
 
-def _limited_edges(q, grid, axis, scheme, limiter, eps, p):
+WALLS = ("lower_order", "extrapolate")
+
+
+def _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls):
     """Edge pair ``(qL, qR)`` of ``q`` along ``axis``: pad, reconstruct, limit."""
-    qp = grid.pad(q, axis)
-    qL, qR = edge_pairs(qp, scheme, axis=axis, open_cells=grid.open_cells(axis), eps=eps, p=p)
+    if walls not in WALLS:
+        raise ValueError(f"walls must be one of {WALLS}, got {walls!r}")
+    if walls == "extrapolate" and not grid.is_periodic(axis):
+        qp, open_cells = grid.pad(q, axis, extrapolate=True), None
+    else:
+        qp, open_cells = grid.pad(q, axis), grid.open_cells(axis)
+    qL, qR = edge_pairs(qp, scheme, axis=axis, open_cells=open_cells, eps=eps, p=p)
     return apply_limiter(qp, qL, qR, limiter, axis=axis)
 
 
-def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2):
+def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2, walls="lower_order"):
     """The value of ``q`` on the faces that ``mol_tendency`` advects.
 
     The upwind selection (``flux.upwind_value``) of the (limited) edge pair of
     ``q`` along ``axis``, so that ``mass_flux`` times it is the flux of
     ``mol_tendency`` with the same arguments. Where ``mass_flux`` is 0 it is
     the mean of the two edge values, and on the walls of a bounded axis it is
-    0. ``q`` is the mixing ratio, not the tracer mass."""
-    qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p)
+    0. ``q`` is the mixing ratio, not the tracer mass.
+
+    ``walls`` says how the order is kept, or not, next to the walls of a
+    bounded axis:
+
+    - "lower_order": the stencil shrinks to the cells between the walls. An
+      upwind or WENO scheme is first order where the flow leaves the cell at a
+      wall: the face gets that cell's mean, half a cell away. The limiter's
+      bounds hold.
+    - "extrapolate": three cells beyond the wall lie on the straight line
+      through the last two, and the stencil stays. Second order next to the
+      wall, but for "upwind1", which always takes a cell's mean. **The
+      limiter's bounds do not hold in the cells at the walls:** a minimum or
+      maximum there goes on beyond the wall and is no longer seen as one. Do
+      not use it for a tracer that must not become negative;
+      ``positive=True`` of ``mol_step`` restores the lower bound 0 only."""
+    qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
     return upwind_value(qL, qR, mass_flux, axis=axis, periodic=grid.is_periodic(axis))
 
 
-def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=None, eps=None, p=2):
+def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=None, eps=None, p=2,
+                 walls="lower_order"):
     """Unsplit method-of-lines tendency of tracer mass.
 
     q = tracer_mass/mass; for each axis in ``axes`` the face flux is the
     upwind selection of the (limited) edge pair times the face mass flux
     (per second, ``mass_fluxes`` in the order of ``axes``). ``mass`` is held
     fixed over the step. Returns ``(−Σ flux_divergence, fluxes)`` with
-    ``fluxes`` a tuple in the order of ``axes``."""
+    ``fluxes`` a tuple in the order of ``axes``. ``walls`` is that of
+    ``face_value``."""
     q = tracer_mass / mass
     tendency = 0.0
     fluxes = []
     for axis, M in zip(axes, mass_fluxes):
         periodic = grid.is_periodic(axis)
-        qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p)
+        qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
         F = upwind_flux(qL, qR, M, axis=axis, periodic=periodic)
         fluxes.append(F)
         tendency = tendency - flux_divergence(F, axis=axis, periodic=periodic)
@@ -62,16 +87,17 @@ _INTEGRATORS = {"ssp_rk3": ssp_rk3, "ws_rk3": ws_rk3}
 
 
 def mol_step(tracer_mass, mass, mass_fluxes, grid, dt, *, axes, scheme, limiter=None,
-             integrator="ssp_rk3", positive=False, eps=None, p=2):
+             integrator="ssp_rk3", positive=False, eps=None, p=2, walls="lower_order"):
     """One method-of-lines step of tracer mass with an RK3 ``integrator``.
 
     With ``positive=True`` the integrator's step flux is renormalised
     (``positivity.renormalise_outflow``, Skamarock 2006) against the tracer
     mass at the start of the step, and the result is
-    old − dt·Σ flux_divergence(renormalised)."""
+    old − dt·Σ flux_divergence(renormalised). ``walls`` is that of
+    ``face_value``."""
     def rhs(s):
         return mol_tendency(s, mass, mass_fluxes, grid, axes=axes, scheme=scheme,
-                            limiter=limiter, eps=eps, p=p)
+                            limiter=limiter, eps=eps, p=p, walls=walls)
 
     new, step_flux = _INTEGRATORS[integrator](tracer_mass, rhs, dt)
     if not positive:

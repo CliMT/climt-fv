@@ -6,7 +6,7 @@ import numpy as np
 
 from climt_fv._xp import namespace
 from climt_fv.grids._departure import midpoint_courant
-from climt_fv.reconstruct import HALO
+from climt_fv.reconstruct import HALO, pad_extrapolated
 from climt_fv.stencil import OpenCells, open_cells_from_closed
 
 
@@ -40,7 +40,9 @@ class CartesianGrid:
             shape[i] += 1
         return tuple(shape)
 
-    def pad(self, q, axis):
+    def pad(self, q, axis, *, extrapolate=False):
+        if extrapolate and not self.is_periodic(axis):
+            return pad_extrapolated(q, axis=axis)
         self._index(axis)
         xp = namespace(q)
         widths = [(0, 0)] * q.ndim

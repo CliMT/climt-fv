@@ -9,7 +9,7 @@ import numpy as np
 
 from climt_fv._xp import namespace
 from climt_fv.grids._departure import midpoint_courant
-from climt_fv.reconstruct import HALO
+from climt_fv.reconstruct import HALO, pad_extrapolated
 from climt_fv.stencil import OpenCells, open_cells_from_closed
 
 _SAMPLINGS = ("gl", "mw", "mwss", "dh")
@@ -154,8 +154,12 @@ class LatLonGrid:
         self._check_axis(axis)
         return axis == -1
 
-    def pad(self, q, axis):
+    def pad(self, q, axis, *, extrapolate=False):
         self._check_axis(axis)
+        if extrapolate and axis == -2:
+            raise ValueError("values cannot be extrapolated along axis -2: it ends at the poles, not at walls")
+        if extrapolate and axis == -3:
+            return pad_extrapolated(q, axis=axis)
         xp = namespace(q)
         widths = [(0, 0)] * q.ndim
         widths[q.ndim + axis] = (HALO, HALO)

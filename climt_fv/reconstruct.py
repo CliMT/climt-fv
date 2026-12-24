@@ -169,6 +169,23 @@ def _centred_reduced(xp, qm, scheme, n, open_cells):
     return _select_where(xp, candL, hL), _select_where(xp, candR, hR)
 
 
+def pad_extrapolated(q, *, axis=-1):
+    """``q`` with ``HALO`` cells added on both sides of ``axis``, on the straight line through the last two cells.
+
+    With one cell there is no line, and the added cells repeat it. ``edge_pairs`` of the result with
+    ``open_cells=None`` is second order next to the ends."""
+    xp = namespace(q)
+    qm = xp.moveaxis(q, axis, -1)
+    first, last = qm[..., :1], qm[..., -1:]
+    if qm.shape[-1] == 1:
+        below = above = xp.zeros_like(first)
+    else:
+        below, above = first - qm[..., 1:2], last - qm[..., -2:-1]
+    padded = xp.concatenate([first + m * below for m in range(HALO, 0, -1)] + [qm]
+                            + [last + m * above for m in range(1, HALO + 1)], axis=-1)
+    return xp.moveaxis(padded, -1, axis)
+
+
 def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
     """Edge pair ``(qL, qR)`` of the interior cells of ``q`` along ``axis``.
 

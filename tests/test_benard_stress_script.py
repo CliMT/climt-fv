@@ -219,9 +219,26 @@ def test_the_table_holds_every_line_with_dashes_for_what_is_missing(script, tmp_
     assert cells["Nu work"] == cells["Nu friction"] == "–" and cells["smallest q"] == "0.050"
 
 
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_the_extrapolated_fields_reach_the_run_and_the_table(script, tmp_path, capsys, hydrostatic):
+    """The losses by direction still add up to the ledger's, or ``measure`` would raise."""
+    output = tmp_path / "results.jsonl"
+    script.main(["--rung", "boussinesq-dry", "--scheme", "upwind3", "--quick", "--output", str(output)]
+                + ["--hydrostatic"] * hydrostatic)
+    script.main(["--rung", "boussinesq-dry", "--scheme", "upwind3", "--quick", "--output", str(output),
+                 "--extrapolate", "b", "winds"] + ["--hydrostatic"] * hydrostatic)
+    default, line = lines(output)
+    assert default["extrapolate"] == [] and line["extrapolate"] == ["b", "winds"]
+    assert line["scheme_over_friction"] != default["scheme_over_friction"]
+    capsys.readouterr()
+    script.main(["--table", "--output", str(output)])
+    first, second = capsys.readouterr().out.splitlines()[-2:]
+    assert "| upwind3 |" in first and "| upwind3, extrapolated b winds |" in second
+
+
 def test_a_quick_line_stays_out_of_the_results(script, monkeypatch, tmp_path):
     monkeypatch.setattr(script, "RESULTS", tmp_path)
-    monkeypatch.setattr(script, "stress", lambda *args: {"quick": args[-1], "failed": "", "restarts": 3})
+    monkeypatch.setattr(script, "stress", lambda *args: {"quick": args[6], "failed": "", "restarts": 3})
     for quick in ([], ["--quick"]):
         with pytest.raises(SystemExit):
             script.main(["--rung", "boussinesq-dry", "--scheme", "upwind3", *quick])
