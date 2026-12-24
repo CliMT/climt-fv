@@ -177,6 +177,85 @@ def test_rain_moves_momentum_from_the_layer_it_leaves(config):
         np.testing.assert_allclose(momentum[2], moved, rtol=1e-15)
 
 
+def carried_by_rain(state, config):
+    """h_condensate + K (J/kg) of the layers, the enthalpy written out from the constants."""
+    _, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
+    latent = PLANET.latent_ref + (PLANET.cp_vap - PLANET.cp_cond) * (T - PLANET.t_ref)
+    return PLANET.cp_vap * T - latent + kinetic(state, config)
+
+
+@every_config
+@pytest.mark.parametrize("interface", (1, 3, 5))
+def test_rain_takes_its_energy_from_the_layer_it_leaves(interface, config):
+    state, _ = rough(config)
+    J = np.random.default_rng(10).uniform(1e-3, 1e-2, config.shape[1:])
+    flux = np.zeros((config.shape[0] + 1, *config.shape[1:]))
+    flux[interface] = J
+    sources, fallen = S.falling(flux, state, config, PLANET)
+    moved = J * (carried_by_rain(state, config)[interface - 1] + PLANET.g0 * state.z[interface])
+    expected = np.zeros(config.shape)
+    expected[interface - 1] = -moved
+    if interface < config.shape[0]:
+        expected[interface] = moved
+        assert np.all(fallen.energy == 0)
+    else:
+        np.testing.assert_allclose(fallen.energy, moved, rtol=1e-14)
+    np.testing.assert_allclose(sources.energy, expected, rtol=1e-14)
+
+
+@every_config
+def test_the_work_on_a_face_goes_to_the_cells_beside_it(config):
+    state, column = rough(config)
+    k, j, i, F = 2, 0, 0, .3  # a face at the edge of the domain: the cell behind is across it
+    lattice = config.geometry
+    for a, (dy, dx) in enumerate(lattice.shifts):
+        zero = S.Sources.zero(state)
+        momentum = [m.copy() for m in zero.momentum]
+        momentum[a][k, j, i] = F
+        sources = zero._replace(momentum=tuple(momentum))
+        work = np.zeros(config.shape)
+        for cell in ((k, j, i), (k, (j - dy) % config.shape[1], (i - dx) % config.shape[2])):
+            work[cell] = .5 * lattice.weight * state.wind[a][k, j, i] * F
+        T = slopes(state, config, PLANET, column).entropy
+        rates = rates_of(sources, state, column, config)
+        np.testing.assert_allclose(T * rates.entropy, -work, rtol=1e-14)
+
+
+@every_config
+@pytest.mark.parametrize("interface", (0, 2))
+def test_the_work_of_force_w_goes_to_the_layers_beside_the_interface(interface, config):
+    state, column = rough(config)
+    j, i, F = 1, 2, .3
+    force = np.zeros(config.shape)
+    force[interface, j, i] = F
+    work = np.zeros(config.shape)
+    if config.nonhydrostatic:
+        power = state.w[interface, j, i] * F
+        assert power != 0
+        if interface == 0:
+            work[0, j, i] = power  # the lid's interface moves with the top layer alone
+        else:
+            work[interface - 1, j, i] = work[interface, j, i] = .5 * power
+    T = slopes(state, config, PLANET, column).entropy
+    rates = rates_of(S.Sources.zero(state)._replace(force_w=force), state, column, config)
+    np.testing.assert_allclose(T * rates.entropy, -work, rtol=1e-14)
+
+
+@pytest.mark.parametrize("shape", ((5,), (6, 7)))
+def test_a_rate_that_is_not_scalar_or_three_dimensional_is_refused(shape):
+    config = CONFIGS[0]
+    state, _ = rough(config)
+    rate = np.zeros(shape)
+    for call in (lambda: S.condensation(rate, state), lambda: S.raining_out(rate, state, config, PLANET),
+                 lambda: S.leaving(rate, state, config, PLANET)):
+        with pytest.raises(ValueError, match=r"scalar or three-dimensional.*\(5, 6, 7\)"):
+            call()
+    for flux in (np.zeros((6,)), np.zeros(shape), 0.):
+        with pytest.raises(ValueError, match=r"flux must be three-dimensional.*\(6, 6, 7\)"):
+            S.falling(flux, state, config, PLANET)
+    np.testing.assert_allclose(S.condensation(1e-4, state).water[1], 1e-4)
+
+
 @every_config
 def test_what_leaves_has_the_wind_it_finds(config):
     state, _ = rough(config)

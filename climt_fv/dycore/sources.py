@@ -59,11 +59,11 @@ def _need(state, species, process, hint=""):
                          f"give the state water = {_SPECIES[species]}{hint}")
 
 
-def add(*sources):
+def add(first, *others):
     """The sum of the :class:`Sources`, which must be for the same waters and lattice."""
-    first = sources[0]
-    for other in sources[1:]:
+    for other in others:
         _check_waters(first.water, other.water, "one source", "another")
+    sources = (first, *others)
     return Sources(sum(s.mass for s in sources),
                    tuple(sum(w) for w in zip(*(s.water for s in sources))),
                    tuple(sum(m) for m in zip(*(s.momentum for s in sources), strict=True)),
@@ -83,7 +83,7 @@ def source_rates(sources, state, slopes, config):
     ``slopes.mass`` x mass, less ``slopes.water`` x water, less the work on the winds. The rates of mass and z are 0:
     ``sources.mass`` goes to ``motion`` as its ``mass_source``, so it must not be added twice. In a hydrostatic run
     ``force_w`` does nothing, neither a rate of w nor work. The energy changes by ``sources.energy`` (with the mass
-    given to ``motion``); entropy is not conserved.
+    given to ``motion``). Mass that arrives takes the w it finds, so w momentum is not conserved; nor is entropy.
     """
     _check_waters(state.water, sources.water, "the state", "the sources")
     xp = namespace(state.mass, *state.wind, state.w, sources.mass, *sources.water, *sources.momentum,
@@ -106,13 +106,16 @@ def source_rates(sources, state, slopes, config):
 
 
 def _per_layer(rate, state):
+    if namespace(rate).ndim(rate) not in (0, 3):
+        raise ValueError(f"rate must be a scalar or three-dimensional, {state.mass.shape} as (nz, ny, nx); "
+                         f"got shape {rate.shape}: a profile is rate[:, None, None]")
     return rate + 0 * state.mass
 
 
-def _condensate_and_wind(state, config, planet):
-    """(T, h_condensate + K) of the layers."""
+def _enthalpy_and_kinetic(state, config, planet):
+    """h_condensate + K of the layers, J/kg."""
     _, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], planet)
-    return T, enthalpies(T, planet)[2] + kinetic(state, config)
+    return enthalpies(T, planet)[2] + kinetic(state, config)
 
 
 def condensation(rate, state):
@@ -129,10 +132,11 @@ def _rain(out, state, config, planet):
     """(mass, momentum, energy, Fallen): what rain of flux ``out`` through the bottom of each layer brings to it.
 
     It carries the condensate's enthalpy, K and wind of the layer it leaves, and the potential energy of the interface
-    it crosses. The vertical wind is not carried: its kinetic energy is, and warms where the rain arrives.
+    it crosses. The vertical wind is not carried, though its kinetic energy is in K: mass that arrives takes the w it
+    finds, and the difference in kinetic energy goes to heat, of either sign.
     """
     xp = namespace(out, state.mass, *state.wind)
-    _, carried = _condensate_and_wind(state, config, planet)
+    carried = _enthalpy_and_kinetic(state, config, planet)
     zero = xp.zeros_like(out[:1])
 
     def above(c):
@@ -152,9 +156,14 @@ def falling(flux, state, config, planet):
     """(sources, :class:`Fallen`) of condensate falling with ``flux`` (kg/m2/s, positive down) through the nz + 1
     interfaces; the flux at the lid, ``flux[0]``, is 0 and is not read.
 
-    Mass, momentum and energy go down the column and what leaves it is in ``Fallen``: with it they are conserved.
+    Mass, horizontal momentum and energy go down the column and what leaves it is in ``Fallen``: with it they are
+    conserved. w momentum is not: mass that arrives takes the w it finds.
     """
     _need(state, 2, "falling", ", or use raining_out, which keeps no condensate")
+    if namespace(flux).ndim(flux) != 3:
+        nz, ny, nx = state.mass.shape
+        raise ValueError(f"flux must be three-dimensional, {(nz + 1, ny, nx)} as (nz + 1, ny, nx); got shape "
+                         f"{namespace(flux).shape(flux)}: a profile is flux[:, None, None]")
     mass, momentum, energy, fallen = _rain(flux[1:] + 0 * state.mass, state, config, planet)
     sources = Sources.zero(state)
     return sources._replace(mass=mass, water=(sources.water[0], mass), momentum=momentum, energy=energy), fallen
@@ -164,7 +173,8 @@ def raining_out(rate, state, config, planet):
     """(sources, :class:`Fallen`) of vapour condensing at ``rate`` and falling to the ground within the step.
 
     What condenses in a layer leaves through its bottom, so the flux at an interface is the sum of ``rate`` above it.
-    Condensate already in the state is not touched. With ``Fallen``, mass, momentum and energy are conserved.
+    Condensate already in the state is not touched. With ``Fallen``, mass, horizontal momentum and energy are
+    conserved; w momentum is not: mass that arrives takes the w it finds.
     """
     _need(state, 1, "raining_out")
     xp = namespace(state.mass, rate)
@@ -183,7 +193,7 @@ def leaving(rate, state, config, planet):
     """
     _need(state, 1, "leaving")
     rate = _per_layer(rate, state)
-    _, carried = _condensate_and_wind(state, config, planet)
+    carried = _enthalpy_and_kinetic(state, config, planet)
     sources = Sources.zero(state)
     return sources._replace(mass=-rate, water=(-rate, *sources.water[1:]),
                             momentum=with_local_wind(-rate, state, config),
