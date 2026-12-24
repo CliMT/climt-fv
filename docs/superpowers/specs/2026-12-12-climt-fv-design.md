@@ -39,7 +39,7 @@ The schemes live in their own repository so that a dycore, an ocean and a cloud 
 7. **Backends:** one implementation runs on NumPy (and so in Pyodide) and on JAX in float64, and is differentiable with `jax.grad`, `jit` and `vmap`.
 
 **Non-goals (for now)**
-- No dynamical core. The library transports given fields with given winds or mass fluxes. Momentum equations, pressure solvers and acoustic solvers belong to the models that use it.
+- No dynamical core in the transport core. Dynamical cores live in app subpackages (`shallow_water`, and `dycore` per `2026-12-23-compressible-dycore-design.md`) on top of it.
 - No GPU tuning, no domain decomposition and no MPI. JAX `vmap` and `shard_map` over a batch axis are the caller's business.
 - No numba path in milestone 1 (see §4.2).
 - No unstructured or icosahedral grids.
@@ -390,9 +390,9 @@ Both act on a state that is an array, or a tuple or dict of arrays, with a small
   It is 3rd-order for linear problems and 2nd-order for nonlinear ones. Every stage restarts from uⁿ, which is what lets an acoustic sub-cycle fit inside each stage.
 
 **Where the split-explicit acoustic step fits** (design only; built in milestone 4):
-- WS-RK3 gets an optional `fast_step(state, slow_tendency, dτ)` callable.
+- WS-RK3 gets an optional `fast_step(y, slow, aux, dτ) → (y, flux)` callable, with `rhs(state) → (slow, aux)`: `aux` carries what the acoustic step needs from the stage's state (amended 2026-12-23, dycore design §8).
 - In each stage, the slow tendency is computed once at the stage's starting state. The state is then advanced from uⁿ by a number of acoustic sub-steps of size dτ = Δt/n_s, holding the slow tendency fixed.
-- The sub-step count per stage is a user-supplied function. Its default follows Wicker & Skamarock (2002) and Klemp, Skamarock & Dudhia (2007), which the builder confirms.
+- The caller gives the number of sub-steps of the final stage, an even integer; the counts of the other stages follow Wicker & Skamarock (2002) and Klemp, Skamarock & Dudhia (2007), which the builder confirms.
 - `fast_step` also returns the mass fluxes of each sub-step. The driver averages them over the final stage, and tracers are transported with those time-mean mass fluxes using the method-of-lines operator. This is how CM1 and WRF keep tracers consistent with the acoustically updated mass.
 
 ### 5.9 Grid modules

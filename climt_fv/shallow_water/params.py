@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from climt_fv.cgrid import CGridMetrics
 from climt_fv.grids.cartesian import CartesianGrid
 
 _WINDS = ("single", "double", "none")
@@ -196,7 +197,8 @@ class SWGeometry(NamedTuple):
     ``tau_terms`` holds one ``(component, τ array in N m⁻², time, omega)``
     per ``WindSpec``: the array lives on u faces (ny, nxu) for "x" and on v
     faces (nyv, nx) for "y". ``sponge_u`` (1, nxu) and ``sponge_h`` (1, nx)
-    hold Σ rateⱼ (xⱼ − d)/xⱼ in m⁻¹ (multiply by c for s⁻¹)."""
+    hold Σ rateⱼ (xⱼ − d)/xⱼ in m⁻¹ (multiply by c for s⁻¹). ``metrics`` is
+    what the operators read; ``geometry`` always fills it."""
 
     dx: float
     dy: float
@@ -214,12 +216,18 @@ class SWGeometry(NamedTuple):
     tau_terms: tuple = ()
     sponge_u: np.ndarray | None = None
     sponge_h: np.ndarray | None = None
+    metrics: CGridMetrics | None = None
 
 
 def _face_counts(p):
     nxu = p.nx + (0 if p.periodic_x else 1)
     nyv = p.ny + (0 if p.periodic_y else 1)
     return nxu, nyv
+
+
+def _cgrid_metrics(p: SWParams) -> CGridMetrics:
+    """The metrics of ``p``'s uniform grid, for the operators of ``climt_fv.cgrid``."""
+    return CGridMetrics.cartesian(p.Lx / p.nx, p.Ly / p.ny, p.periodic_x, p.periodic_y)
 
 
 def geometry(p: SWParams) -> SWGeometry:
@@ -259,7 +267,7 @@ def geometry(p: SWParams) -> SWGeometry:
         sponge_u = sponge_u + _sponge_profile(sp, x_f, p.Lx)[None, :]
         sponge_h = sponge_h + _sponge_profile(sp, x_c, p.Lx)[None, :]
     return SWGeometry(dx, dy, x_c, y_c, x_f, y_f, f_u, f_v, f_q, tau_u, wall_u, wall_v, grid,
-                      tau_terms, sponge_u, sponge_h)
+                      tau_terms, sponge_u, sponge_h, _cgrid_metrics(p))
 
 
 def wind_profile(s, centre, width, flat="none", plateau=0.0):

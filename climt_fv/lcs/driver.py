@@ -24,8 +24,7 @@ import numpy as np
 
 from climt_fv._xp import namespace, require_x64, tree_map
 from climt_fv.lcs.domain import Domain, G, Mode
-from climt_fv.shallow_water.model import max_stable_dt, run
-from climt_fv.shallow_water.params import SWState, rest_state
+from climt_fv.shallow_water import SWState, max_stable_dt, rest_state, run
 
 CELL_STEPS_BUDGET = 3.6e9
 SECONDS_PER_CELL_STEP = 8.3e-8

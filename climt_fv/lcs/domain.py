@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from climt_fv.shallow_water.params import SpongeSpec, SWParams, SWPhys, WindSpec
+from climt_fv.shallow_water import SpongeSpec, SWParams, SWPhys, WindSpec
 
 RE = 6.37e6
 """Earth radius used by the book's model (App. C), m."""

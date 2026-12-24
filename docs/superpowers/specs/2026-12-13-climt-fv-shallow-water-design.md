@@ -105,7 +105,7 @@ option, τ_x = −τ₀ cos(2π y / L_y), is cheap and useful in class (inter-gy
 
 ### 4.4 Forcing and dissipation
 - Wind stress τ/(ρ₀ h_u) on u-faces (τ evaluated at face positions); drag −r u on faces.
-- Laplacian viscosity in the vector-invariant identity ∇²u = ∇(∇·u) − k × ∇ζ (as MITgcm does), with the divergence at
+- Laplacian viscosity in the vector-invariant identity ∇²u = ∇(∇·u) + k × ∇ζ (as MITgcm does), with the divergence at
   centres and ζ at corners. Wall conditions then enter only through the corner ζ (§4.1). The builder may choose another
   form if it passes the Munk test (§6.2) with no-slip and free-slip walls.
 

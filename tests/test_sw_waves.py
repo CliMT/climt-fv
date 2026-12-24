@@ -48,16 +48,16 @@ def _orders(errs):
 # ------------------------------------------------------------------ Fourier mode
 
 
-def _mode_basis(p, k, l):
+def _mode_basis(p, k, ell):
     """u, v, h of the mode e^{i(kx + ly)}, each sampled at its own positions."""
     g = geometry(p)
-    ub = np.exp(1j * (k * g.x_f[None, :] + l * g.y_c[:, None]))
-    vb = np.exp(1j * (k * g.x_c[None, :] + l * g.y_f[:, None]))
-    hb = np.exp(1j * (k * g.x_c[None, :] + l * g.y_c[:, None]))
+    ub = np.exp(1j * (k * g.x_f[None, :] + ell * g.y_c[:, None]))
+    vb = np.exp(1j * (k * g.x_c[None, :] + ell * g.y_f[:, None]))
+    hb = np.exp(1j * (k * g.x_c[None, :] + ell * g.y_c[:, None]))
     return ub, vb, hb
 
 
-def _tendency_matrix(p, k, l):
+def _tendency_matrix(p, k, ell):
     """3×3 complex matrix of ``tendency`` on the mode (k, l) and the largest
     residual of the tendency outside the mode.
 
@@ -65,7 +65,7 @@ def _tendency_matrix(p, k, l):
     on a complex field as T(Re φ) + i·T(Im φ). Column j is the tendency of
     the j-th basis field (u, v or h) projected back onto the mode:
     M[i, j] = ⟨φ_i, T_i(φ_j)⟩/N."""
-    basis = _mode_basis(p, k, l)
+    basis = _mode_basis(p, k, ell)
     M = np.zeros((3, 3), dtype=complex)
     resid = 0.0
     for j in range(3):
@@ -100,9 +100,9 @@ def test_inertia_gravity_discrete_dispersion():
     error" of spec §6.1.1). Bars: phase < 1e-3 rad, both orders ≥ 2.8.
     Wall time 0.2 s."""
     p = _f_plane(32)
-    k, l = 2 * 2 * math.pi / p.Lx, 2 * math.pi / p.Ly
-    M, resid = _tendency_matrix(p, k, l)
-    omega = cgrid_inertia_gravity_omega(k, l, p)
+    k, ell = 2 * 2 * math.pi / p.Lx, 2 * math.pi / p.Ly
+    M, resid = _tendency_matrix(p, k, ell)
+    omega = cgrid_inertia_gravity_omega(k, ell, p)
     assert resid < 1e-12 * np.max(np.abs(M))  # the mode maps onto itself
     lam, vecs = np.linalg.eig(M)
     mags = np.sort(np.abs(lam))
@@ -114,7 +114,7 @@ def test_inertia_gravity_discrete_dispersion():
     i = int(np.argmax(lam.imag))
     np.testing.assert_allclose(lam[i].imag, omega, rtol=1e-10)
     e = vecs[:, i]
-    basis = _mode_basis(p, k, l)
+    basis = _mode_basis(p, k, ell)
     period = 2 * math.pi / omega
     dt0 = 0.5 * max_stable_dt(p)
     phase_err, amp_err = [], []
@@ -144,14 +144,14 @@ def test_inertia_gravity_converges_to_continuous():
     The test also checks the model eigenvalue against
     ``cgrid_inertia_gravity_omega`` at each grid (rtol 1e-10). Bar ≥ 1.9.
     Wall time < 0.1 s."""
-    k, l = 2 * 2 * math.pi / LX, 2 * math.pi / LX
+    k, ell = 2 * 2 * math.pi / LX, 2 * math.pi / LX
     errs = []
     for n in (16, 32, 64):
         p = _f_plane(n)
-        M, _ = _tendency_matrix(p, k, l)
+        M, _ = _tendency_matrix(p, k, ell)
         w = np.max(np.abs(np.linalg.eigvals(M)))
-        np.testing.assert_allclose(w, cgrid_inertia_gravity_omega(k, l, p), rtol=1e-10)
-        w_cont = inertia_gravity_omega(k, l, p)
+        np.testing.assert_allclose(w, cgrid_inertia_gravity_omega(k, ell, p), rtol=1e-10)
+        w_cont = inertia_gravity_omega(k, ell, p)
         errs.append((w - w_cont) / w_cont)
     assert np.all(_orders(errs) >= 1.9), (errs, _orders(errs))
 
