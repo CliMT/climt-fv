@@ -7,6 +7,7 @@ from climt_fv.dycore import sources as S
 from climt_fv.dycore.config import DycoreConfig, face_mean, layer_mean
 from climt_fv.dycore.energy import kinetic, slopes
 from climt_fv.dycore.motion import motion
+from climt_fv.dycore.model import step, tendency
 from climt_fv.dycore.thermo import latent_heat, mixture, pressure_temperature, sigma
 from climt_fv.planet import Planet
 from tests.dycore_helpers import rough_state
@@ -256,6 +257,96 @@ def test_a_rate_that_is_not_scalar_or_three_dimensional_is_refused(shape):
     np.testing.assert_allclose(S.condensation(1e-4, state).water[1], 1e-4)
 
 
+FIELDS = ("mass", "energy", "force_w", "water", "momentum")
+
+
+def with_field(sources, field, value):
+    """``sources`` with ``value`` in ``field``, or in its last member if it is a tuple."""
+    old = getattr(sources, field)
+    return sources._replace(**{field: (*old[:-1], value) if isinstance(old, tuple) else value})
+
+
+@every_config
+@pytest.mark.parametrize("field", FIELDS)
+def test_a_source_that_would_arrive_in_every_layer_is_refused(field, config):
+    state, column = rough(config)
+    nz, ny, nx = config.shape
+    for shape in ((ny, nx), (nx,), (1, ny, nx), (nz, 1, 1), (nz + 1, ny, nx)):
+        sources = with_field(S.Sources.zero(state), field, np.full(shape, 1e-3))
+        message = rf"sources\.{field}.*\({shape[0]}.*\(5, 6, 7\).*lowest layer"
+        for call in (lambda: rates_of(sources, state, column, config),
+                     lambda: tendency(state, config, PLANET, column, sources),
+                     lambda: step(state, config, PLANET, column, .1, sources),
+                     lambda: S.add(S.Sources.zero(state), sources)):     # before it broadcasts in the sum
+            with pytest.raises(ValueError, match=message):
+                call()
+
+
+@every_config
+@pytest.mark.parametrize("field", FIELDS)
+def test_a_scalar_source_arrives_in_every_layer(field, config):
+    state, column = rough(config)
+    zero = S.Sources.zero(state)
+    full = with_field(zero, field, np.full(config.shape, 1e-3))
+    for scalar in (1e-3, np.float64(1e-3), np.array(1e-3)):
+        sources = with_field(zero, field, scalar)
+        for got, want in ((tendency(state, config, PLANET, column, s)[0], tendency(state, config, PLANET, column,
+                                                                                   full)[0])
+                          for s in (sources, S.add(zero, sources), S.add(sources, zero))):
+            for a, b in zip((*got.wind, got.entropy, got.mass, *got.water, got.w),
+                            (*want.wind, want.entropy, want.mass, *want.water, want.w), strict=True):
+                np.testing.assert_array_equal(a, b)
+        assert all(c.shape == config.shape for c in rates_of(sources, state, column, config).water)
+
+
+def test_a_flux_at_the_ground_warms_the_lowest_layer_alone():
+    config = CONFIGS[0]
+    state, column = rough(config)
+    flux = np.full(config.shape[1:], 100.)
+    energy = np.concatenate([np.zeros_like(state.mass[:-1]), flux[None]])
+    sources = S.Sources.zero(state)._replace(energy=energy)
+    heat = slopes(state, config, PLANET, column).entropy * rates_of(sources, state, column, config).entropy
+    np.testing.assert_allclose(heat[-1], 100., rtol=1e-14)
+    assert np.all(heat[:-1] == 0)
+
+
+def test_rates_that_would_spread_wrongly_are_refused():
+    config = CONFIGS[0]
+    nz, ny, nx = config.shape
+    state, _ = rough(config)
+    for shape in ((ny, nx), (nx,), (1, ny, nx), (nz + 1, ny, nx), (nz, ny, 2), (2, ny, nx)):
+        rate = np.full(shape, 1e-4)
+        for call in (lambda: S.condensation(rate, state), lambda: S.raining_out(rate, state, config, PLANET),
+                     lambda: S.leaving(rate, state, config, PLANET), lambda: S.with_local_wind(rate, state, config)):
+            with pytest.raises(ValueError, match=r"scalar or three-dimensional.*\(5, 6, 7\)"):
+                call()
+    for shape in ((2, ny, nx), (nz, ny, nx), (1, ny, nx), (nz + 1, 2, nx)):
+        with pytest.raises(ValueError, match=r"flux must be three-dimensional.*\(6, 6, 7\)"):
+            S.falling(np.zeros(shape), state, config, PLANET)
+    for shape in ((nx,), (ny, 1), (1, ny, nx), (nz, ny, nx)):
+        given = np.full(shape, 1.)
+        with pytest.raises(ValueError, match=r"^rate must be a scalar.*\(6, 7\)"):
+            S.from_ground(1e-4 * given, 300., state, config, PLANET)
+        with pytest.raises(ValueError, match=r"^t_ground must be a scalar.*\(6, 7\)"):
+            S.from_ground(1e-4, 300. * given, state, config, PLANET)
+    with pytest.raises(ValueError, match="scalar or three-dimensional"):
+        S.condensation([1e-4] * nz, state)
+
+
+@pytest.mark.parametrize("wide", (False, True))
+def test_a_profile_is_a_rate_of_one_column(wide):
+    config = CONFIGS[0]
+    nz, ny, nx = config.shape
+    state, _ = rough(config)
+    profile = np.linspace(1e-5, 1e-4, nz + 1)[:, None, None] * np.ones((1, ny if wide else 1, 1))
+    full = profile * np.ones((1, ny, nx))
+    for got, want in ((S.condensation(profile[1:], state), S.condensation(full[1:], state)),
+                      (S.falling(profile, state, config, PLANET)[0], S.falling(full, state, config, PLANET)[0])):
+        for a, b in zip((got.mass, *got.water, got.energy), (want.mass, *want.water, want.energy), strict=True):
+            assert a.shape == config.shape
+            np.testing.assert_array_equal(a, b)
+
+
 @every_config
 def test_what_leaves_has_the_wind_it_finds(config):
     state, _ = rough(config)
@@ -334,6 +425,12 @@ def test_mismatched_waters_are_refused():
         rates_of(S.Sources.zero(moist), both, column, config)
     with pytest.raises(ValueError, match="1.*2"):
         S.add(S.Sources.zero(moist), S.Sources.zero(both))
+    zero = S.Sources.zero(moist)
+    one_direction = zero._replace(momentum=zero.momentum[:1])
+    with pytest.raises(ValueError, match="directions differ: 2 in the state, 1 in the sources"):
+        rates_of(one_direction, moist, column, config)
+    with pytest.raises(ValueError, match="directions differ: 2.*1"):
+        S.add(zero, one_direction)
     rate = np.full(config.shape, 1e-4)
     flux = np.zeros((config.shape[0] + 1, *config.shape[1:]))
     with pytest.raises(ValueError, match="condensation.*condensate.*vapour"):

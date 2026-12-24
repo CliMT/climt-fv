@@ -5,6 +5,7 @@ import pytest
 
 from climt_fv import CartesianGrid, face_value as library_face_value
 from climt_fv.dycore.config import DycoreConfig, ahead, behind, face_value, level_value, with_ends
+from tests.dycore_helpers import rotated, rotated_faces
 
 SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
 LIMITERS = (None, "monotone")
@@ -56,15 +57,6 @@ def test_face_values_are_the_librarys(scheme, limiter):
         np.testing.assert_array_equal(face_value(c, flux, shift, scheme, limiter), expected)
 
 
-def rotated(c):
-    """c turned by 60 degrees about the origin: the value at index (y, x) moves to (x + y, -y)."""
-    n = c.shape[-1]
-    y, x = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
-    out = np.empty_like(c)
-    out[..., (x + y) % n, (-y) % n] = c
-    return out
-
-
 @pytest.mark.parametrize("scheme", SCHEMES)
 @pytest.mark.parametrize("limiter", LIMITERS)
 def test_hexagons_have_three_equivalent_directions(scheme, limiter):
@@ -72,11 +64,9 @@ def test_hexagons_have_three_equivalent_directions(scheme, limiter):
     rng = np.random.default_rng(2)
     c = rng.standard_normal((2, 7, 7))
     flux = [rng.standard_normal((2, 7, 7)) for _ in shifts]
-    # The rotation turns direction 0 into 1, 1 into 2 and 2 into the reverse of 0. A face along a reversed
-    # direction belongs to the cell at its other end, and its flux changes sign.
-    turned = [-behind(rotated(flux[2]), shifts[0]), rotated(flux[0]), rotated(flux[1])]
+    turned = rotated_faces(flux, shifts)
     value = [face_value(c, f, s, scheme, limiter) for f, s in zip(flux, shifts)]
-    expected = [behind(rotated(value[2]), shifts[0]), rotated(value[0]), rotated(value[1])]
+    expected = [behind(rotated(value[2]), shifts[0]), rotated(value[0]), rotated(value[1])]     # c has no sign
     for f, s, v in zip(turned, shifts, expected):
         np.testing.assert_allclose(face_value(rotated(c), f, s, scheme, limiter), v, rtol=0, atol=1e-13)
 
@@ -134,6 +124,9 @@ def test_ends_are_zero():
     ("momentum_scheme", {"momentum_scheme": "upwind7"}),
     ("scalar_scheme.*eps", {"scalar_scheme": "weno5js"}),
     ("momentum_scheme.*eps", {"momentum_scheme": "weno5js"}),
+    ("nonhydrostatic must be True or False", {"nonhydrostatic": "no"}),
+    ("nonhydrostatic must be True or False", {"nonhydrostatic": 0}),
+    ("nonhydrostatic must be True or False", {"nonhydrostatic": None}),
     ("limiter", {"limiter": "positive"}),
     ("limiter", {"limiter": "minmod"}),
 ))

@@ -6,8 +6,8 @@ Unreleased
 ----------
 
 * **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
-  with ``Planet.earth`` and ``Planet.diluted`` (vapour with the constants of dry
-  air).
+  with ``Planet.earth`` and ``Planet.diluted`` (vapour with the gas constant and
+  heat capacity of dry air, condensate with its heat capacity).
 * **Added** — ``climt_fv.dycore`` (experimental) with
   ``climt_fv.dycore.thermo``, the thermodynamics of dry air, vapour and
   condensate: ``mixture``, ``sigma``, ``pressure_temperature``,
@@ -42,6 +42,16 @@ Unreleased
   ``Column``, ``Planet``, ``Sources``, ``tendency``, ``step``, ``run``,
   ``max_stable_dt``, ``totals``, ``balanced_heights`` and the modules
   ``sources``, ``thermo`` and ``cases``.
+* **Added** — ``climt_fv.dycore`` exports ``namespace``, the array module of a
+  state, which a process needs to run on NumPy and JAX;
+  ``climt_fv.dycore.motion.divergence``, the divergence of fluxes across faces;
+  and ``climt_fv.dycore.sources.work_on_winds``, the work of forces on the winds.
+* **Changed** — ``climt_fv.dycore``: ``tendency``, ``step`` and ``run`` refuse a
+  state or shares of layers whose shapes are not those of the configuration.
+  Every field of ``Sources`` must be a scalar or of the layers' shape, and the
+  rates given to the constructors must fit the layers: a ``(ny, nx)`` flux used
+  to arrive in every layer. ``DycoreConfig.nonhydrostatic`` must be a bool. A
+  bad initial state is reported as such.
 * **Added** — ``docs/dycore_box.md``, how to use the box and write a process
   (its code runs in the tests); ``examples/density_current.py``; and the
   package's scores beside the prototype's in ``docs/vertical_slice.md``.

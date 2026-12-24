@@ -2,12 +2,47 @@
 
 import numpy as np
 
+from climt_fv.dycore.config import behind
 from climt_fv.dycore.energy import balanced_heights
 from climt_fv.dycore.state import Column, DycoreState
 from climt_fv.dycore.thermo import sigma
 
 P_TOP = 3.7e4       # pressure at the lid, Pa
 P_GROUND = 1e5      # pressure at the ground before the noise, Pa
+
+
+def rotated(c):
+    """c, on n x n hexagons, turned by 60 degrees about the origin: the value at index (y, x) moves to (x + y, -y)."""
+    n = c.shape[-1]
+    y, x = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+    out = np.empty_like(c)
+    out[..., (x + y) % n, (-y) % n] = c
+    return out
+
+
+def rotated_faces(faces, shifts):
+    """Values on the faces of the hexagons' three directions, turned as by :func:`rotated`; they change sign with the
+    direction, as a wind or a flux does.
+
+    The rotation turns direction 0 into 1, 1 into 2 and 2 into the reverse of 0. A face along a reversed direction
+    belongs to the cell at its other end."""
+    return (-behind(rotated(faces[2]), shifts[0]), rotated(faces[0]), rotated(faces[1]))
+
+
+def resting_state(config, planet, q=()):
+    """(state, column): isothermal air at rest and in balance over flat ground, in layers of equal mass.
+
+    ``q`` holds the mass fractions of the waters; they broadcast to the config's shape.
+    """
+    nz = config.shape[0]
+    interfaces = np.linspace(P_TOP, P_GROUND, nz + 1)[:, None, None]
+    zero = np.zeros(config.shape)
+    mass = np.diff(interfaces, axis=0) / planet.g0 + zero
+    water = tuple(mass * fraction for fraction in q)
+    entropy = mass * sigma(288., .5 * (interfaces[1:] + interfaces[:-1]), mass, water, planet)
+    column = Column(P_TOP, np.full((nz, 1, 1), 1 / nz))
+    z = balanced_heights(mass, entropy, water, 0., planet, column)
+    return DycoreState(tuple(zero for _ in config.geometry.shifts), mass, entropy, water, z, zero), column
 
 
 def rough_state(config, planet, species, hills=0., seed=0):

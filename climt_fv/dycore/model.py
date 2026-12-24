@@ -7,6 +7,8 @@ Between the stops of the run loop (``climt_fv.driver``) the state is not checked
 :mod:`climt_fv.dycore.motion` and :mod:`climt_fv.dycore.sources`: energy is exact in space, not over a time step.
 """
 
+import numpy as np
+
 from .. import driver
 from .._xp import namespace, tree_map
 from ..integrate import ws_rk3
@@ -16,6 +18,30 @@ from .sources import source_rates
 from .thermo import mixture, pressure_temperature
 
 _RK3_IMAGINARY = 1.73   # the RK3 region reaches sqrt(3) along the imaginary axis
+
+
+def _check_shapes(state, config, column):
+    """Refuse a state or a column whose shapes are not those of ``config``. Reads shapes only, so tracers pass."""
+    nz, ny, nx = config.shape
+    advice = "use the config that the state was made for, or build the state for this one"
+    fields = [("mass", state.mass), ("entropy", state.entropy), ("z", state.z), ("w", state.w)]
+    fields += [(f"wind[{i}]", u) for i, u in enumerate(state.wind)]
+    fields += [(f"water[{i}]", m) for i, m in enumerate(state.water)]
+    for name, field in fields:
+        shape = (nz + 1, ny, nx) if name == "z" else config.shape
+        if np.shape(field) != shape:
+            raise ValueError(f"state.{name} has shape {np.shape(field)}, but config.shape = {config.shape} needs "
+                             f"{shape}: {advice}")
+    winds = len(config.geometry.shifts)
+    if len(state.wind) != winds:
+        raise ValueError(f"state.wind has {len(state.wind)} components, but lattice = {config.lattice!r} with "
+                         f"config.shape = {config.shape} needs {winds}: {advice}")
+    if len(state.water) > 2:
+        raise ValueError(f"the state has {len(state.water)} waters, but its water must be (), (vapour,) or (vapour, "
+                         "condensate): leave the others out")
+    if np.shape(column.shares) != (nz, 1, 1):
+        raise ValueError(f"column.shares has shape {np.shape(column.shares)}, but config.shape = {config.shape} needs "
+                         f"{(nz, 1, 1)}, one share per layer: a profile is shares[:, None, None]")
 
 
 def _balanced(state, config, planet, column):
@@ -35,7 +61,9 @@ def tendency(state, config, planet, column, sources=None):
 
     ``sources`` is a :class:`climt_fv.dycore.sources.Sources` or None. ``heat`` (W/m2 per layer) is that of
     ``motion.motion``. In a hydrostatic run the rates are those at the balanced heights, and those of z and w are 0.
+    Raises ValueError if the shapes of the state, the column or the sources are not those of ``config``.
     """
+    _check_shapes(state, config, column)
     state = _balanced(state, config, planet, column)
     slope = slopes(state, config, planet, column)
     mass_source = 0 * state.mass if sources is None else sources.mass
@@ -49,8 +77,9 @@ def step(state, config, planet, column, dt, sources=None):
 
     ``sources`` and the entropy they give are evaluated once, at the start of the step, and held through the stages.
     ``returned`` (W/m2) is the box mean of the column sum of the last stage's heat. Mass and water change by
-    ``dt`` times the sources; energy is not exact over a time step.
+    ``dt`` times the sources; energy is not exact over a time step. Shapes are checked as in :func:`tendency`.
     """
+    _check_shapes(state, config, column)
     state = _balanced(state, config, planet, column)
     if sources is None:
         mass_source, held = 0 * state.mass, None
@@ -112,6 +141,9 @@ def _health(xp, state):
 
 
 def _guard(n, dt, healthy):
+    if not bool(healthy) and n == 0:
+        raise FloatingPointError("step 0: the initial state has a field that is not finite, or a layer without mass or "
+                                 "depth (heights z must fall from the lid, level 0, to the ground): correct the state.")
     if not bool(healthy):
         raise FloatingPointError(f"step {n}: a field is no longer finite, or a layer has no mass or no depth "
                                  f"(t = {n * dt:.6g} s). The run became unstable or a process took more than there "
@@ -138,11 +170,18 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     A NumPy state runs a Python loop, a JAX state a jitted scan: ``config`` and ``processes`` are static (compared by
     identity: a function made anew compiles anew), ``planet`` and ``column`` are traced.
 
-    Raises ValueError before stepping if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state, or if
-    the sources' waters are not the state's, and FloatingPointError("step n: ...") if a check (at step 0 and at least
-    every ``check_every`` steps) finds a field that is not finite or a layer without mass or depth.
+    ``jax.vmap`` of ``run`` over states fails with a TracerBoolConversionError, because the checks before the first
+    step need values. So does ``vmap`` over ``dt``, over the constants that the sound speed depends on (gas constants,
+    heat capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic run, over ``g0`` and ``p_top``, which the balance
+    needs. ``vmap`` over :func:`step` works for all of them.
+
+    Raises ValueError before stepping if the shapes of the state, the column or the sources are not those of
+    ``config``, or if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state, and
+    FloatingPointError("step n: ...") if a check (at step 0 and at least every ``check_every`` steps) finds a field
+    that is not finite or a layer without mass or depth; at step 0 it is the initial state that is at fault.
     """
     driver.check_schedule(nsteps, save_every, check_every)
+    _check_shapes(state, config, column)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
     state = _balanced(state, config, planet, column)

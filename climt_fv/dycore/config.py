@@ -74,6 +74,8 @@ class DycoreConfig:
             raise ValueError(f"lattice must be one of {_LATTICES}, got {self.lattice!r}")
         if self.lattice == "hexagons" and self.shape[1] == 1:
             raise ValueError("shape needs ny > 1 on hexagons; use lattice='squares' for a slice")
+        if not isinstance(self.nonhydrostatic, bool):
+            raise ValueError(f"nonhydrostatic must be True or False, got {self.nonhydrostatic!r}")
         for field in ("scalar_scheme", "momentum_scheme"):
             scheme = getattr(self, field)
             if scheme == "weno5js":

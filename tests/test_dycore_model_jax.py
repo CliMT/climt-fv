@@ -13,7 +13,7 @@ from climt_fv._xp import tree_map  # noqa: E402
 from climt_fv.driver import _jax_chunk  # noqa: E402
 from climt_fv.dycore.config import DycoreConfig  # noqa: E402
 from climt_fv.dycore.energy import total_energy  # noqa: E402
-from climt_fv.dycore.model import max_stable_dt, run  # noqa: E402
+from climt_fv.dycore.model import max_stable_dt, run, step, tendency  # noqa: E402
 from climt_fv.dycore.sources import Sources  # noqa: E402
 from climt_fv.planet import Planet  # noqa: E402
 from tests.dycore_helpers import rough_state  # noqa: E402
@@ -90,6 +90,50 @@ def test_a_failed_run_names_the_step():
 
     with pytest.raises(FloatingPointError, match="^step 8: "):
         run(_to_jax(state), config, PLANET, column, dt, 20, processes=processes, check_every=4)
+
+
+@pytest.mark.parametrize("nonhydrostatic", (True, False))
+def test_the_shape_checks_pass_and_refuse_under_transformations(nonhydrostatic):
+    """Traced only (``eval_shape``): compiling the backward pass of a step takes half a minute."""
+    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+    state, column = rough_state(config, PLANET, 2)
+    pair = tree_map(lambda c: jnp.stack([c, c]), _to_jax(state))
+
+    def one(config, brought):
+        def advance(state):
+            sources = Sources.zero(state)._replace(energy=brought, mass=1e-4 * brought, force_w=brought)
+            return step(state, config, PLANET, column, 1., sources)[0]
+        return advance
+
+    def scalar(advance):
+        return lambda state: jnp.sum(advance(state).mass)
+
+    for brought in (1., jnp.asarray(1.), np.ones(config.shape)):
+        good = one(config, brought)
+        assert jax.eval_shape(jax.jit(good), state).mass.shape == config.shape
+        assert jax.eval_shape(jax.vmap(good), pair).z.shape == (2, 5, 3, 5)
+        assert jax.eval_shape(jax.grad(scalar(good)), _to_jax(state)).w.shape == config.shape
+        moved = jax.eval_shape(lambda s: tendency(s, config, PLANET, column, Sources.zero(s)), state)[0]
+        assert moved.entropy.shape == config.shape
+    bad = one(DycoreConfig((4, 3, 6), 2e3, nonhydrostatic=nonhydrostatic), 1.)
+    for transformed, given in ((jax.jit(bad), state), (jax.vmap(bad), pair), (jax.grad(scalar(bad)), _to_jax(state))):
+        with pytest.raises(ValueError, match=r"\(4, 3, 5\).*\(4, 3, 6\)"):
+            jax.eval_shape(transformed, given)
+
+
+def test_vmap_works_over_steps_but_not_over_runs_of_states():
+    """As the docstring of ``run`` says."""
+    config = DycoreConfig((4, 3, 5), 2e3)
+    state, column = rough_state(config, PLANET, 0)
+    dt = .9 * max_stable_dt(state, config, PLANET)
+    pair = tree_map(lambda c: jnp.stack([c, 1.001 * c]), _to_jax(state))
+    both = jax.vmap(lambda s: step(s, config, PLANET, column, dt)[0])(pair)
+    for k in range(2):
+        alone = step(tree_map(lambda c: c[k], pair), config, PLANET, column, dt)[0]
+        for a, b in zip(_fields(both), _fields(alone), strict=True):
+            np.testing.assert_allclose(a[k], b, rtol=0, atol=1e-12 * np.abs(b).max())
+    with pytest.raises(jax.errors.TracerBoolConversionError):
+        jax.vmap(lambda s: run(s, config, PLANET, column, dt, 1).state)(pair)
 
 
 def test_two_planets_share_one_compilation():

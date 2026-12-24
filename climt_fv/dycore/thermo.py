@@ -14,6 +14,8 @@ from climt_fv._xp import namespace
 
 def mixture(mass, water, planet):
     """(R, cp) of the layers, J/kg/K."""
+    if len(water) > 2:
+        raise ValueError(f"got {len(water)} waters, but water must be (), (vapour,) or (vapour, condensate)")
     q, r_c = [w / mass for w in water] + [0 * mass] * (2 - len(water))
     dry = 1 - q - r_c
     return (dry * planet.r_dry + q * planet.r_vap,

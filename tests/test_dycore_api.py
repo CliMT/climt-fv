@@ -3,7 +3,7 @@
 import climt_fv.dycore as dycore
 
 NAMES = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
-         "totals", "balanced_heights", "sources", "thermo", "cases"]
+         "totals", "balanced_heights", "namespace", "sources", "thermo", "cases"]
 
 
 def test_the_public_names_exist_and_are_listed():

@@ -46,8 +46,8 @@ class _Carried(NamedTuple):
 # ------------------------------------------------------------------ between faces, interfaces and layers
 
 
-def _divergence(across, lattice):
-    """Divergence of the fluxes across the faces of all directions."""
+def divergence(across, lattice):
+    """Divergence of the fluxes ``across`` the faces of all directions of ``lattice``."""
     return lattice.per_area * sum(ahead(f, shift) - f for f, shift in zip(across, lattice.shifts))
 
 
@@ -59,7 +59,7 @@ def _mass_fluxes(state, mass_source, lattice, column):
     xp = namespace(state.mass, *state.wind)
     face_mass = tuple(face_mean(state.mass, shift) for shift in lattice.shifts)
     across = tuple(m * u for m, u in zip(face_mass, state.wind))
-    lost = _divergence(across, lattice) - mass_source
+    lost = divergence(across, lattice) - mass_source
     uneven = lost - column.shares * xp.sum(lost, axis=0)
     down = with_ends(-xp.cumsum(uneven, axis=0)[:-1])
     return _Fluxes(face_mass, across, down), -lost - (down[1:] - down[:-1])
@@ -74,7 +74,7 @@ def _transport(total, mass, fluxes, config):
     down = fluxes.down * with_ends(levels)
     exchange = -(down[1:] - down[:-1])
     across = tuple(f * v for f, v in zip(fluxes.across, faces))
-    return _Carried(faces, levels, exchange, exchange - _divergence(across, lattice))
+    return _Carried(faces, levels, exchange, exchange - divergence(across, lattice))
 
 
 # ------------------------------------------------------------------ advection of the winds
@@ -159,8 +159,9 @@ def _workless_force(state, slopes, carried, config):
 
 
 def _force_of_moving_heights(z, lift, lattice):
-    """What the advection of z adds to (along, between): ``lift``, the vertical force per unit mass in m/s2, times
-    the rise of the interfaces ahead, and times the depth of the layers downward."""
+    """What the advection of z adds to (along, between): ``lift``, the derivative of the energy with the interfaces'
+    heights per unit mass (m/s2; the force on them is minus this), times the rise of the interfaces ahead, and times
+    the depth of the layers downward."""
     along = [-layer_mean(with_ground(face_mean(lift, shift) * (z[:-1] - behind(z[:-1], shift))))
              for shift in lattice.shifts]
     return along, layer_mean(layer_mean(with_ground(lift)) * (z[:-1] - z[1:]))
@@ -191,11 +192,12 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
 
     *Balanced*: each layer's depth M R T/p changes with the mass, entropy and water that the exchange brings and with
     the pressure, added up from the ground. Relabelling moves no air, so the pressure in the middle of a layer changes
-    by -flux x dp/dm, and dp/dm = g0 - ``lift``: the interfaces' vertical force per unit mass, m/s2, is what the
-    pressure gradient lacks to carry the weight. At rest ``lift`` is 0, the pressure changes as the weight above, and
-    a column in balance stays in balance. *With the mass*: the interface moves by flux/density, as advection by the
-    flux has it. The two agree in the limit of thin layers, but with the second air at rest has growing sound waves
-    (docs/vertical_slice.md, section 3).
+    by -flux x dp/dm, and dp/dm = g0 - ``lift``: the derivative of the energy with an interface's height per unit
+    mass, m/s2, is the part of the weight that the pressure gradient does not carry, a net force downward. At rest
+    ``lift`` is 0, the pressure changes as the weight above, and a column in balance stays in balance. *With the
+    mass*: the interface moves by flux/density, as advection by the flux has it. The two agree in the limit of thin
+    layers, but with the second air at rest has growing sound waves. With the first it has none under a lid at 2e4 Pa;
+    under a higher lid some modes still grow, and why is not known (docs/vertical_slice.md, section 3).
     """
     xp = namespace(state.mass, p, T, *planet)
     mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]

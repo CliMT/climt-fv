@@ -10,9 +10,10 @@ import numpy as np
 
 from ..._xp import namespace
 from ...planet import Planet
-from ..config import DycoreConfig, ahead, behind, face_mean, with_ends
+from ..config import DycoreConfig, behind, face_mean, with_ends, with_ground
 from ..energy import balanced_heights
-from ..sources import Sources, _work
+from ..motion import divergence
+from ..sources import Sources, work_on_winds
 from ..state import Column, DycoreState, interface_mass
 from ..thermo import pressure_temperature, sigma
 
@@ -145,10 +146,8 @@ def _laplacian(f, mass, depth, viscosity, config):
     """Divergence of viscosity x mass x gradient of f along and across the layers, for cells of mass ``mass`` (kg/m2)
     and depth ``depth`` (m): amount of f x kg/m2/s. Nothing crosses the lid and the ground."""
     lattice = config.geometry
-    along = 0.
-    for shift in lattice.shifts:
-        flux = viscosity * face_mean(mass, shift) * (f - behind(f, shift)) / lattice.distance
-        along = along + lattice.per_area * (ahead(flux, shift) - flux)
+    along = divergence([viscosity * face_mean(mass, shift) * (f - behind(f, shift)) / lattice.distance
+                        for shift in lattice.shifts], lattice)
     density = (mass[1:] + mass[:-1]) / (depth[1:] + depth[:-1])
     across = with_ends(viscosity * density * (f[:-1] - f[1:]) / (.5 * (depth[1:] + depth[:-1])))
     return along + across[:-1] - across[1:]
@@ -159,11 +158,9 @@ def _w_laplacian(w, mass, depth, viscosity, config):
     lattice = config.geometry
     xp = namespace(w, mass, depth)
     interfaces = interface_mass(mass)
-    along = 0.
-    for shift in lattice.shifts:
-        flux = viscosity * face_mean(interfaces, shift) * (w - behind(w, shift)) / lattice.distance
-        along = along + lattice.per_area * (ahead(flux, shift) - flux)
-    full = xp.concatenate([w, xp.zeros_like(w[:1])])
+    along = divergence([viscosity * face_mean(interfaces, shift) * (w - behind(w, shift)) / lattice.distance
+                        for shift in lattice.shifts], lattice)
+    full = with_ground(w)
     down = viscosity * mass / depth * (full[:-1] - full[1:]) / depth
     return along + xp.concatenate([xp.zeros_like(down[:1]), down[:-1]]) - down
 
@@ -194,7 +191,7 @@ def _diffusion(viscosity):
             momentum.append(_laplacian(u, face_mean(state.mass, shift), face_mean(depth, shift), viscosity, config))
         force_w = _w_laplacian(state.w, state.mass, depth, viscosity, config)
         warming = planet.cp_dry * exner * _laplacian(T / exner, state.mass, depth, viscosity, config)
-        energy = _work(state, momentum, force_w, config) + warming
+        energy = work_on_winds(state, momentum, force_w, config) + warming
         return Sources.zero(state)._replace(momentum=tuple(momentum), energy=energy, force_w=force_w)
 
     return processes

@@ -12,6 +12,8 @@ the caller has balanced.
 
 from typing import NamedTuple
 
+import numpy as np
+
 from .._xp import namespace
 from .config import ahead, face_mean, layer_mean, to_layers
 from .energy import kinetic
@@ -22,7 +24,11 @@ _SPECIES = ("dry", "(vapour,)", "(vapour, condensate)")
 
 
 class Sources(NamedTuple):
-    """What arrives per unit area and time; traced under JAX."""
+    """What arrives per unit area and time; traced under JAX.
+
+    Every array is a scalar, the same in every layer, or of the layers' shape (nz, ny, nx). What arrives at the ground
+    goes into the lowest layer: ``xp.concatenate([xp.zeros_like(state.mass[:-1]), flux[None]])``.
+    """
 
     mass: object        # total mass per layer, kg/m2/s
     water: tuple        # of each water of the state, per layer, kg/m2/s
@@ -59,24 +65,52 @@ def _need(state, species, process, hint=""):
                          f"give the state water = {_SPECIES[species]}{hint}")
 
 
+def _check_directions(first, second, what_first, what_second):
+    if len(first) != len(second):
+        raise ValueError(f"the numbers of wind directions differ: {len(first)} in {what_first}, {len(second)} in "
+                         f"{what_second}; build the sources for this state, with Sources.zero(state) or a constructor")
+
+
+def _named(sources):
+    """(name, field) of all fields of ``sources``."""
+    return [("mass", sources.mass), ("energy", sources.energy), ("force_w", sources.force_w),
+            *((f"water[{i}]", field) for i, field in enumerate(sources.water)),
+            *((f"momentum[{i}]", field) for i, field in enumerate(sources.momentum))]
+
+
+def _check_fields(sources, layers):
+    """Refuse a field of ``sources`` that is neither a scalar nor of the shape ``layers``. Reads shapes only."""
+    for name, field in _named(sources):
+        if np.shape(field) not in ((), layers):
+            raise ValueError(
+                f"sources.{name} has shape {np.shape(field)}, but it must be a scalar or have the layers' shape "
+                f"{layers} as (nz, ny, nx). Put a flux at the ground into the lowest layer, xp.concatenate(["
+                "xp.zeros_like(state.mass[:-1]), flux[None]]); a profile is profile[:, None, None] + 0 * state.mass")
+
+
 def add(first, *others):
-    """The sum of the :class:`Sources`, which must be for the same waters and lattice."""
-    for other in others:
-        _check_waters(first.water, other.water, "one source", "another")
+    """The sum of the :class:`Sources`, which must be for the same waters, lattice and layers."""
     sources = (first, *others)
+    shapes = [np.shape(field) for one in sources for _, field in _named(one) if np.ndim(field) == 3]
+    layers = shapes[0] if shapes else "of the state"
+    for one in sources:
+        _check_waters(first.water, one.water, "one source", "another")
+        _check_directions(first.momentum, one.momentum, "one source", "another")
+        _check_fields(one, layers)
     return Sources(sum(s.mass for s in sources),
                    tuple(sum(w) for w in zip(*(s.water for s in sources))),
-                   tuple(sum(m) for m in zip(*(s.momentum for s in sources), strict=True)),
+                   tuple(sum(m) for m in zip(*(s.momentum for s in sources))),
                    sum(s.energy for s in sources),
                    sum(s.force_w for s in sources))
 
 
 def with_local_wind(mass, state, config):
     """The momentum (N/m2 per direction) that ``mass`` (kg/m2/s) has if it arrives with the wind it finds."""
+    mass = _per_layer(mass, state, "mass")
     return tuple(face_mean(mass, shift) * u for u, shift in zip(state.wind, config.geometry.shifts, strict=True))
 
 
-def _work(state, forces, force_w, config):
+def work_on_winds(state, forces, force_w, config):
     """Work (W/m2 per layer) on the winds by ``forces`` (N/m2 per direction) and, non-hydrostatic, by ``force_w``."""
     lattice = config.geometry
     work = 0.
@@ -95,8 +129,13 @@ def source_rates(sources, state, slopes, config):
     ``sources.mass`` goes to ``motion`` as its ``mass_source``, so it must not be added twice. In a hydrostatic run
     ``force_w`` does nothing, neither a rate of w nor work. The energy changes by ``sources.energy`` (with the mass
     given to ``motion``). Mass that arrives takes the w it finds, so w momentum is not conserved; nor is entropy.
+
+    Raises ValueError for other waters or directions than the state's, and for a field that is neither a scalar nor of
+    the layers' shape: a (ny, nx) flux would otherwise arrive in every layer.
     """
     _check_waters(state.water, sources.water, "the state", "the sources")
+    _check_directions(state.wind, sources.momentum, "the state", "the sources")
+    _check_fields(sources, np.shape(state.mass))
     xp = namespace(state.mass, *state.wind, state.w, sources.mass, *sources.water, *sources.momentum,
                    sources.energy, sources.force_w)
     forces = [momentum - brought for momentum, brought in zip(
@@ -106,16 +145,27 @@ def source_rates(sources, state, slopes, config):
     w_rate = xp.zeros_like(state.w)
     if config.nonhydrostatic:
         w_rate = sources.force_w / interface_mass(state.mass)
-    heat = sources.energy - slopes.mass * sources.mass - _work(state, forces, sources.force_w, config)
+    heat = sources.energy - slopes.mass * sources.mass - work_on_winds(state, forces, sources.force_w, config)
     heat = heat - sum(slope * water for slope, water in zip(slopes.water, sources.water, strict=True))
-    return DycoreState(tuple(wind_rate), xp.zeros_like(state.mass), heat / slopes.entropy, tuple(sources.water),
+    water_rate = tuple(_per_layer(water, state) for water in sources.water)
+    return DycoreState(tuple(wind_rate), xp.zeros_like(state.mass), heat / slopes.entropy, water_rate,
                        xp.zeros_like(state.z), w_rate)
 
 
-def _per_layer(rate, state):
-    if namespace(rate).ndim(rate) not in (0, 3):
-        raise ValueError(f"rate must be a scalar or three-dimensional, {state.mass.shape} as (nz, ny, nx); "
-                         f"got shape {rate.shape}: a profile is rate[:, None, None]")
+def _spreads(c, levels, state):
+    """Whether c has ``levels`` levels, each of the horizontal shape of ``state`` or with 1 in its place."""
+    shape = np.shape(c)
+    return len(shape) == 3 and shape[0] == levels and all(
+        n in (1, m) for n, m in zip(shape[1:], np.shape(state.mass)[1:]))
+
+
+def _per_layer(rate, state, name="rate"):
+    """``rate``, a scalar or per layer, on the layers of ``state``."""
+    layers = np.shape(state.mass)
+    if np.shape(rate) != () and not _spreads(rate, layers[0], state):
+        raise ValueError(f"{name} must be a scalar or three-dimensional, {layers} as (nz, ny, nx); got shape "
+                         f"{np.shape(rate)}: a profile is {name}[:, None, None], and what enters the lowest layer "
+                         "alone needs zeros above it")
     return rate + 0 * state.mass
 
 
@@ -167,10 +217,10 @@ def falling(flux, state, config, planet):
     conserved. w momentum is not: mass that arrives takes the w it finds.
     """
     _need(state, 2, "falling", ", or use raining_out, which keeps no condensate")
-    if namespace(flux).ndim(flux) != 3:
-        nz, ny, nx = state.mass.shape
+    nz, ny, nx = np.shape(state.mass)
+    if not _spreads(flux, nz + 1, state):
         raise ValueError(f"flux must be three-dimensional, {(nz + 1, ny, nx)} as (nz + 1, ny, nx); got shape "
-                         f"{namespace(flux).shape(flux)}: a profile is flux[:, None, None]")
+                         f"{np.shape(flux)}: a profile is flux[:, None, None]")
     mass, momentum, energy, fallen = _rain(flux[1:] + 0 * state.mass, state, config, planet)
     sources = Sources.zero(state)
     return sources._replace(mass=mass, water=(sources.water[0], mass), momentum=momentum, energy=energy), fallen
@@ -180,6 +230,9 @@ def raining_out(rate, state, config, planet):
     """(sources, :class:`Fallen`) of vapour condensing at ``rate`` and falling to the ground within the step.
 
     What condenses in a layer leaves through its bottom, so the flux at an interface is the sum of ``rate`` above it.
+    A negative ``rate`` evaporates rain from above, so this sum should not be negative anywhere: a negative flux would
+    rise from the layer below, or from the ground, with the enthalpy, K and wind of the layer it enters, not of the
+    one it leaves. It is not checked.
     Condensate already in the state is not touched. With ``Fallen``, mass, horizontal momentum and energy are
     conserved; w momentum is not: mass that arrives takes the w it finds.
     """
@@ -214,6 +267,11 @@ def from_ground(rate, t_ground, state, config, planet):
     not conserve and the ground loses; no momentum.
     """
     _need(state, 1, "from_ground")
+    horizontal = np.shape(state.mass)[1:]
+    for name, given in (("rate", rate), ("t_ground", t_ground)):
+        if np.shape(given) not in ((), horizontal):
+            raise ValueError(f"{name} must be a scalar or have the shape {horizontal} as (ny, nx); got shape "
+                             f"{np.shape(given)}: in a slice, {name}[None, :]")
     xp = namespace(state.mass, state.z, rate, t_ground, *planet)
     rate = rate + 0 * state.mass[-1]
     zero = xp.zeros_like(state.mass[:-1])

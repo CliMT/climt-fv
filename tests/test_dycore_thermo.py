@@ -71,7 +71,7 @@ def test_no_vapour_matches_dry_bit_for_bit(species):
 
 
 def test_more_than_two_water_species_are_refused():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="3 waters.*vapour, condensate"):
         mixture(M, (M * Q, M * R_C, M * R_C), PLANET)
 
 
@@ -111,9 +111,17 @@ def test_pure_vapour_and_slightly_negative_vapour_are_finite(q):
     assert np.all(np.isfinite(balanced_temperature(M, entropy, water, PRESSURE, PLANET)))
 
 
+def test_diluted_condensate_still_loads_the_air():
+    """It has weight and no volume, so it lowers R, as the docstring of ``Planet.diluted`` says."""
+    diluted = PLANET.diluted()
+    R, cp = mixture(M, (M * Q, M * R_C), diluted)
+    np.testing.assert_allclose(R, (1 - R_C) * diluted.r_dry, rtol=1e-14)
+    np.testing.assert_allclose(cp, diluted.cp_dry, rtol=1e-14)
+
+
 def test_no_constants_in_the_package():
     """No literal in climt_fv/dycore, cases/ excepted, has the value of a planet constant."""
-    constants = {9.81, 9.80665, 6.371e6, 7.292e-5, 287., 1004., 461.5, 1860., 2.5e6}
+    constants = {9.81, 9.80665, 6.371e6, 7.292e-5, 287., 1004., 461.5, 1860., 4186., 2.5e6}
     package = Path(__file__).resolve().parents[1] / "climt_fv" / "dycore"
     paths = [path for path in package.rglob("*.py") if "cases" not in path.relative_to(package).parts]
     assert paths
