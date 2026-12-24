@@ -28,7 +28,7 @@ def kinetic(state, config):
     lattice = config.geometry
     energy = sum(.25 * lattice.weight * (u**2 + ahead(u, shift)**2)
                  for u, shift in zip(state.wind, lattice.shifts))
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         w = xp.concatenate([state.w, xp.zeros_like(state.w[:1])])
         energy = energy + .25 * (w[:-1]**2 + w[1:]**2)
     return energy

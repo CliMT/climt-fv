@@ -34,9 +34,9 @@ def _heating(state, t, config, planet, column):
     return Sources.zero(state)._replace(energy=10. * t * state.mass / state.mass)
 
 
-@pytest.mark.parametrize("lattice, nonhydrostatic", [("squares", True), ("squares", False), ("hexagons", True)])
-def test_numpy_and_jax_agree(lattice, nonhydrostatic):
-    config = DycoreConfig((4, 4, 5), 2e3, lattice, nonhydrostatic)
+@pytest.mark.parametrize("lattice, hydrostatic", [("squares", False), ("squares", True), ("hexagons", False)])
+def test_numpy_and_jax_agree(lattice, hydrostatic):
+    config = DycoreConfig((4, 4, 5), 2e3, lattice, hydrostatic)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     dt = max_stable_dt(state, config, PLANET)
     options = dict(processes=_heating, save_every=10, check_every=7)
@@ -92,10 +92,10 @@ def test_a_failed_run_names_the_step():
         run(_to_jax(state), config, PLANET, column, dt, 20, processes=processes, check_every=4)
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_the_shape_checks_pass_and_refuse_under_transformations(nonhydrostatic):
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_the_shape_checks_pass_and_refuse_under_transformations(hydrostatic):
     """Traced only (``eval_shape``): compiling the backward pass of a step takes half a minute."""
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
     state, column = rough_state(config, PLANET, 2)
     pair = tree_map(lambda c: jnp.stack([c, c]), _to_jax(state))
 
@@ -115,7 +115,7 @@ def test_the_shape_checks_pass_and_refuse_under_transformations(nonhydrostatic):
         assert jax.eval_shape(jax.grad(scalar(good)), _to_jax(state)).w.shape == config.shape
         moved = jax.eval_shape(lambda s: tendency(s, config, PLANET, column, Sources.zero(s)), state)[0]
         assert moved.entropy.shape == config.shape
-    bad = one(DycoreConfig((4, 3, 6), 2e3, nonhydrostatic=nonhydrostatic), 1.)
+    bad = one(DycoreConfig((4, 3, 6), 2e3, hydrostatic=hydrostatic), 1.)
     for transformed, given in ((jax.jit(bad), state), (jax.vmap(bad), pair), (jax.grad(scalar(bad)), _to_jax(state))):
         with pytest.raises(ValueError, match=r"\(4, 3, 5\).*\(4, 3, 6\)"):
             jax.eval_shape(transformed, given)

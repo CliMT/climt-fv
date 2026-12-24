@@ -61,7 +61,7 @@ def temperature(state, planet):
 
 def test_wave():
     config, planet, column, state = wave(10)
-    assert config.shape == (10, 1, 160) and config.spacing == 1e3 and config.nonhydrostatic
+    assert config.shape == (10, 1, 160) and config.spacing == 1e3 and not config.hydrostatic
     assert column.p_top == 2.5e4 and column.shares.sum() == pytest.approx(1)
     depth = state.z[0] - state.z[-1]
     np.testing.assert_allclose(depth, DEPTH, rtol=2e-3)     # the layers' pressure is the mean of their interfaces'
@@ -71,14 +71,14 @@ def test_wave():
     s = (np.arange(10)[::-1] + .5) / 10
     want = 250 + .01 * np.sin(np.pi * s)[:, None] / (1 + ((x - 8e4) / 5e3)**2)
     np.testing.assert_allclose(T[:, 0], want, rtol=0, atol=1e-10)
-    assert not wave(10, nonhydrostatic=False)[0].nonhydrostatic
+    assert wave(10, hydrostatic=True)[0].hydrostatic
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
+@pytest.mark.parametrize("hydrostatic", (False, True))
 @pytest.mark.parametrize("nz, bar", ((10, 1.25 * 6.7e-3), (20, 1.25 * 2.1e-3), (40, 1.25 * 5.9e-4)))
-def test_rest_over_a_hill_with_a_lapse_rate(nz, bar, nonhydrostatic):
+def test_rest_over_a_hill_with_a_lapse_rate(nz, bar, hydrostatic):
     """The false acceleration of docs/vertical_slice.md, section 4, for 6.5 K/km."""
-    config, planet, column, state = hill(nz, lapse=6.5e-3, nonhydrostatic=nonhydrostatic)
+    config, planet, column, state = hill(nz, lapse=6.5e-3, hydrostatic=hydrostatic)
     _, T = temperature(state, planet)
     p, _ = temperature(state, planet)
     np.testing.assert_allclose(T, 288 * (p / 1e5)**(planet.r_dry * 6.5e-3 / planet.g0), rtol=2e-3)
@@ -166,16 +166,16 @@ def prototype_diffusion(state, planet, viscosity, d):
     return u, entropy, w
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_diffusion_is_the_prototypes(nonhydrostatic):
-    config = DycoreConfig((6, 1, 8), 500., nonhydrostatic=nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_diffusion_is_the_prototypes(hydrostatic):
+    config = DycoreConfig((6, 1, 8), 500., hydrostatic=hydrostatic)
     state, column = rough_state(config, PLANET, 0, hills=200.)
     sources = diffusion(75.)(state, 0., config, PLANET, column)
     rates = source_rates(sources, state, slopes(state, config, PLANET, column), config)
     u, entropy, w = prototype_diffusion(state, PLANET, 75., 500.)
     np.testing.assert_allclose(rates.wind[0], u, rtol=0, atol=1e-13 * np.abs(u).max())
     np.testing.assert_allclose(rates.entropy, entropy, rtol=0, atol=1e-11 * np.abs(entropy).max())
-    np.testing.assert_allclose(rates.w, w if nonhydrostatic else 0 * w, rtol=0, atol=1e-13 * np.abs(w).max())
+    np.testing.assert_allclose(rates.w, 0 * w if hydrostatic else w, rtol=0, atol=1e-13 * np.abs(w).max())
     assert not sources.mass.any() and not np.abs(rates.mass).any()
 
 

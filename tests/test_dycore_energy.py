@@ -11,10 +11,10 @@ from tests.dycore_helpers import rough_state
 
 PLANET = Planet.earth()
 # squares, hexagons and a slice, each non-hydrostatic and hydrostatic
-CONFIGS = [DycoreConfig(shape, 1e4, lattice, nonhydrostatic)
+CONFIGS = [DycoreConfig(shape, 1e4, lattice, hydrostatic)
            for shape, lattice in (((4, 5, 6), "squares"), ((4, 5, 6), "hexagons"), ((4, 1, 6), "squares"))
-           for nonhydrostatic in (True, False)]
-IDS = [f"{c.lattice}-ny{c.shape[1]}-{'nonhydrostatic' if c.nonhydrostatic else 'hydrostatic'}" for c in CONFIGS]
+           for hydrostatic in (False, True)]
+IDS = [f"{c.lattice}-ny{c.shape[1]}-{'hydrostatic' if c.hydrostatic else 'nonhydrostatic'}" for c in CONFIGS]
 
 
 @pytest.mark.jax
@@ -33,7 +33,7 @@ def test_slopes_are_the_derivatives_of_the_energy(species, config):
     expected = closed._asdict()
     expected["wind"] = tuple(weight * .5 * (state.mass + behind(state.mass, s)) * u
                              for u, s in zip(state.wind, shifts))
-    expected["w"] = interface_mass(state.mass) * state.w if config.nonhydrostatic else np.zeros(config.shape)
+    expected["w"] = np.zeros(config.shape) if config.hydrostatic else interface_mass(state.mass) * state.w
 
     assert len(expected["water"]) == species
     for name, field in expected.items():

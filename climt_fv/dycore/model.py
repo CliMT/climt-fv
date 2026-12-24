@@ -46,7 +46,7 @@ def _check_shapes(state, config, column):
 
 def _balanced(state, config, planet, column):
     """``state`` with z balanced and w 0 if the run is hydrostatic, else ``state``."""
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         return state
     z = balanced_heights(state.mass, state.entropy, state.water, state.z[-1], planet, column)
     return state._replace(z=z, w=0 * state.w)
@@ -112,14 +112,14 @@ def max_stable_dt(state, config, planet, *, safety=0.8):
     _, T = pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
     R, cp = mixture(state.mass, state.water, planet)
     sound = xp.max(xp.sqrt(cp / (cp - R) * R * T))
-    winds = (*state.wind, state.w) if config.nonhydrostatic else state.wind
+    winds = state.wind if config.hydrostatic else (*state.wind, state.w)
     wind = xp.max(xp.stack([xp.max(xp.abs(u)) for u in winds]))
     # The Laplacian (divergence of gradient) multiplies a Fourier mode by per_area / distance x the sum over the
     # directions of 2 - 2 cos(phase step), at most: one direction 4; two 4 + 4; three, 120 degrees apart, 3 x 3.
     lattice = config.geometry
     largest = lattice.per_area / lattice.distance * {1: 4., 2: 8., 3: 9.}[len(lattice.shifts)]
     inverse_squares = largest / 4
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         inverse_squares = inverse_squares + 1 / xp.min(depth)**2
     return safety * _RK3_IMAGINARY / (2 * (sound + wind) * xp.sqrt(inverse_squares))
 

@@ -124,9 +124,9 @@ def test_ends_are_zero():
     ("momentum_scheme", {"momentum_scheme": "upwind7"}),
     ("scalar_scheme.*eps", {"scalar_scheme": "weno5js"}),
     ("momentum_scheme.*eps", {"momentum_scheme": "weno5js"}),
-    ("nonhydrostatic must be True or False", {"nonhydrostatic": "no"}),
-    ("nonhydrostatic must be True or False", {"nonhydrostatic": 0}),
-    ("nonhydrostatic must be True or False", {"nonhydrostatic": None}),
+    ("hydrostatic must be True or False", {"hydrostatic": "no"}),
+    ("hydrostatic must be True or False", {"hydrostatic": 0}),
+    ("hydrostatic must be True or False", {"hydrostatic": None}),
     ("limiter", {"limiter": "positive"}),
     ("limiter", {"limiter": "minmod"}),
 ))

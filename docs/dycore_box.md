@@ -195,7 +195,7 @@ print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s
 ```
 
 So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
-hydrostatic model (`nonhydrostatic=False`) has no vertical limit.
+hydrostatic model (`hydrostatic=True`) has no vertical limit.
 
 ## Known limitation: a high lid
 
@@ -206,7 +206,7 @@ disturbances grow by themselves. **The cause is not known**, and there are two f
   10⁻³ m/s became 28 m/s after 36 h. No time step prevents it. The default `upwind3` held the same noise at or below 0.13 m/s for 120 h, which is not a proof that it is safe elsewhere.
 - **Sound waves at the grid scale**, for some lids higher up than 150 hPa and not for others. The time step of `max_stable_dt` damps all that were found; half or a quarter of it does not always, so here a shorter step is not a safer one.
 
-The hydrostatic model (`nonhydrostatic=False`) never grew, nor did cells of 20 and 100 km. The numbers are in [the vertical slice](vertical_slice.md), section 3; a strict expected failure in
+The hydrostatic model (`hydrostatic=True`) never grew, nor did cells of 20 and 100 km. The numbers are in [the vertical slice](vertical_slice.md), section 3; a strict expected failure in
 `tests/test_dycore_stability.py` holds one of them.
 
 ## Scores

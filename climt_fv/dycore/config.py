@@ -57,7 +57,7 @@ class DycoreConfig:
     shape: tuple
     spacing: float
     lattice: str = "squares"
-    nonhydrostatic: bool = True
+    hydrostatic: bool = False
     scalar_scheme: str = "upwind3"
     momentum_scheme: str = "upwind3"
     limiter: str = None
@@ -76,8 +76,8 @@ class DycoreConfig:
             raise ValueError(f"lattice must be one of {_LATTICES}, got {self.lattice!r}")
         if self.lattice == "hexagons" and self.shape[1] == 1:
             raise ValueError("shape needs ny > 1 on hexagons; use lattice='squares' for a slice")
-        if not isinstance(self.nonhydrostatic, bool):
-            raise ValueError(f"nonhydrostatic must be True or False, got {self.nonhydrostatic!r}")
+        if not isinstance(self.hydrostatic, bool):
+            raise ValueError(f"hydrostatic must be True or False, got {self.hydrostatic!r}")
         for field in ("scalar_scheme", "momentum_scheme"):
             scheme = getattr(self, field)
             if scheme == "weno5js":

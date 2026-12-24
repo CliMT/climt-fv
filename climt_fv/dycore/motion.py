@@ -246,7 +246,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     forces, heat = _momentum_advection(state, fluxes, config)
     z_rate, w_rate = xp.zeros_like(state.z), xp.zeros_like(state.w)
 
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         mass = interface_mass(state.mass)
         lift = slopes.z[:-1] / mass
         advection, removed = _w_advection(state, fluxes, config)

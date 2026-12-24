@@ -19,9 +19,9 @@ PLANET = Planet.earth()
 
 
 @pytest.mark.parametrize("lattice", ("squares", "hexagons"))
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_numpy_and_jax_agree(nonhydrostatic, lattice):
-    config = DycoreConfig((4, 5, 6), 2e3, lattice, nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_numpy_and_jax_agree(hydrostatic, lattice):
+    config = DycoreConfig((4, 5, 6), 2e3, lattice, hydrostatic)
     state, column = rough_state(config, PLANET, 2, hills=200.)
     rate = np.random.default_rng(1).uniform(0, 1e-3, config.shape)
     flux = np.random.default_rng(2).uniform(0, 1e-2, (config.shape[0] + 1, *config.shape[1:]))

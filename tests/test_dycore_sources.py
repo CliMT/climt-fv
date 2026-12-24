@@ -14,12 +14,12 @@ from tests.dycore_helpers import rough_state
 
 PLANET = Planet.earth()
 T0 = 288.
-CONFIGS = [DycoreConfig((5, 6, 7), 2e3, lattice, nonhydrostatic)
-           for lattice in ("squares", "hexagons") for nonhydrostatic in (True, False)]
+CONFIGS = [DycoreConfig((5, 6, 7), 2e3, lattice, hydrostatic)
+           for lattice in ("squares", "hexagons") for hydrostatic in (False, True)]
 
 
 def name(config):
-    return f"{config.lattice}-{'nonhydrostatic' if config.nonhydrostatic else 'hydrostatic'}"
+    return f"{config.lattice}-{'hydrostatic' if config.hydrostatic else 'nonhydrostatic'}"
 
 
 every_config = pytest.mark.parametrize("config", CONFIGS, ids=name)
@@ -88,7 +88,7 @@ def test_the_energy_changes_by_what_is_stated(species, config):
     total = sum(t.sum() for t in terms) - sources.energy.sum()
     assert abs(total) < 1e-13 * (sum(np.abs(t).sum() for t in terms) + np.abs(sources.energy).sum())
     assert np.all(rates.mass == 0) and np.all(rates.z == 0)
-    assert np.any(rates.w != 0) == config.nonhydrostatic
+    assert np.any(rates.w != 0) != config.hydrostatic
 
 
 @every_config
@@ -96,8 +96,8 @@ def test_force_w_does_nothing_in_a_hydrostatic_run(config):
     state, column = rough(config)
     force = S.Sources.zero(state)._replace(force_w=np.ones(config.shape))
     rates = rates_of(force, state, column, config)
-    assert np.any(rates.w != 0) == config.nonhydrostatic
-    assert np.any(rates.entropy != 0) == config.nonhydrostatic
+    assert np.any(rates.w != 0) != config.hydrostatic
+    assert np.any(rates.entropy != 0) != config.hydrostatic
 
 
 @every_config
@@ -230,7 +230,7 @@ def test_the_work_of_force_w_goes_to_the_layers_beside_the_interface(interface, 
     force = np.zeros(config.shape)
     force[interface, j, i] = F
     work = np.zeros(config.shape)
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         power = state.w[interface, j, i] * F
         assert power != 0
         if interface == 0:

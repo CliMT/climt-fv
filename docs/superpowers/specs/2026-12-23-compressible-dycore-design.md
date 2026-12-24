@@ -587,6 +587,7 @@ hexagons, a slice), `state`, `energy`, `motion`, `sources`, `model`, `budgets` a
 | Hexagons against squares | Largest w differs by 0.6 %. |
 
 What departs from the plan or the design:
+- *Name of the switch.* The package has `hydrostatic=False`, as `climt_fv.benard` has, where this design, the equation set and the plan write `nonhydrostatic=True` (the maintainer's decision, 2026-12-24).
 - *No `tridiagonal`, `vertical`, `acoustic` or `sink`.* `sources` takes the place of the sink: processes state mass, water, momentum and energy. The box has its own
   lattices in place of `CartesianGrid`, since the energy argument is made on both squares and hexagons.
 - *Exchange of heights out of balance.* The plan, and `docs/vertical_slice.md` §3, change the pressure of a layer that exchanges mass by g₀ per unit mass crossing. The

@@ -18,10 +18,10 @@ PLANET = Planet.earth()
 
 
 @pytest.mark.parametrize("lattice", ("squares", "hexagons"))
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
+@pytest.mark.parametrize("hydrostatic", (False, True))
 @pytest.mark.parametrize("species", (0, 1, 2))
-def test_numpy_and_jax_agree(species, nonhydrostatic, lattice):
-    config = DycoreConfig((4, 5, 6), 1e4, lattice, nonhydrostatic)
+def test_numpy_and_jax_agree(species, hydrostatic, lattice):
+    config = DycoreConfig((4, 5, 6), 1e4, lattice, hydrostatic)
     state, column = rough_state(config, PLANET, species, hills=200.)
 
     def everything(state, planet, column):

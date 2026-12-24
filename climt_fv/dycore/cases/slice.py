@@ -55,7 +55,7 @@ def _isentropic(nz, theta, depth, planet):
     return interfaces, .5 * (interfaces[1:] + interfaces[:-1]), .5 * (z[1:] + z[:-1])
 
 
-def wave(nz, nonhydrostatic=True):
+def wave(nz, hydrostatic=False):
     """A warm disturbance of 0.01 K in isothermal air of 250 K in a wind of 20 m/s, under a lid at 2.5e4 Pa.
 
     160 km of 16 nz cells; nz layers of equal depth. The start has T' = 0.01 sin(pi s) / (1 + ((x - 80 km)/5 km)^2),
@@ -63,7 +63,7 @@ def wave(nz, nonhydrostatic=True):
     """
     planet = Planet.earth()
     T0, p_top, length, nx = 250., 2.5e4, 1.6e5, 16 * nz
-    config = DycoreConfig((nz, 1, nx), length / nx, nonhydrostatic=nonhydrostatic)
+    config = DycoreConfig((nz, 1, nx), length / nx, hydrostatic=hydrostatic)
     scale = planet.r_dry * T0 / planet.g0
     z = np.linspace(scale * np.log(_P_GROUND / p_top), 0, nz + 1)
     interfaces = _P_GROUND * np.exp(-z / scale)
@@ -74,7 +74,7 @@ def wave(nz, nonhydrostatic=True):
     return _resting(config, planet, interfaces[:, None, None], T[:, None], _shares(interfaces), wind=20.)
 
 
-def hill(nz, height=1e3, lapse=0., nonhydrostatic=True):
+def hill(nz, height=1e3, lapse=0., hydrostatic=False):
     """Air at rest over a hill of ``height`` m and half-width 10 km in the middle of 120 km, lid at 2e4 Pa.
 
     6 nz cells; nz layers of equal mass in each column. The air is that of a hydrostatic atmosphere with 288 K and
@@ -82,7 +82,7 @@ def hill(nz, height=1e3, lapse=0., nonhydrostatic=True):
     """
     planet = Planet.earth()
     T0, p_top, length, nx = 288., 2e4, 1.2e5, 6 * nz
-    config = DycoreConfig((nz, 1, nx), length / nx, nonhydrostatic=nonhydrostatic)
+    config = DycoreConfig((nz, 1, nx), length / nx, hydrostatic=hydrostatic)
     x = (np.arange(nx) + .5) * config.spacing
     ground = height / (1 + ((x - .5 * length) / 1e4)**2)
     if lapse == 0:

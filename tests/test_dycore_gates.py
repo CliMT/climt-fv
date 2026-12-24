@@ -54,18 +54,18 @@ def _temperature(state, planet):
 
 
 # 1.25 x the prototype's rms error over rms value of T', u and, non-hydrostatic, w, for nz = 10, 20, 40
-WAVE_BARS = {False: {10: (.13, .17125), 20: (.0375, .0525), 40: (.009375, .01375)},     # hydrostatic
-             True: {10: (.10625, .14375, .34375), 20: (.0325, .05, .145), 40: (.008875, .01375, .04)}}
+WAVE_BARS = {True: {10: (.13, .17125), 20: (.0375, .0525), 40: (.009375, .01375)},     # hydrostatic
+             False: {10: (.10625, .14375, .34375), 20: (.0325, .05, .145), 40: (.008875, .01375, .04)}}
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_waves_converge(nonhydrostatic):
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_waves_converge(hydrostatic):
     pytest.importorskip("scipy")
     from tests.reference import linear_waves as W
 
     errors = []
     for nz in (10, 20, 40):
-        case = wave(nz, nonhydrostatic)
+        case = wave(nz, hydrostatic)
         config, planet, column, state = case
         end, _, _ = _advance(case, 1200.)
         nx = config.shape[2]
@@ -73,31 +73,31 @@ def test_waves_converge(nonhydrostatic):
         z = np.linspace(depth, 0, nz + 1)
 
         def exact(heights):
-            return W.solve(W.bubble, 1.6e5, 1200., heights, nx, hydrostatic=not nonhydrostatic, wind=20., n=32)
+            return W.solve(W.bubble, 1.6e5, 1200., heights, nx, hydrostatic=hydrostatic, wind=20., n=32)
 
         T_r, u_r, _ = exact(.5 * (z[1:] + z[:-1]))
         pairs = [(np.asarray(_temperature(end, planet)[1])[:, 0] - 250., T_r),
                  (np.asarray(end.wind[0])[:, 0] - 20., u_r)]
-        if nonhydrostatic:
+        if not hydrostatic:
             pairs.append((np.asarray(end.w)[:, 0], exact(z[:-1])[2]))
         errors.append([float(np.sqrt(((a - r)**2).mean() / (r**2).mean())) for a, r in pairs])
-        print(f"waves {'non' if nonhydrostatic else ''}hydrostatic {nz}x{nx}: rms error T', u, w = "
+        print(f"waves {'' if hydrostatic else 'non'}hydrostatic {nz}x{nx}: rms error T', u, w = "
               + ", ".join(f"{e:.4f}" for e in errors[-1]))
     for nz, got in zip((10, 20, 40), errors):
-        assert all(e < bar for e, bar in zip(got, WAVE_BARS[nonhydrostatic][nz], strict=True)), (nz, got)
+        assert all(e < bar for e, bar in zip(got, WAVE_BARS[hydrostatic][nz], strict=True)), (nz, got)
     for coarse, fine in zip(errors, errors[1:]):
         assert coarse[0] > 3 * fine[0]
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_rest_for_three_hours(nonhydrostatic):
-    bar = .70 if nonhydrostatic else 1.03       # 1.25 x the prototype's largest wind, 0.56 and 0.82 m/s
-    case = hill(10, nonhydrostatic=nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_rest_for_three_hours(hydrostatic):
+    bar = 1.03 if hydrostatic else .70       # 1.25 x the prototype's largest wind, 0.82 and 0.56 m/s
+    case = hill(10, hydrostatic=hydrostatic)
     config, planet, column, _ = case
     hour, _, _ = _advance(case, 3600.)
     three, _, _ = _advance((config, planet, column, hour), 7200.)
     first, last = (float(jnp.abs(s.wind[0]).max()) for s in (hour, three))
-    print(f"rest {'non' if nonhydrostatic else ''}hydrostatic: largest |u| {first:.3f} m/s after 1 h, "
+    print(f"rest {'' if hydrostatic else 'non'}hydrostatic: largest |u| {first:.3f} m/s after 1 h, "
           f"{last:.3f} after 3 h")
     assert first < bar and last < bar
     assert last < 1.2 * first

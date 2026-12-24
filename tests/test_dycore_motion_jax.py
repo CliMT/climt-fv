@@ -22,9 +22,9 @@ PLANET = Planet.earth()
 
 @pytest.mark.parametrize("scheme", ("centred2", "upwind3", "weno5z"))
 @pytest.mark.parametrize("lattice", ("squares", "hexagons"))
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_numpy_and_jax_agree(nonhydrostatic, lattice, scheme):
-    config = DycoreConfig((4, 5, 6), 2e3, lattice, nonhydrostatic, scheme, scheme)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_numpy_and_jax_agree(hydrostatic, lattice, scheme):
+    config = DycoreConfig((4, 5, 6), 2e3, lattice, hydrostatic, scheme, scheme)
     state, column = rough_state(config, PLANET, 2, hills=200.)
     source = np.random.default_rng(1).uniform(-1e-3, 1e-3, config.shape)
 

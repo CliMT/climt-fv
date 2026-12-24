@@ -50,7 +50,7 @@ Unreleased
   state or shares of layers whose shapes are not those of the configuration.
   Every field of ``Sources`` must be a scalar or of the layers' shape, and the
   rates given to the constructors must fit the layers: a ``(ny, nx)`` flux used
-  to arrive in every layer. ``DycoreConfig.nonhydrostatic`` must be a bool. A
+  to arrive in every layer. ``DycoreConfig.hydrostatic`` must be a bool. A
   bad initial state is reported as such.
 * **Added** — ``docs/dycore_box.md``, how to use the box and write a process
   (its code runs in the tests); ``examples/density_current.py``; and the

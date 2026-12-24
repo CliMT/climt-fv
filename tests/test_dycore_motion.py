@@ -18,13 +18,13 @@ from tests.dycore_helpers import resting_state, rotated, rotated_faces, rough_st
 PLANET = Planet.earth()
 SHAPES = (((5, 6, 7), "squares"), ((5, 6, 7), "hexagons"), ((5, 1, 7), "squares"))
 SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"))
-CONFIGS = [DycoreConfig(shape, 2e3, lattice, nonhydrostatic, scheme, scheme, limiter)
-           for shape, lattice in SHAPES for nonhydrostatic in (True, False) for scheme, limiter in SCHEMES]
+CONFIGS = [DycoreConfig(shape, 2e3, lattice, hydrostatic, scheme, scheme, limiter)
+           for shape, lattice in SHAPES for hydrostatic in (False, True) for scheme, limiter in SCHEMES]
 
 
 def name(config):
     return "-".join((config.lattice if config.shape[1] > 1 else "slice",
-                     "nonhydrostatic" if config.nonhydrostatic else "hydrostatic",
+                     "hydrostatic" if config.hydrostatic else "nonhydrostatic",
                      config.scalar_scheme, config.limiter or "unlimited"))
 
 
@@ -213,9 +213,9 @@ def test_upwind_momentum_turns_noise_into_heat(shape, lattice, along, noisy, sch
 
 
 @pytest.mark.parametrize("shape, lattice", SHAPES)
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_each_scheme_acts_on_its_own_fields(nonhydrostatic, shape, lattice):
-    config = DycoreConfig(shape, 2e3, lattice, nonhydrostatic, "upwind3", "upwind3")
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_each_scheme_acts_on_its_own_fields(hydrostatic, shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, hydrostatic, "upwind3", "upwind3")
     state, column, source = rough(config)
     rates, _ = move(state, column, source, config)
 
@@ -259,15 +259,15 @@ def test_upwind_water_loses_variance(shape, lattice, across, sign, scheme):
 
 @pytest.mark.parametrize("shape, lattice", [((5, 12, 12), "squares"), ((5, 12, 12), "hexagons"),
                                             ((5, 1, 12), "squares")])
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_the_returned_heat_stays_where_the_work_was_lost(nonhydrostatic, shape, lattice):
-    config = DycoreConfig(shape, 2e3, lattice, nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_the_returned_heat_stays_where_the_work_was_lost(hydrostatic, shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, hydrostatic)
     rest, column = resting_state(config, PLANET)
     rng = np.random.default_rng(4)
     here = np.zeros(shape)
     here[:, 0, 0] = 1.
     winds = tuple(here * rng.uniform(-5., 5., shape) for _ in rest.wind)
-    state = rest._replace(wind=winds, w=nonhydrostatic * here * rng.uniform(-5., 5., shape))
+    state = rest._replace(wind=winds, w=(not hydrostatic) * here * rng.uniform(-5., 5., shape))
     rates, heat = move(state, column, 0 * here, config)
 
     # columns: beyond the reach of the face values nothing is heated
@@ -313,7 +313,7 @@ def test_interfaces_move_with_the_air(shape, lattice):
     np.testing.assert_allclose(rates.z[:-1], want, rtol=0, atol=1e-12)
 
 
-@pytest.mark.parametrize("config", [c for c in CONFIGS if not c.nonhydrostatic], ids=name)
+@pytest.mark.parametrize("config", [c for c in CONFIGS if c.hydrostatic], ids=name)
 def test_hydrostatic_motion_leaves_heights_and_w_alone(config):
     state, column, source = rough(config)
     rates, _ = move(state, column, source, config)
@@ -321,10 +321,10 @@ def test_hydrostatic_motion_leaves_heights_and_w_alone(config):
     assert rates.w.shape == state.w.shape and not rates.w.any()
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
+@pytest.mark.parametrize("hydrostatic", (False, True))
 @pytest.mark.parametrize("nz, bar", ((10, 1.3e-2), (20, 4.2e-3), (40, 1.2e-3)))
-def test_rest_over_a_hill(nz, bar, nonhydrostatic):
-    config, _, column, state = hill(nz, nonhydrostatic=nonhydrostatic)
+def test_rest_over_a_hill(nz, bar, hydrostatic):
+    config, _, column, state = hill(nz, hydrostatic=hydrostatic)
     slope = slopes(state, config, PLANET, column)
     rates, _ = motion(state, slope, 0 * state.mass, config, PLANET, column)
     assert np.abs(rates.wind[0]).max() < bar

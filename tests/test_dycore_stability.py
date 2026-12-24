@@ -26,7 +26,7 @@ LAYERS = (("mass", 10, 2e3), ("mass", 20, 500.), ("depth", 10, 500.), ("depth", 
 layers_of = pytest.mark.parametrize("layers", LAYERS, ids=lambda x: f"{x[0]}-{x[1]}-{x[2]:.0f}m")
 
 
-def growth(layers, nonhydrostatic, rates_of, columns=8, p_top=None):
+def growth(layers, hydrostatic, rates_of, columns=8, p_top=None):
     """Largest real part of the eigenvalues, 1/s, of ``rates_of(state, config, column)`` for a slice of columns.
 
     ``layers``: of equal "mass" or "depth", their number and the cells' width in m. ``p_top``: at the lid, Pa; P_TOP
@@ -36,7 +36,7 @@ def growth(layers, nonhydrostatic, rates_of, columns=8, p_top=None):
     p_top = P_TOP if p_top is None else p_top
     share = np.linspace(0, 1, nz + 1)
     p = p_top + share * (P_GROUND - p_top) if equal == "mass" else P_GROUND * (p_top / P_GROUND)**(1 - share)
-    config = DycoreConfig((nz, 1, columns), spacing, "squares", nonhydrostatic, "centred2", "centred2")
+    config = DycoreConfig((nz, 1, columns), spacing, "squares", hydrostatic, "centred2", "centred2")
     column = Column(p_top, (np.diff(p) / (P_GROUND - p_top))[:, None, None])
     mass = np.diff(p)[:, None, None] / PLANET.g0 * np.ones(config.shape)
     entropy = mass * sigma(288., (.5 * (p[1:] + p[:-1]))[:, None, None], mass, (), PLANET)
@@ -45,14 +45,14 @@ def growth(layers, nonhydrostatic, rates_of, columns=8, p_top=None):
 
     # each field scaled so that the matrix is well conditioned; a hydrostatic z and w do not evolve
     fields = [(zero, 1.), (mass, mass), (entropy, 1e3 * mass)]
-    if nonhydrostatic:
+    if not hydrostatic:
         fields += [(z[:-1], 1e3), (zero, 1.)]
     scales = [scale * np.ones(config.shape) for _, scale in fields]
     start = jnp.concatenate([(field / scale).ravel() for (field, _), scale in zip(fields, scales)])
 
     def rate(y):
         parts = [part.reshape(config.shape) * scale for part, scale in zip(jnp.split(y, len(fields)), scales)]
-        if nonhydrostatic:
+        if not hydrostatic:
             heights, w = jnp.concatenate([parts[3], jnp.zeros((1, 1, columns))]), parts[4]
         else:
             heights, w = balanced_heights(parts[1], parts[2], (), 0., PLANET, column), jnp.zeros(config.shape)
@@ -70,20 +70,20 @@ def whole_motion(state, config, column):
 
 
 @layers_of
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_no_mode_grows_at_rest(layers, nonhydrostatic):
-    assert growth(layers, nonhydrostatic, whole_motion) * 3600 < 1e-8
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_no_mode_grows_at_rest(layers, hydrostatic):
+    assert growth(layers, hydrostatic, whole_motion) * 3600 < 1e-8
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="known limitation, cause unknown: a gravity wave "
                    "(0.018 rad/s) grows by 0.29 per hour under a lid at 10 hPa (docs/vertical_slice.md, section 3)")
 def test_no_mode_grows_at_rest_under_a_lid_at_10_hpa():
     """10 layers of equal mass, 8 cells of 1 km, centred2, non-hydrostatic."""
-    assert growth(("mass", 10, 1e3), True, whole_motion, p_top=1e3) * 3600 < 1e-8
+    assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3) * 3600 < 1e-8
 
 
 def test_the_hydrostatic_model_does_not_grow_under_a_lid_at_10_hpa():
-    assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3) * 3600 < 1e-8
+    assert growth(("mass", 10, 1e3), True, whole_motion, p_top=1e3) * 3600 < 1e-8
 
 
 @layers_of
@@ -99,4 +99,4 @@ def test_the_linear_growth_test_can_fail(layers):
         lift = with_the_mass - balanced
         return rates._replace(z=rates.z + jnp.concatenate([lift, jnp.zeros_like(lift[:1])]))
 
-    assert growth(layers, True, naive_motion) * 3600 > 1.
+    assert growth(layers, False, naive_motion) * 3600 > 1.

@@ -74,7 +74,7 @@ def rough_state(config, planet, species, hills=0., seed=0):
     ground = hills * ground / max(ground.max(), 1.)
     z = balanced_heights(mass, entropy, water, ground, planet, column)
     wind = tuple(noise(8.) for _ in config.geometry.shifts)
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         w = noise(5.)
         z = z + np.concatenate([noise(20.), np.zeros((1, ny, nx))])
     else:

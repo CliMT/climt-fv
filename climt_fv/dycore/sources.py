@@ -116,7 +116,7 @@ def work_on_winds(state, forces, force_w, config):
     work = 0.
     for u, force, shift in zip(state.wind, forces, lattice.shifts, strict=True):
         work = work + .5 * lattice.weight * (u * force + ahead(u * force, shift))
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         work = work + to_layers(state.w * force_w)
     return work
 
@@ -143,7 +143,7 @@ def source_rates(sources, state, slopes, config):
     wind_rate = [force / face_mean(state.mass, shift)
                  for force, shift in zip(forces, config.geometry.shifts, strict=True)]
     w_rate = xp.zeros_like(state.w)
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         w_rate = sources.force_w / interface_mass(state.mass)
     heat = sources.energy - slopes.mass * sources.mass - work_on_winds(state, forces, sources.force_w, config)
     heat = heat - sum(slope * water for slope, water in zip(slopes.water, sources.water, strict=True))

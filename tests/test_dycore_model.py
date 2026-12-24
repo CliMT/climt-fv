@@ -54,9 +54,9 @@ def test_mass_and_water_are_exact_over_a_run(lattice):
         assert abs(got - was - brought) < 1e-13 * was, name
 
 
-def bubble(nonhydrostatic):
+def bubble(hydrostatic):
     """(config, state, column): a 2 K warm bubble in a neutral slice at rest, 20 layers of about 300 m."""
-    config = DycoreConfig((20, 1, 20), 300., nonhydrostatic=nonhydrostatic)
+    config = DycoreConfig((20, 1, 20), 300., hydrostatic=hydrostatic)
     nz, _, nx = config.shape
     theta, p_top, p_ground = 300., 4.7e4, 1e5
     column = Column(p_top, np.full((nz, 1, 1), 1 / nz))
@@ -76,12 +76,12 @@ def bubble(nonhydrostatic):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_energy_error_shrinks_with_the_step(nonhydrostatic):
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_energy_error_shrinks_with_the_step(hydrostatic):
     """Energy is exact in space, so what changes over a fixed time is the error of the time scheme, and halving the
     step must shrink it at least fivefold. The ratio is not a measurement of the order: the scheme is third order for
     linear problems and second for others, and terms of the two orders can have opposite signs."""
-    config, state, column = bubble(nonhydrostatic)
+    config, state, column = bubble(hydrostatic)
     duration = 120.
     n = int(np.ceil(duration / max_stable_dt(state, config, PLANET)))
     start = total_energy(state, config, PLANET, column)
@@ -96,9 +96,9 @@ def test_energy_error_shrinks_with_the_step(nonhydrostatic):
     assert errors[2] < errors[1] / 5
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_dry_equals_water_of_zero(nonhydrostatic):
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_dry_equals_water_of_zero(hydrostatic):
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
     dry, column = rough_state(config, PLANET, 0, hills=100.)
     wet = dry._replace(water=(0 * dry.mass, 0 * dry.mass))
     dt = max_stable_dt(dry, config, PLANET)
@@ -107,9 +107,9 @@ def test_dry_equals_water_of_zero(nonhydrostatic):
         np.testing.assert_allclose(got, want, rtol=0, atol=1e-13 * max(np.abs(want).max(), 1e-300))
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_restart_is_bit_for_bit(nonhydrostatic):
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_restart_is_bit_for_bit(hydrostatic):
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     dt = max_stable_dt(state, config, PLANET)
     whole = run(state, config, PLANET, column, dt, 20)
@@ -121,7 +121,7 @@ def test_restart_is_bit_for_bit(nonhydrostatic):
 
 
 def test_hydrostatic_run_returns_balanced_heights_and_no_w():
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=False)
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=True)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     off = moved_off_balance(state)
 
@@ -150,14 +150,14 @@ def moved_off_balance(state):
 
 def in_balance(state, config, column):
     """What a hydrostatic run makes of ``state``; ``state`` itself in a non-hydrostatic one."""
-    if config.nonhydrostatic:
+    if not config.hydrostatic:
         return state
     return state._replace(z=balanced_heights(state.mass, state.entropy, state.water, state.z[-1], PLANET, column),
                           w=0 * state.w)
 
 
 def test_a_hydrostatic_tendency_is_that_at_the_balanced_heights():
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=False)
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=True)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     source = held_source(state)
     off, wanted = [tendency(s, config, PLANET, column, source)
@@ -180,10 +180,10 @@ def test_tendency_is_motion_plus_the_sources_once():
         np.testing.assert_allclose(got, a + b, rtol=1e-15)
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_step_is_ws_rk3_with_the_sources_held(nonhydrostatic):
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_step_is_ws_rk3_with_the_sources_held(hydrostatic):
     """A hydrostatic step balances the heights at its start, here off balance, at every stage and at its end."""
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
     start, column = rough_state(config, PLANET, 1)
     start = moved_off_balance(start)
     state = in_balance(start, config, column)
@@ -216,25 +216,25 @@ def test_step_is_ws_rk3_with_the_sources_held(nonhydrostatic):
 @pytest.mark.parametrize("shape, lattice, inverse_squares", [((4, 1, 6), "squares", 1.),
                                                              ((4, 4, 6), "squares", 2.),
                                                              ((4, 6, 6), "hexagons", 1.5)])
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_the_limit_is_that_of_sound_and_wind(shape, lattice, inverse_squares, nonhydrostatic):
-    config = DycoreConfig(shape, 2e3, lattice, nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_the_limit_is_that_of_sound_and_wind(shape, lattice, inverse_squares, hydrostatic):
+    config = DycoreConfig(shape, 2e3, lattice, hydrostatic)
     state, _ = rough_state(config, PLANET, 2)
     depth = state.z[:-1] - state.z[1:]
     _, T = pressure_temperature(state.mass, state.entropy, state.water, depth, PLANET)
     R, cp = mixture(state.mass, state.water, PLANET)
     sound = np.sqrt(cp / (cp - R) * R * T).max()
     wind = max(np.abs(u).max() for u in (*state.wind, state.w))
-    vertical = 1 / depth.min()**2 if nonhydrostatic else 0.
+    vertical = 0. if hydrostatic else 1 / depth.min()**2
     want = 1.73 / (2 * (sound + wind) * np.sqrt(inverse_squares / 2e3**2 + vertical))
     assert max_stable_dt(state, config, PLANET) == pytest.approx(.8 * want, rel=1e-14)
     assert max_stable_dt(state, config, PLANET, safety=1.) == pytest.approx(want, rel=1e-14)
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_the_vertical_wind_counts_in_the_limit(nonhydrostatic):
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_the_vertical_wind_counts_in_the_limit(hydrostatic):
     """w is the largest wind here; a hydrostatic run, which has none, leaves it out."""
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
     state, _ = rough_state(config, PLANET, 0)
     fastest = max(np.abs(u).max() for u in state.wind)
     w = 0 * state.w
@@ -243,7 +243,7 @@ def test_the_vertical_wind_counts_in_the_limit(nonhydrostatic):
     fast = max_stable_dt(state._replace(w=w), config, PLANET)
     _, T = pressure_temperature(state.mass, state.entropy, (), state.z[:-1] - state.z[1:], PLANET)
     sound = np.sqrt(PLANET.cp_dry / (PLANET.cp_dry - PLANET.r_dry) * PLANET.r_dry * T).max()
-    ratio = (sound + 80.) / (sound + fastest) if nonhydrostatic else 1.
+    ratio = 1. if hydrostatic else (sound + 80.) / (sound + fastest)
     assert slow / fast == pytest.approx(ratio, rel=1e-13)
 
 
@@ -264,11 +264,11 @@ def test_the_lattice_sum_is_a_quarter_of_the_laplacians_largest_eigenvalue(latti
     assert largest / 4 == pytest.approx(sum_over_d2 / 2.**2, rel=1e-12)
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
-def test_too_long_a_step_is_refused(nonhydrostatic):
-    config = DycoreConfig((4, 3, 5), 2e3, nonhydrostatic=nonhydrostatic)
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_too_long_a_step_is_refused(hydrostatic):
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
     state, column = rough_state(config, PLANET, 2)
-    if not nonhydrostatic:
+    if hydrostatic:
         state = state._replace(z=balanced_heights(state.mass, state.entropy, state.water, state.z[-1], PLANET,
                                                   column))
     limit = max_stable_dt(state, config, PLANET, safety=1.)
@@ -378,10 +378,10 @@ def test_a_state_of_another_configuration_is_refused():
                 call()
 
 
-@pytest.mark.parametrize("nonhydrostatic", (True, False))
+@pytest.mark.parametrize("hydrostatic", (False, True))
 @pytest.mark.parametrize("name", ("wind", "mass", "entropy", "water", "z", "w"))
-def test_every_field_of_the_state_must_have_its_shape(name, nonhydrostatic):
-    config = DycoreConfig((5, 6, 5), 2e3, nonhydrostatic=nonhydrostatic)
+def test_every_field_of_the_state_must_have_its_shape(name, hydrostatic):
+    config = DycoreConfig((5, 6, 5), 2e3, hydrostatic=hydrostatic)
     state, column = rough_state(config, PLANET, 2)
 
     def cut(c):
