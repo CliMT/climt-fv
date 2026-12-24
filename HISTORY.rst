@@ -12,6 +12,10 @@ Unreleased
   ``climt_fv.dycore.thermo``, the thermodynamics of dry air, vapour and
   condensate: ``mixture``, ``sigma``, ``pressure_temperature``,
   ``balanced_temperature``, ``latent_heat``, ``enthalpies`` and ``gibbs``.
+* **Added** — ``climt_fv.dycore.config``: ``DycoreConfig``, the ``Lattice`` of
+  squares, hexagons or a slice that it names, the shifts ``ahead`` and
+  ``behind``, the values on the faces ``face_value`` (horizontal) and
+  ``level_value`` (vertical), and ``with_ends``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
