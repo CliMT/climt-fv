@@ -326,7 +326,8 @@ day⁻¹ of rain:
 - Third-order upwind faces at Ra = 10⁶ on 24³ cells dissipate 8 % as much as viscosity in the full model, but 26 % in
   the hydrostatic one. Hydrostatic convection grows fastest at short waves (free-slip, Ra = 10⁴: the third wave across
   the box, against the first in the full model), so it always works at the grid scale. The hydrostatic rung is the
-  harder test of a scheme.
+  harder test of a scheme. That holds in dry air. In the rainy case of `docs/benard_hierarchy.md` it does not: fifth-order
+  upwind faces go from taking 1.1 % of friction to giving 0.6 %, and weno5z takes about the same in both models.
 - **The loss to the scheme can be negative.** On grid noise every upwind-biased scheme takes energy out (40 of 40 random
   states each). In smooth flow the higher-order part of a face value does work of either sign, up to 0.6 % of the
   exchange for `upwind5` and `weno5z`. In the steady rolls `upwind3` adds 0.08 % of friction at Ra = 5×10⁴ on 32 levels.
