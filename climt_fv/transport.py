@@ -11,11 +11,31 @@ from climt_fv.flux import (
     swept_flux_courant,
     swept_flux_mass,
     upwind_flux,
+    upwind_value,
 )
 from climt_fv.integrate import ssp_rk3, ws_rk3
 from climt_fv.limiters import apply_limiter
 from climt_fv.positivity import renormalise_outflow
 from climt_fv.reconstruct import edge_pairs
+
+
+def _limited_edges(q, grid, axis, scheme, limiter, eps, p):
+    """Edge pair ``(qL, qR)`` of ``q`` along ``axis``: pad, reconstruct, limit."""
+    qp = grid.pad(q, axis)
+    qL, qR = edge_pairs(qp, scheme, axis=axis, open_cells=grid.open_cells(axis), eps=eps, p=p)
+    return apply_limiter(qp, qL, qR, limiter, axis=axis)
+
+
+def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2):
+    """The value of ``q`` on the faces that ``mol_tendency`` advects.
+
+    The upwind selection (``flux.upwind_value``) of the (limited) edge pair of
+    ``q`` along ``axis``, so that ``mass_flux`` times it is the flux of
+    ``mol_tendency`` with the same arguments. Where ``mass_flux`` is 0 it is
+    the mean of the two edge values, and on the walls of a bounded axis it is
+    0. ``q`` is the mixing ratio, not the tracer mass."""
+    qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p)
+    return upwind_value(qL, qR, mass_flux, axis=axis, periodic=grid.is_periodic(axis))
 
 
 def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=None, eps=None, p=2):
@@ -31,9 +51,7 @@ def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=
     fluxes = []
     for axis, M in zip(axes, mass_fluxes):
         periodic = grid.is_periodic(axis)
-        qp = grid.pad(q, axis)
-        qL, qR = edge_pairs(qp, scheme, axis=axis, open_cells=grid.open_cells(axis), eps=eps, p=p)
-        qL, qR = apply_limiter(qp, qL, qR, limiter, axis=axis)
+        qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p)
         F = upwind_flux(qL, qR, M, axis=axis, periodic=periodic)
         fluxes.append(F)
         tendency = tendency - flux_divergence(F, axis=axis, periodic=periodic)
