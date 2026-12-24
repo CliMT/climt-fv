@@ -14,9 +14,10 @@ class BoussinesqConfig:
     """Grid and switches of the Boussinesq box.
 
     ``shape`` is (nz, ny, nx) cells and ``size`` the lengths in x and y over the depth between the plates.
-    ``scalar_scheme`` and ``momentum_scheme`` are schemes of ``climt_fv.reconstruct``; ``limiter`` is one of
-    ``climt_fv.limiters``. ``lower`` is "plate" or "bulk" (a bulk formula at the lower plate), and ``slip`` says
-    whether the (lower, upper) plate is free-slip."""
+    ``scalar_scheme`` and ``momentum_scheme`` are schemes of ``climt_fv.reconstruct`` other than "weno5js"; ``limiter``
+    is one of ``climt_fv.limiters`` and acts on b and q, not on the winds ("positive" is meant for q: where b <= 0 it
+    makes the face values of b first order). ``lower`` is "plate" or "bulk" (a bulk formula at the lower plate), and
+    ``slip`` says whether the (lower, upper) plate is free-slip."""
 
     shape: tuple
     size: tuple = (1.0, 1.0)
@@ -41,6 +42,10 @@ class BoussinesqConfig:
                               ("lower", _LOWER)):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name} must be one of {allowed}, got {getattr(self, name)!r}")
+        for name in ("scalar_scheme", "momentum_scheme"):
+            if getattr(self, name) == "weno5js":
+                raise ValueError(f"{name} cannot be 'weno5js': it needs an eps in the units of the field squared, "
+                                 "which the configuration does not hold; use 'weno5z'")
 
     @property
     def spacing(self):

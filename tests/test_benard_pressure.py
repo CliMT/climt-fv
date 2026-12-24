@@ -4,16 +4,7 @@ import numpy as np
 import pytest
 
 from climt_fv.benard import BoussinesqConfig, divergence, project
-
-
-def random_wind(shape, seed=0):
-    """Standard normal u, v (nz, ny, nx) and w (nz + 1, ny, nx), w 0 on the plates."""
-    nz, ny, nx = shape
-    rng = np.random.default_rng(seed)
-    u, v = rng.standard_normal((2,) + shape)
-    w = np.zeros((nz + 1, ny, nx))
-    w[1:-1] = rng.standard_normal((nz - 1, ny, nx))
-    return u, v, w
+from tests.benard_helpers import random_wind
 
 
 @pytest.mark.parametrize("shape", ((8, 6, 10), (8, 1, 9), (5, 7, 1)))
@@ -51,6 +42,12 @@ def test_config_is_hashable_and_holds_tuples():
 def test_config_names_the_bad_field(field, value):
     with pytest.raises(ValueError, match=field):
         BoussinesqConfig(**{"shape": (8, 6, 10), field: value})
+
+
+@pytest.mark.parametrize("field", ("scalar_scheme", "momentum_scheme"))
+def test_config_rejects_the_scheme_that_needs_eps(field):
+    with pytest.raises(ValueError, match=f"{field}.*weno5js.*eps"):
+        BoussinesqConfig((8, 6, 10), **{field: "weno5js"})
 
 
 @pytest.mark.jax
