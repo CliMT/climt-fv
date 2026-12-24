@@ -127,5 +127,6 @@ The LCS layer (version 0.2.0) passes these gates:
   −0.07% for a broad envelope) and Yanai (+0.3%) packets at 0.25°
   (`tests/test_lcs_wave_gates.py`).
 
-Not yet validated: transport against CAM-FV (validation suite pending); Rossby
+Not yet validated: 3-D transport against CAM-FV (the 2-D and chemistry
+tests are in [validation](validation/README.md)); Rossby
 adjustment, enstrophy conservation and the Fofonoff gyre (planned).

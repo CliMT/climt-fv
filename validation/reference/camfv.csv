@@ -1,0 +1,128 @@
+suite,test,quantity,resolution_deg,cn,variant,time,value,better,tolerance,source
+1,1a,l2,2,0.2,sp,T,0.1456,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 2
+1,1a,linf,2,0.2,sp,T,0.2542,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 3
+1,1a,l2,1,0.2,sp,T,0.0582,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 2
+1,1a,linf,1,0.2,sp,T,0.1108,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 3
+1,1a,l2,0.75,0.2,sp,T,0.03622,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 2
+1,1a,linf,0.75,0.2,sp,T,0.07622,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 3
+1,1a,l2,0.5,0.2,sp,T,0.01809,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 2
+1,1a,linf,0.5,0.2,sp,T,0.04519,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 3
+1,1a,l2,0.25,0.2,sp,T,0.005627,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 2
+1,1a,linf,0.25,0.2,sp,T,0.02016,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.2.dat col 3
+1,1a,l2,2,0.8,sp,T,0.1343,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 2
+1,1a,linf,2,0.8,sp,T,0.2354,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 3
+1,1a,l2,1,0.8,sp,T,0.03112,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 2
+1,1a,linf,1,0.8,sp,T,0.07311,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 3
+1,1a,l2,0.5,0.8,sp,T,0.009144,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 2
+1,1a,linf,0.5,0.8,sp,T,0.0287,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 3
+1,1a,l2,0.25,0.8,sp,T,0.002775,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 2
+1,1a,linf,0.25,0.8,sp,T,0.01088,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl0.8.dat col 3
+1,1a,l2,2,1.2,sp,T,0.1099,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 2
+1,1a,linf,2,1.2,sp,T,0.1878,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 3
+1,1a,l2,1,1.2,sp,T,0.02659,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 2
+1,1a,linf,1,1.2,sp,T,0.05747,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 3
+1,1a,l2,0.75,1.2,sp,T,0.01571,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 2
+1,1a,linf,0.75,1.2,sp,T,0.0405,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 3
+1,1a,l2,0.5,1.2,sp,T,0.006699,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 2
+1,1a,linf,0.5,1.2,sp,T,0.01888,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 3
+1,1a,l2,0.25,1.2,sp,T,0.001789,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 2
+1,1a,linf,0.25,1.2,sp,T,0.006687,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 3
+1,1a,l2,0.125,1.2,sp,T,0.000485,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 2
+1,1a,linf,0.125,1.2,sp,T,0.002519,lower,rel:1e-3,conv/data/conv-CAM-FV-sp-gs-cfl1.2.dat col 3
+1,1b,l2,0.5,0.2,sp,T,0.033,threshold,rel:1e-3,"LSPT2012 Sect. 3.2 threshold at CAM-FV's resolution, histogram/all.txt row 10 col 4"
+1,1b,l2,0.75,1.2,sp,T,0.033,threshold,rel:1e-3,"LSPT2012 Sect. 3.2 threshold at CAM-FV's resolution, histogram/all.txt row 13 col 4"
+1,1c,lf_0.10,1.5,0.2,sp,T/2,99.75,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.15,1.5,0.2,sp,T/2,103.12,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.20,1.5,0.2,sp,T/2,104.62,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.25,1.5,0.2,sp,T/2,106.06,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.30,1.5,0.2,sp,T/2,103.91,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.35,1.5,0.2,sp,T/2,104.72,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.40,1.5,0.2,sp,T/2,105.94,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.45,1.5,0.2,sp,T/2,107.85,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.50,1.5,0.2,sp,T/2,105.34,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.55,1.5,0.2,sp,T/2,104.98,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.60,1.5,0.2,sp,T/2,106.46,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.65,1.5,0.2,sp,T/2,99.35,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.70,1.5,0.2,sp,T/2,90.48,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.75,1.5,0.2,sp,T/2,41.15,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl0.2.dat col 2
+1,1c,lf_0.10,1.5,1.2,sp,T/2,89.46,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.15,1.5,1.2,sp,T/2,104.22,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.20,1.5,1.2,sp,T/2,104.6,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.25,1.5,1.2,sp,T/2,104.32,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.30,1.5,1.2,sp,T/2,102.65,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.35,1.5,1.2,sp,T/2,103.19,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.40,1.5,1.2,sp,T/2,104.54,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.45,1.5,1.2,sp,T/2,105.35,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.50,1.5,1.2,sp,T/2,103.63,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.55,1.5,1.2,sp,T/2,102.41,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.60,1.5,1.2,sp,T/2,104.62,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.65,1.5,1.2,sp,T/2,99.18,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.70,1.5,1.2,sp,T/2,98.11,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.75,1.5,1.2,sp,T/2,89.05,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.80,1.5,1.2,sp,T/2,53.74,toward100,rel:1e-3,lf/data/lf-camfv-dx1.5-sp-cfl1.2.dat col 2
+1,1c,lf_0.10,0.75,0.2,sp,T/2,100.0,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.15,0.75,0.2,sp,T/2,99.06,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.20,0.75,0.2,sp,T/2,98.36,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.25,0.75,0.2,sp,T/2,98.44,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.30,0.75,0.2,sp,T/2,98.14,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.35,0.75,0.2,sp,T/2,98.13,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.40,0.75,0.2,sp,T/2,98.74,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.45,0.75,0.2,sp,T/2,100.07,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.50,0.75,0.2,sp,T/2,100.85,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.55,0.75,0.2,sp,T/2,101.39,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.60,0.75,0.2,sp,T/2,103.6,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.65,0.75,0.2,sp,T/2,105.5,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.70,0.75,0.2,sp,T/2,108.74,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.75,0.75,0.2,sp,T/2,109.76,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.80,0.75,0.2,sp,T/2,110.78,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl0.2.dat col 2
+1,1c,lf_0.10,0.75,1.2,sp,T/2,93.65,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.15,0.75,1.2,sp,T/2,100.22,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.20,0.75,1.2,sp,T/2,99.64,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.25,0.75,1.2,sp,T/2,99.53,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.30,0.75,1.2,sp,T/2,99.71,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.35,0.75,1.2,sp,T/2,99.08,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.40,0.75,1.2,sp,T/2,99.33,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.45,0.75,1.2,sp,T/2,100.54,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.50,0.75,1.2,sp,T/2,100.02,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.55,0.75,1.2,sp,T/2,99.41,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.60,0.75,1.2,sp,T/2,101.24,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.65,0.75,1.2,sp,T/2,102.28,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.70,0.75,1.2,sp,T/2,102.85,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.75,0.75,1.2,sp,T/2,103.67,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1c,lf_0.80,0.75,1.2,sp,T/2,107.92,toward100,rel:1e-3,lf/data/lf-camfv-dx0.75-sp-cfl1.2.dat col 2
+1,1d,phi_min,1.5,0.2,sp,T/2,-3.856089380058523e-06,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx1.5-sp-CFL0.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_max,1.5,0.2,sp,T/2,-0.0015085273318820528,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx1.5-sp-CFL0.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_min,1.5,1.2,sp,T/2,-0.04529516564475166,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx1.5-sp-CFL1.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_max,1.5,1.2,sp,T/2,0.06995108392503527,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx1.5-sp-CFL1.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_min,0.75,0.2,sp,T/2,1.6556845709262782e-09,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx0.75-sp-CFL0.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_max,0.75,0.2,sp,T/2,-1.3377931382921006e-05,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx0.75-sp-CFL0.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_min,0.75,1.2,sp,T/2,-0.05578978442483479,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx0.75-sp-CFL1.2.nc data, min and max against [0.1, 1]"
+1,1d,phi_max,0.75,1.2,sp,T/2,0.08117980427212185,magnitude,rel:1e-3,"contour/data/rough-CAM-FV-dx0.75-sp-CFL1.2.nc data, min and max against [0.1, 1]"
+1,1e,lr,1.5,0.2,sp,T/2,0.00188,lower,rel:1e-3,histogram/all.txt row 10 col 29 (mix-histogram.gp)
+1,1e,lu,1.5,0.2,sp,T/2,1.84e-05,lower,rel:1e-3,histogram/all.txt row 10 col 30 (mix-histogram.gp)
+1,1e,lo,1.5,0.2,sp,T/2,5.78e-10,lower,rel:1e-3,histogram/all.txt row 10 col 31 (mix-histogram.gp)
+1,1e,lr,1.5,1.2,sp,T/2,0.00129,lower,rel:1e-3,histogram/all.txt row 13 col 29 (mix-histogram.gp)
+1,1e,lu,1.5,1.2,sp,T/2,7.85e-05,lower,rel:1e-3,histogram/all.txt row 13 col 30 (mix-histogram.gp)
+1,1e,lo,1.5,1.2,sp,T/2,0.000195,lower,rel:1e-3,histogram/all.txt row 13 col 31 (mix-histogram.gp)
+1,1e,lr,0.75,0.2,sp,T/2,0.000278,lower,rel:1e-3,histogram/all.txt row 10 col 52 (mix-histogram.gp)
+1,1e,lu,0.75,0.2,sp,T/2,0.00022,lower,rel:1e-3,histogram/all.txt row 10 col 53 (mix-histogram.gp)
+1,1e,lo,0.75,0.2,sp,T/2,0.0,zero,rel:1e-3,histogram/all.txt row 10 col 54 (mix-histogram.gp)
+1,1e,lr,0.75,1.2,sp,T/2,0.000311,lower,rel:1e-3,histogram/all.txt row 13 col 52 (mix-histogram.gp)
+1,1e,lu,0.75,1.2,sp,T/2,0.000198,lower,rel:1e-3,histogram/all.txt row 13 col 53 (mix-histogram.gp)
+1,1e,lo,0.75,1.2,sp,T/2,6.86e-05,lower,rel:1e-3,histogram/all.txt row 13 col 54 (mix-histogram.gp)
+1,1f,l2,1.5,0.2,sp,T,0.0608,lower,rel:1e-3,histogram/all.txt row 10 col 22 (div.gp)
+1,1f,linf,1.5,0.2,sp,T,0.118,lower,rel:1e-3,histogram/all.txt row 10 col 23 (div.gp)
+1,1f,phi_max,1.5,0.2,sp,T,-0.13,magnitude,rel:1e-3,"histogram/all.txt row 10 col 24 (div.gp's labels of cols 24, 25 are swapped)"
+1,1f,phi_min,1.5,0.2,sp,T,0.0,zero,rel:1e-3,"histogram/all.txt row 10 col 25 (div.gp's labels of cols 24, 25 are swapped)"
+1,1f,l2,1.5,1.2,sp,T,0.0664,lower,rel:1e-3,histogram/all.txt row 13 col 22 (div.gp)
+1,1f,linf,1.5,1.2,sp,T,0.121,lower,rel:1e-3,histogram/all.txt row 13 col 23 (div.gp)
+1,1f,phi_max,1.5,1.2,sp,T,-0.0888,magnitude,rel:1e-3,"histogram/all.txt row 13 col 24 (div.gp's labels of cols 24, 25 are swapped)"
+1,1f,phi_min,1.5,1.2,sp,T,-0.0313,magnitude,rel:1e-3,"histogram/all.txt row 13 col 25 (div.gp's labels of cols 24, 25 are swapped)"
+3,3,l2,1.25,,sp,3 d,0.00217,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1477.5"
+3,3,l2,1.25,,sp,6 d,0.00174,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1524.5"
+3,3,l2,1.25,,sp,9 d,0.00144,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1564.5"
+3,3,l2,1.25,,sp,12 d,0.00139,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1571.5"
+3,3,linf,1.25,,sp,3 d,0.0863,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 699.5"
+3,3,linf,1.25,,sp,6 d,0.0499,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 815"
+3,3,linf,1.25,,sp,9 d,0.0303,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 920.5"
+3,3,linf,1.25,,sp,12 d,0.0335,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 899.5"

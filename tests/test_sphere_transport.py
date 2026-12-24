@@ -13,9 +13,12 @@ Every run starts from air mass = cell_measure (δp ≡ 1, the paper's ρ = 1),
 takes face winds from cell-centre winds with faces_from_centres(order=4),
 evaluates time-dependent winds at the middle of each step, takes Courant
 numbers from the grid (midpoint-rule departure points, spec §5.6.2), and
-alternates the sweep order every step. The normalised l2 error is that of the paper's
-Appendix A (Williamson et al. 1992): sqrt(Σ A (q − q_T)²)/sqrt(Σ A q_T²), with
-the exact solution q_T after one period equal to the initial field, eq. (23).
+alternates the sweep order every step (validation/run.py drives the validation
+suite the same way). The flows and initial conditions are imported from
+validation/cases/lauritzen2012.py, the one copy. The normalised l2 error is
+that of the paper's Appendix A (Williamson et al. 1992):
+sqrt(Σ A (q − q_T)²)/sqrt(Σ A q_T²), with the exact solution q_T after one
+period equal to the initial field, eq. (23).
 """
 
 import numpy as np
@@ -23,91 +26,18 @@ import pytest
 
 from climt_fv.grids.latlon import LatLonGrid
 from climt_fv.transport import split_sweeps
+from validation.cases.lauritzen2012 import (
+    PERIOD,
+    cosine_bells,
+    divergent_winds,
+    gaussian_hill,
+    gaussian_hills,
+    nondivergent_winds,
+    slotted_cylinders,
+)
+from validation.cases.lauritzen2012 import cell_centres as _coords
 
 pytestmark = pytest.mark.slow
-
-DAY = 86400.0
-PERIOD = 12 * DAY
-LAMBDA_C = (5 * np.pi / 6, 7 * np.pi / 6)  # eqs. (5)-(6): centres at θ = 0
-
-
-def _coords(grid):
-    lat, lon = np.meshgrid(grid.lat, grid.lon, indexing="ij")
-    return lon, lat
-
-
-def _unit(lon, lat):
-    """Eq. (8) with R = 1."""
-    return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
-
-
-def _gaussian_hill(lon, lat, lon0, lat0, hmax=0.95, b=5.0):
-    """Eq. (7): h = hmax·exp(−b|X − X_i|²), hmax = 0.95, b = 5."""
-    d = _unit(lon, lat) - _unit(np.asarray(lon0), np.asarray(lat0))[:, None, None]
-    return hmax * np.exp(-b * np.sum(d**2, axis=0))
-
-
-def _great_circle(lon, lat, lon0, lat0):
-    """r_i of Sect. 2.2.2 on the unit sphere: arccos[sin θ_i sin θ + cos θ_i cos θ cos(λ − λ_i)]."""
-    c = np.sin(lat0) * np.sin(lat) + np.cos(lat0) * np.cos(lat) * np.cos(lon - lon0)
-    return np.arccos(np.clip(c, -1.0, 1.0))
-
-
-def gaussian_hills(lon, lat):
-    """Eq. (9): φ = h1 + h2 with h_i of eq. (7) centred at eqs. (5)-(6)."""
-    return sum(_gaussian_hill(lon, lat, lc, 0.0) for lc in LAMBDA_C)
-
-
-def cosine_bells(lon, lat, b=0.1, c=0.9, hmax=1.0, r=0.5):
-    """Eqs. (10)-(11): h_i = (hmax/2)[1 + cos(π r_i/r)] for r_i < r (r = R/2);
-    φ = b + c·h_i inside bell i, b elsewhere. The paper's b = 0.1, c = 0.9."""
-    out = np.full(lon.shape, float(b))
-    for lc in LAMBDA_C:
-        ri = _great_circle(lon, lat, lc, 0.0)
-        h = 0.5 * hmax * (1.0 + np.cos(np.pi * ri / r))
-        out = np.where(ri < r, b + c * h, out)
-    return out
-
-
-def slotted_cylinders(lon, lat, b=0.1, c=1.0, r=0.5):
-    """Eq. (12) (Zalesak 1979), R = 1 so r = 1/2:
-    c if r_i ≤ r and |λ − λ_i| ≥ r/6 (i = 1, 2);
-    c if r_1 ≤ r and |λ − λ_1| < r/6 and θ − θ_1 < −(5/12) r;
-    c if r_2 ≤ r and |λ − λ_2| < r/6 and θ − θ_2 > (5/12) r;
-    b otherwise; b = 0.1, c = 1."""
-    out = np.full(lon.shape, float(b))
-    for i, lc in enumerate(LAMBDA_C):
-        ri = _great_circle(lon, lat, lc, 0.0)
-        inside = ri <= r
-        slot = np.abs(lon - lc) < r / 6
-        tail = (lat < -5 / 12 * r) if i == 0 else (lat > 5 / 12 * r)
-        out = np.where(inside & (~slot | tail), c, out)
-    return out
-
-
-def nondivergent_winds(lon, lat, t, R):
-    """Eqs. (18)-(19), λ' = λ − 2πt/T:
-    u = (10R/T) sin²(λ') sin(2θ) cos(πt/T) + (2πR/T) cos θ,
-    v = (10R/T) sin(2λ') cos θ cos(πt/T)."""
-    T = PERIOD
-    lp = lon - 2 * np.pi * t / T
-    ct = np.cos(np.pi * t / T)
-    u = 10 * R / T * np.sin(lp) ** 2 * np.sin(2 * lat) * ct + 2 * np.pi * R / T * np.cos(lat)
-    v = 10 * R / T * np.sin(2 * lp) * np.cos(lat) * ct
-    return u, v
-
-
-def divergent_winds(lon, lat, t, R):
-    """Eqs. (21)-(22), λ' = λ − 2πt/T:
-    u = −(5R/T) sin²(λ'/2) sin(2θ) cos²θ cos(πt/T) + (2πR/T) cos θ,
-    v = (5R/2T) sin(λ') cos³θ cos(πt/T)."""
-    T = PERIOD
-    lp = lon - 2 * np.pi * t / T
-    ct = np.cos(np.pi * t / T)
-    u = (-5 * R / T * np.sin(lp / 2) ** 2 * np.sin(2 * lat) * np.cos(lat) ** 2 * ct
-         + 2 * np.pi * R / T * np.cos(lat))
-    v = 5 * R / (2 * T) * np.sin(lp) * np.cos(lat) ** 3 * ct
-    return u, v
 
 
 def _courant(grid, winds, t, dt):
@@ -202,18 +132,24 @@ def test_solid_body_rotation_order(alpha, known_miss):
         nsteps = _steps_for(grid, solid_body_winds(np.pi / 2, u0))
         steps.append(nsteps)
         lon, lat = _coords(grid)
-        q0 = _gaussian_hill(lon, lat, 3 * np.pi / 2, 0.0)
+        q0 = gaussian_hill(lon, lat, 3 * np.pi / 2, 0.0)
         m, q = _run(grid, q0, solid_body_winds(alpha, u0), nsteps, limiter=None, steady=True)
         errors.append(_l2(grid, q, q0))
         m0 = grid.cell_measure * np.ones_like(q0)
         np.testing.assert_allclose(np.sum(m * q), np.sum(m0 * q0), rtol=1e-12)
     assert steps == [212, 421, 839]
     orders = _orders(errors)
-    # measured l2 at L = 32/64/128 → orders (Σ m·q drift ≤ 2.2e-16):
-    #   alpha = 0:          1.625e-2, 1.835e-3, 3.741e-4 → 3.15, 2.29
-    #   alpha = π/2 − 0.05: 6.300e-2, 1.335e-2, 5.668e-3 → 2.24, 1.24 (xfail)
-    #   alpha = π/2:        6.348e-2, 2.034e-2, 7.101e-3 → 1.64, 1.52 (xfail);
-    #                       L = 256 (1673 steps) 2.517e-3, order 128→256 1.50
+    # measured l2 at L = 32/64/128 → orders (Σ m·q drift ≤ 2.2e-16), face winds as
+    # face means, courant_y's departure latitude by the midpoint rule on dφ/dt
+    # with v quadratic in latitude, courant_x's midpoint wind cubic (2026-12-13):
+    #   alpha = 0:          1.685e-2, 1.473e-3, 1.524e-4 → 3.52, 3.27
+    #   alpha = π/2 − 0.05: 6.181e-2, 1.307e-2, 5.629e-3 → 2.24, 1.22 (xfail)
+    #   alpha = π/2:        6.225e-2, 2.015e-2, 7.073e-3 → 1.63, 1.51 (xfail)
+    # (rate quadratic and linear zonal wind: 6.218e-2, 1.316e-2, 5.641e-3 and
+    # 6.253e-2, 2.019e-2, 7.081e-3, the same orders; face means alone:
+    # 2.23/1.28 and 1.66/1.53). The departure points are not the polar-cap miss.
+    # With point-value u on x-faces: 3.15/2.29, 2.24/1.24, 1.64/1.52 (L = 256,
+    # 1673 steps: 2.517e-3, order 128→256 1.50); the polar-cap miss is not that.
     # Face-wind Courant numbers (before 2026-12-13) gave 1.04/0.97 and 0.99/0.99.
     _check_order(orders, errors, known_miss, floor=None if known_miss is None else 1.2)
 
@@ -234,10 +170,15 @@ def test_deformational_gaussian_hills_order():
         m, q = _run(grid, q0, nondivergent_winds, nsteps, limiter=None)
         errors.append(_l2(grid, q, q0))
         np.testing.assert_allclose(np.sum(m * q), np.sum(grid.cell_measure * q0), rtol=1e-12)
-    assert steps == [208, 411, 819]
+    assert steps == [207, 411, 819]
     orders = _orders(errors)
-    # measured: 208/411/819 steps, l2 3.579e-1, 1.479e-1, 2.968e-2 → orders 1.27, 2.32;
-    # L = 256 (1633 steps) l2 3.185e-3, order 128→256 3.22.
+    # measured: 207/411/819 steps, l2 3.596e-1, 1.487e-1, 2.985e-2 → orders 1.27, 2.32
+    # (face-mean winds, departure points as in the solid-body test; courant_y's
+    # rate quadratic with linear zonal wind 3.595e-1, 1.487e-1, 2.986e-2; face
+    # means alone 3.589e-1, 1.485e-1, 2.985e-2).
+    # Before face-mean winds (2026-12-13): 208/411/819 steps (max |c_y| from the
+    # point value of v), l2 3.579e-1, 1.479e-1, 2.968e-2 → 1.27, 2.32; L = 256
+    # (1633 steps) l2 3.185e-3, order 128→256 3.22.
     # Face-wind Courant numbers (before 2026-12-13): 4.056e-1, 2.017e-1, 8.340e-2 →
     # 1.01, 1.27, and 1.06 from 128 to 256.
     assert orders[-1] >= 1.8, (errors, orders)

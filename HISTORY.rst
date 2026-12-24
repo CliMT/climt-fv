@@ -82,6 +82,15 @@ Unreleased
   tests of its reductions and conservation laws. ``docs/dycore_equations.md``
   derives them step by step; its code blocks run in the tests. No model code
   yet.
+* **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over
+  each face, not its value at one point, and ``courant_x``, ``courant_y`` and
+  ``grids`` departure points interpolate the wind at higher order, also next to
+  the poles. In a non-divergent flow the air mass of the rows next to the poles
+  drifted by 48 % in 12 days at L = 32, and by more at higher resolution; it now
+  drifts by 1 % or less with 252 steps or more. Results on the sphere change.
+* **Added** — ``validation/``, comparisons with CAM-FV's published tracer
+  results for 2-D transport and for the terminator chemistry test (not in the
+  wheel): reference data, diagnostics, cases, 127 comparisons and a report. They run with ``pytest -m validation`` only.
 * **Changed** — ``shallow_water.run`` steps through ``climt_fv.driver.run``;
   its signature and results are the same. ``shallow_water.RunResult`` is now
   ``climt_fv.driver.RunResult``.
