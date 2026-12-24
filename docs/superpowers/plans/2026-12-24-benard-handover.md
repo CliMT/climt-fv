@@ -36,10 +36,10 @@ All in `../specs/evidence/2026-12-23-benard-hierarchy/`; each file's docstring g
 
 ## Not tested yet
 
-- Pauluis & Held's cases to equilibrium. Two runs of `lattice_runs.py equilibrium` (moist, 60 days; dry, 40 days; hydrostatic, 128 columns 2 km apart, 40 layers) were
-  started on 2026-12-24 and take about two hours. They write to `/private/tmp/claude-501/s/734257811533/scratchpad/runs/moist.txt` and `dry.txt` there, a line per 5 days, which a reboot can
-  clear; `lattice_runs.py equilibrium 60 20 1 1 128 40 4 upwind out.npz` repeats the moist one, `40 20 0 1 ...` the dry one. The dry run is done and in the design's §6.1. The entrainment runs at 1 km are done and in the design's §8.1. The moist run's results belong in the design's §6.1. A run is at equilibrium when sensible + latent
-  heat balance radiation.
+- Pauluis & Held's cases to equilibrium. The dry run (40 days) and the moist one (60 days) are done and in the design's §6.1; the moist one still lacks 5 W m⁻² of
+  balance. `lattice_runs.py equilibrium 60 20 1 1 128 40 4 upwind out.npz` repeats it, `40 20 0 1 ...` the dry one. A run is at equilibrium when sensible + latent heat
+  balance radiation.
+- The entrainment runs of the design's §8.1 are in doubt (growing sound mode) and must be repeated with the repaired prototype.
 - The non-hydrostatic box without viscosity, beyond 80 minutes of simulated time. Explicit sound limits its step to about 1 s for layers of 400 m.
 - Third-order faces make q and r slightly negative where the air is very dry. The budgets do not mind, but the microphysics did: saturation computed as q/H
   sent a run to infinity after 28 minutes. It is now computed from T and p. A limiter is the remedy at the source, and its mixing then shows in the

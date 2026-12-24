@@ -220,7 +220,14 @@ model lost 4.8 (dry) and 1.7 W m⁻² (moist), and they inferred the moistening 
 production × 298.15 K as in the table: sensible heat 108.9 W m⁻², radiation −111.6; production by the scheme's returned heat 9.3, by the ground warming the
 air 3.5, by friction 0.2, in all 12.9. On day 40 sensible heat (109.4) and radiation (−111.2) still differ by 1.8 W m⁻², so the run is close to
 equilibrium but not at it. The sensible heat is within 3 % of Pauluis & Held's 111.7. The production terms do not map one to one: theirs has an imposed shear and a
-subgrid diffusion of heat, ours has the scheme in place of both. The moist run had not finished when this was written.
+subgrid diffusion of heat, ours has the scheme in place of both.
+
+*Measured, moist* (`lattice_runs.py equilibrium 60 20 1 1 128 40 4 upwind out.npz`: the same, with rain that falls and evaporates), mean of days 40–60, × 281.3 K: sensible heat
+20.8 W m⁻², latent 132.6, radiation −158.3; production by moistening 8.3, by falling rain 2.4, by the scheme's returned heat 1.7, by the ground warming the air 0.1, in all
+12.5. The run is **not at equilibrium**: the ground supplies 5 W m⁻² less than radiation takes, and the gap was not closing over the last 20 days. The moistening term equals
+Pauluis & Held's 8.3, which they inferred and this computes; their rain's drag is larger (3.7), as is their latent heat flux (143.3). With other microphysics and no equilibrium, one equal
+number is not a confirmation.
+
 Both runs are hydrostatic, so the growing sound mode of §8.1's warning is absent; but their third-order faces were first order next to the ground and the lid
 (`docs/vertical_slice.md` on branch `feature/dycore-box`), which adds to what the scheme dissipates and mixes there.
 
@@ -283,16 +290,24 @@ published values where I have them.
 | Nu, Pr = 0.71, k = 3.117, Ra = 5×10³, 10⁴, 5×10⁴ | 2.11026, 2.65250, 4.1577 | 2.1103, 2.6525, 4.1577 extrapolated |
 | Nu, Pr = 1, k = 2π, full Ra = 10⁴ / hydrostatic Ra = 2×10³ | 2.26563 / 1.61238 | 2.2751 / 1.6175 at 48² |
 | the same from the *box*, density contrast 0.1, 24² | same | 2.319 / 1.658 |
-| moist critical Ra, α = 3, γ = 0.19, β = 1.1, upper plate free-slip | 1.56×10⁴ (Oishi & Brown 2025, reproduced) | 1.543×10⁴, 1.556×10⁴ at 12, 24 levels |
+| moist critical Ra, α = 3, γ = 0.19, β = 1.1, upper plate free-slip | 1.56×10⁴ (Oishi & Brown 2025, reproduced: 15599) | 15430, 15557 at 12, 24 levels, extrapolated 15600, from `climt_fv.benard` (see the last two traps) |
 | state at rest with rain: b + γq is a straight line | exact | 10⁻¹⁴ |
 | dilute − non-dilute, temperature | ∝ q | 104–123 K × q over q = 3×10⁻⁴ to 0.02 |
 
-Two traps found on the way:
+Four traps found on the way:
 - *Vallis et al.'s case γ = 0.19, β = 1.2 is stable with the plates as printed.* Oishi & Brown (2025, appendix B) found,
   with the authors, that the published runs were effectively at γ = 0.293. The prototype stays at rest at 0.19, as it
   should, and convects at 0.38.
 - *Oishi & Brown call their plates "standard" without naming them in the parts I read.* Their value needs a no-slip
   lower and a free-slip upper plate; with two no-slip plates it is 2.53×10⁴.
+- *Rain limits the step more than 2.5 τ says.* Rain at the rate (q − q_s)/τ also warms the air and so raises q_s, and the excess decays at (1 + αγq_s)/τ. The limit
+  is 2.5 τ/(1 + αγq_s): 1.6 τ for γ = 0.19 and 1.2 τ for γ = 0.38 at q_s = 1. Above it q jumps across saturation at every step but stays bounded, so neither the
+  budgets nor a check for infinities shows it. The prototype's onset runs used 2 τ, so the
+  values first printed here, 1.543×10⁴ and 1.556×10⁴, came from an unstable step.
+- *The growth rate is curved in Ra.* Its zero, found on a straight line between Ra = 1.4×10⁴ and 1.8×10⁴, lies 181 too high, by linear theory (`onset.py`). With stable steps
+  that put the model at 15609 and 15738 for 12 and 24 levels, moving away from the reference as the grid was refined. Between 1.5×10⁴ and 1.65×10⁴ the error is 26. The values in the
+  table are corrected for it, and both brackets give them within 2. The condensation time, 10⁻³ here and 0 in the linear theory, does not matter: from 5×10⁻⁴ to 4×10⁻³
+  the onset moves by less than 0.1 %.
 
 **Negative controls.** Each must fail the test that the model passes. *Measured* cost in the non-dilute box, with 161 mm
 day⁻¹ of rain:
