@@ -76,9 +76,10 @@ def rolls(ra, pr=1.0, wavenumber=2 * np.pi, levels=32, hydrostatic=False, scheme
 
 def box(ra, pr=1.0, cells=24, aspect=2, hydrostatic=False, scheme="upwind3", seed=0):
     """Three-dimensional convection between no-slip plates, ``aspect`` times as long and wide as deep: ``cells`` levels
-    and ``aspect`` × ``cells`` columns each way, started from normal noise of standard deviation 0.05 in b, drawn with
-    ``seed``. ``scheme`` is that of all fields."""
-    shape = (cells, aspect * cells, aspect * cells)
+    and ``aspect`` × ``cells`` columns each way, rounded, started from normal noise of standard deviation 0.05 in b,
+    drawn with ``seed``. ``scheme`` is that of all fields."""
+    columns = round(aspect * cells)
+    shape = (cells, columns, columns)
     config = BoussinesqConfig(shape, size=(aspect, aspect), hydrostatic=hydrostatic, scalar_scheme=scheme,
                               momentum_scheme=scheme)
     params = BoussinesqParams(ra=ra, pr=pr)
@@ -86,14 +87,14 @@ def box(ra, pr=1.0, cells=24, aspect=2, hydrostatic=False, scheme="upwind3", see
 
 
 def rainy(ra, gamma, beta=1.2, alpha=3.0, tau=0.05, levels=24, aspect=4, slip=(False, False), lower="plate",
-          scheme="upwind3", wavenumber=None, hydrostatic=False):
+          scheme="upwind3", wavenumber=None, hydrostatic=False, seed=0):
     """Two-dimensional moist convection in the x-z plane, the Rainy-Benard model of Vallis, Parker and Tobias (2019), at
     Pr = 1: saturated plates with b = 0 and q = 1 below, b = ``beta`` - 1 and q = exp(-``alpha``) above.
 
-    The box is ``aspect`` times as long as deep, in square cells, and starts from normal noise of standard deviation 0.3
-    in b (seed 0). With ``wavenumber`` it is as long as one wave instead, ``aspect`` is not used, and it starts from
-    that wave with amplitude 0.1. ``lower="bulk"`` sets the transfer velocity ``exchange`` to 0.02. ``scheme`` is that
-    of all fields.
+    The box is ``aspect`` times as long as deep, in cells as close to square as their number allows, and starts from
+    normal noise of standard deviation 0.3 in b, drawn with ``seed``. With ``wavenumber`` it is as long as one wave
+    instead, and starts from that wave with amplitude 0.1; ``aspect`` and ``seed`` are not used. ``lower="bulk"`` sets
+    the transfer velocity ``exchange`` to 0.02. ``scheme`` is that of all fields.
 
     From plate to plate b + gamma q falls only for gamma > (beta - 1)/(1 - exp(-alpha)), 0.21 at the defaults. With
     gamma = 0.19, the value printed in that paper, the motion dies out at Ra 2e6 and beta 1.2."""
@@ -104,7 +105,7 @@ def rainy(ra, gamma, beta=1.2, alpha=3.0, tau=0.05, levels=24, aspect=4, slip=(F
     params = BoussinesqParams(ra=ra, b_lower=0.0, b_upper=beta - 1, q_lower=1.0, q_upper=np.exp(-alpha), gamma=gamma,
                               alpha=alpha, beta=beta, tau=tau, exchange=0.02 if lower == "bulk" else 0.0)
     if wavenumber is None:
-        disturbance = 0.3 * np.random.default_rng(0).standard_normal(shape)
+        disturbance = 0.3 * np.random.default_rng(seed).standard_normal(shape)
     else:
         disturbance = 0.1 * _one_wave(shape[-1])
     return config, params, _at_rest(config, params, disturbance)

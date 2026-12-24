@@ -1,11 +1,13 @@
 """The Boussinesq tendency and run under JAX: parity with NumPy, with the configuration static and the parameters
 traced."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from climt_fv._xp import tree_map
-from climt_fv.benard import BoussinesqConfig, BoussinesqParams, cases, run, tendency
+from climt_fv.benard import BoussinesqConfig, BoussinesqParams, cases, max_stable_dt, run, saturation, tendency
 from climt_fv.driver import _jax_chunk
 from tests.benard_helpers import on_jax, random_state
 from tests.helpers import assert_tree_allclose
@@ -74,3 +76,46 @@ def test_a_refused_step_is_a_value_error_under_grad():
 
     with pytest.raises(ValueError, match=r"dt must be > 0.*diffusion"):
         jax.grad(final_heat)(1.)
+
+
+@pytest.mark.parametrize("name, value, message", (
+    ("ra", -1., r"^ra must be > 0, got \(traced\)"), ("tau", 0., r"^tau must be > 0, got \(traced\)"),
+    ("gamma", -1., r"^gamma must be >= 0, got \(traced\)")))
+def test_a_refused_parameter_is_a_value_error_under_grad(name, value, message):
+    config, params, state = cases.rainy(1e4, .38, levels=5)
+
+    def final_heat(value):
+        return jax.numpy.mean(run(on_jax(state), config, params._replace(**{name: value}), .01, 1).state.b)
+
+    with pytest.raises(ValueError, match=message):
+        jax.grad(final_heat)(value)
+
+
+def test_a_parameter_without_a_value_is_not_refused():
+    """Under jax.jit nothing is known of ``exchange``, and the limit does not depend on it."""
+    config, params, _ = cases.rainy(1e4, .38, levels=5, lower="bulk")
+    limit = jax.jit(lambda exchange: max_stable_dt(config, params._replace(exchange=exchange)))(.02)
+    assert limit == pytest.approx(max_stable_dt(config, params), rel=1e-15)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ("ra", "gamma"))
+def test_the_gradient_of_a_run_is_its_finite_difference(name):
+    """Twenty steps on 4 x 4 x 4 cells, dry for ``ra`` and with rain for ``gamma``. Slow only to compile."""
+    config, params = BoussinesqConfig((4, 4, 4)), BoussinesqParams(ra=1e5)
+    noise = random_state(config)
+    state = noise._replace(u=.3 * noise.u, v=.3 * noise.v, w=.3 * noise.w, b=.1 * noise.b)
+    if name == "gamma":
+        config = replace(config, moist=True)
+        params = params._replace(q_lower=1., q_upper=.1, gamma=.38, alpha=3., beta=1.2)
+        state = state._replace(q=1.2 * saturation(state.b, config, params))
+    start, value = on_jax(state), getattr(params, name)
+
+    def measure(value):
+        after = run(start, config, params._replace(**{name: value}), .04, 20).state
+        return jax.numpy.mean(after.b**2) + after.ledger.friction + after.ledger.rain
+
+    h = 1e-5 * value
+    difference = float(measure(value + h) - measure(value - h)) / (2 * h)
+    assert abs(value * difference) > 1e-3
+    assert jax.grad(measure)(value) == pytest.approx(difference, rel=1e-7)

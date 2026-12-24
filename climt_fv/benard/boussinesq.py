@@ -31,9 +31,10 @@ _AXES = (-3, -2, -1)  # z, y, x
 
 # The limits of ws_rk3 on a linear problem, where a step multiplies a mode of rate lambda by 1 + z + z²/2 + z³/6 with
 # z = lambda dt, which must not exceed 1 in size.
-# For the sum over the axes of speed * dt / spacing. A margin, not a derived limit: in one dimension, with the largest
+# For the sum over the axes of speed * dt / spacing. A margin, not a derived limit: in one dimension, with all the
 # eigenvalues of each scheme, ws_rk3 is stable up to 1.63 for "upwind3", 1.43 for "upwind5" (and "weno5z" in smooth
-# flow) and 1.73 for "centred2", but only 1.26 for "upwind1" and "centred4".
+# flow) and 1.73 for "centred2", but only 1.26 for "upwind1" and "centred4". The largest eigenvalue alone would allow
+# 1.68 for "upwind3" and 1.49 for "upwind5": others leave the stable region first.
 _COURANT_LIMIT = 1.4
 # For dt times the largest rate of decay: on the negative real axis the factor is -1 at z = -2.51.
 _DECAY_LIMIT = 2.5
@@ -203,8 +204,9 @@ def tendency(state, config, params):
     adds its own error to the energies.
 
     The face value of an upwind scheme jumps where w changes sign, and the buoyancy force with it, by an amount that
-    shrinks with dz but not with w. With such a scheme a disturbance below the onset of convection need not die out: a
-    weak flow can remain. Compare with linear theory on centred faces.
+    shrinks with dz but not with w. So does that of a centred scheme with the limiter "monotone", which makes b uniform
+    in the cells next to the plates. With such faces a disturbance below the onset of convection need not die out: a
+    weak flow can remain. Compare with linear theory on centred faces without a limiter.
 
     Nothing keeps q from falling below 0: a limiter bounds its face values only.
 
@@ -279,6 +281,25 @@ def step(state, config, params, dt):
     return ws_rk3(state, lambda stage: (tendency(stage, config, params), ()), dt)[0]
 
 
+def _check(config, params):
+    """Raise ValueError naming the first parameter in use that is out of its range. Under ``jax.jit`` a parameter has no
+    value to compare, and is let through."""
+    positive, not_negative = ["ra", "pr"], []
+    if config.moist:
+        positive.append("tau")
+        not_negative += ["alpha", "gamma"]
+    if config.moist or config.lower == "bulk":
+        not_negative.append("exchange")
+    for name in positive + not_negative:
+        value = getattr(params, name)
+        try:
+            valid = bool(value > 0 if name in positive else value >= 0)
+        except TypeError:
+            continue
+        if not valid:
+            raise ValueError(f"{name} must be {'>' if name in positive else '>='} 0, got {_number(value)}")
+
+
 def _step_limits(config, params, speed=1.0):
     """The limits of ``max_stable_dt``, keyed by what sets them."""
     # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
@@ -310,7 +331,11 @@ def max_stable_dt(config, params, speed=1.0, safety=0.8):
     A heuristic, not a guarantee: winds can exceed the free-fall speed of 1, in the hydrostatic model without bound;
     "upwind1" and "centred4" are stable up to 1.26 only, not 1.4 (the default safety covers it); and advection and the
     damping processes are limited each by itself. The bulk formula has no limit here: it matters for ``exchange`` above
-    1 only."""
+    1 only.
+
+    Raises ValueError unless ``ra`` and ``pr`` are > 0 and, if ``config.moist``, ``tau`` > 0 and ``alpha``, ``gamma``
+    and ``exchange`` >= 0; with ``config.lower = "bulk"``, ``exchange`` >= 0 in dry air too."""
+    _check(config, params)
     return safety * min(_step_limits(config, params, speed).values())
 
 
@@ -352,13 +377,16 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
     """``nsteps`` steps of ``dt`` from ``state``, as a ``climt_fv.driver.RunResult``: ``state``, the final one, and
     ``snapshots``, the states after every ``save_every`` steps, stacked. ``flux`` is empty.
 
+    The winds of ``state`` must have no divergence. ``project`` removes it; if some is left, no error is raised, and
+    it shows in the ``unexplained_energy`` of ``budget``.
+
     A state of NumPy arrays runs on NumPy, one of JAX arrays in compiled chunks. ``config`` is compiled in; runs that
     differ only in ``params`` or ``dt`` share the compiled code. ``params`` must hold concrete numbers: ``jax.grad``
     with respect to them works, ``jax.vmap`` and ``jax.jit`` do not.
 
-    Raises ValueError unless 0 < ``dt`` <= ``max_stable_dt(config, params, safety=1.0)``, naming the limits that ``dt``
-    exceeds, and FloatingPointError if at a check, at step 0 and at least every ``check_every`` steps, a field is not
-    finite or |w| dt/dz exceeds 1.4."""
+    Raises ValueError if a parameter is out of the range that ``max_stable_dt`` gives, or unless 0 < ``dt`` <=
+    ``max_stable_dt(config, params, safety=1.0)``, naming the limits that ``dt`` exceeds; and FloatingPointError if at a
+    check, at step 0 and at least every ``check_every`` steps, a field is not finite or |w| dt/dz exceeds 1.4."""
     limit = max_stable_dt(config, params, safety=1.0)
     if not 0 < dt <= limit:
         exceeded = "".join(f", above the limit of {name} = {_number(value)}"
@@ -377,8 +405,9 @@ def budget(before, after, config, params, time):
     if ``config.moist``, ``unexplained_water`` that of q that neither passed through the plates nor left as rain: both
     round-off.
     ``unexplained_energy`` is the change of the kinetic and potential energy that friction, the scheme and the
-    potential source do not explain: the error of the time step, of second order in it. With upwind faces it can be of
-    first order in a nearly steady flow, since the face value of b jumps where w changes sign.
+    potential source do not explain: the error of the time step, of second order in it. With upwind faces, or with
+    the limiter "monotone", it can be of first order in a nearly steady flow, since the face value of b jumps where w
+    changes sign.
 
     The others are mean Nusselt numbers. ``nusselt_lower`` and ``nusselt_upper`` are the fluxes through the plates over
     the flux conducted between them. In dry air these are the fluxes of b, over kappa (b_lower - b_upper). In moist air

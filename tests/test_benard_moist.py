@@ -152,6 +152,27 @@ def test_budgets_close_at_an_instant(scheme, lower, hydrostatic):
     assert abs(potential - (terms.potential_source - terms.work)) < 1e-13
 
 
+@both_models
+@pytest.mark.parametrize("moist", (False, True))
+@pytest.mark.parametrize("backend", ("numpy", pytest.param("jax", marks=pytest.mark.jax)))
+def test_budgets_close_on_one_level(backend, moist, hydrostatic):
+    """Nothing moves up or down: b changes by conduction and rain, and the winds lose energy to friction and faces."""
+    config = replace(configure(hydrostatic=hydrostatic, limiter="monotone"), shape=(1, 4, 6), moist=moist)
+    state = cloudy_state(config)
+    rate = tendency(on_jax(state) if backend == "jax" else state, config, RAINY)
+    for name, a, da in zip(state._fields[:5], state, rate):
+        assert da.shape == a.shape and da.dtype == np.float64, name
+    terms = rate.ledger
+    assert terms.work == 0 and terms.friction > 0 and terms.scheme_loss > 0 and terms.heat_lower != terms.heat_upper
+    assert (terms.rain > 0) == moist and (abs(terms.vapour_lower) > 0) == moist
+    assert abs(np.mean(rate.q) - (terms.vapour_lower - terms.vapour_upper - terms.rain)) < 1e-13
+    assert abs(np.mean(rate.b) - (terms.heat_lower - terms.heat_upper + .38 * terms.rain)) < 1e-13
+    kinetic = (np.sum(state.u * rate.u) + np.sum(state.v * rate.v)) / state.b.size
+    assert abs(kinetic + terms.friction + terms.scheme_loss) < 1e-13
+    assert not np.any(rate.w)
+    assert abs(-np.mean(rate.b * heights(config)) - terms.potential_source) < 1e-13
+
+
 @both_plates
 @pytest.mark.parametrize("scheme", [pytest.param(s, marks=pytest.mark.slow) if s == "weno5z" else s for s in SCHEMES])
 def test_water_and_static_energy_close(scheme, lower):
@@ -255,12 +276,15 @@ def test_a_step_inside_the_limit_settles(ra):
 
 def test_supersaturated_start_rains_out():
     """q starts above the values on the plates, for which max_stable_dt does not answer. Here q stays below 1.5, and
-    saturation below q where it rains, so 2.5 tau/(1 + 1.5 alpha gamma) is safe."""
+    saturation below q where it rains, so that the limit is safe with 1.5 in place of the plate values: 2.5 over the sum
+    of the rates of diffusion and of condensation, (1 + 1.5 alpha gamma)/tau, is 0.0461. The step is 0.02."""
     config, params, state = cases.rainy(1e12, .38)
     b = .2 * heights(config) + 0 * state.b                        # without the disturbance, so that nothing moves
     state = state._replace(b=b, q=1.5 * saturation(b, config, params))
     dt = .4 * params.tau
-    assert dt < 2.5 * params.tau / (1 + 1.5 * params.alpha * params.gamma)
+    diffusion = 4 * 1e12**-.5 * (24**2 + 24**2)                   # nu = kappa, in square cells
+    limit = 2.5 / (diffusion + (1 + 1.5 * params.alpha * params.gamma) / params.tau)
+    assert limit == pytest.approx(.04612, abs=5e-6) and dt == pytest.approx(.02) and dt < limit
     after = run(state, config, params, dt, 25).state              # 10 tau
     assert np.max(after.q / saturation(after.b, config, params)) < 1.01
     assert after.ledger.rain > .05
@@ -286,6 +310,14 @@ def test_the_rainy_start():
     config, params, _ = cases.rainy(2e6, .19, lower="bulk")
     assert config == BoussinesqConfig((24, 1, 96), size=(4., 1.), moist=True, lower="bulk")
     assert params.exchange == .02
+
+
+def test_another_seed_is_another_rainy_start():
+    first, same, other = (cases.rainy(2e6, .38, levels=8, **seed)[2] for seed in ({}, {"seed": 0}, {"seed": 1}))
+    np.testing.assert_array_equal(same.b, first.b)
+    z = heights(cases.rainy(2e6, .38, levels=8)[0])
+    noise = np.random.default_rng(1).standard_normal((8, 1, 32))
+    np.testing.assert_allclose(other.b, .2 * z + .3 * np.sin(np.pi * z) * noise, atol=1e-14)
 
 
 def test_the_rainy_start_with_one_wave():
@@ -345,8 +377,8 @@ def moist_growth(ra, levels=24, dt=1.25e-3, scheme="centred2"):
 def test_moist_onset_matches_the_published_one():
     """The halves of the window agree, so that a run whose condensation oscillates cannot pass.
 
-    Centred faces, as in the other comparisons with linear theory: the face value of an upwind scheme jumps where w
-    changes sign, so the buoyancy force of a small wave is not proportional to it, however small.
+    Centred faces without a limiter, as in the other comparisons with linear theory: the face value of an upwind scheme
+    jumps where w changes sign, so the buoyancy force of a small wave is not proportional to it, however small.
 
     The growth rate is curved in Ra, so the zero of the straight line between two of them lies too high: by linear
     theory, 181 between 1.4e4 and 1.8e4 and 26 between the two used here. On 24 levels the zero is at 15583, 0.1 %

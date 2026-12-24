@@ -113,6 +113,24 @@ def test_the_losses_in_z_and_in_x_and_y_add_up(script, scheme, hydrostatic):
         np.testing.assert_allclose(faster, (2 * along_z, across), rtol=1e-12)
 
 
+@pytest.mark.parametrize("hydrostatic", (False, True))
+@pytest.mark.parametrize("scheme", ("centred4", "upwind3", "weno5z"))
+def test_each_direction_counts_the_wind_along_it(script, scheme, hydrostatic):
+    """Without a wind along a direction nothing is lost in it. And the loss of a wind that is carried is quadratic in
+    it, so that the part in one direction does not see the sign of the winds along the others."""
+    config = BoussinesqConfig((8, 6, 10), size=(2., 3.), hydrostatic=hydrostatic, scalar_scheme=scheme,
+                              momentum_scheme=scheme)
+    state = on_jax(random_state(config))
+    split = script.jax.jit(script.loss_by_direction, static_argnums=1)
+    along_z, across = split(state, config)
+    vertical = split(state._replace(u=0 * state.u, v=0 * state.v), config)
+    assert vertical[1] == 0 and (vertical[0] == 0) == hydrostatic          # there w is carried, but not counted
+    horizontal = split(state._replace(w=0 * state.w), config)
+    assert horizontal[0] == 0 and horizontal[1] != 0
+    np.testing.assert_allclose(split(state._replace(u=-state.u, v=-state.v), config)[0], along_z, rtol=1e-11)
+    np.testing.assert_allclose(split(state._replace(w=-state.w), config)[1], across, rtol=1e-11)
+
+
 def test_in_a_steady_flow_the_loss_is_the_gap_between_work_and_friction(script):
     """The law of docs/benard_hierarchy.md: work = kappa (Nu - 1) = friction + scheme loss."""
     config, params, state = cases.rolls(1e4, levels=8, scheme="upwind3")

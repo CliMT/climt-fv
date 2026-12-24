@@ -3,6 +3,7 @@
 The longer runs use JAX. tests/test_benard_gates.py compares runs with linear
 theory and with spectral Nusselt numbers."""
 
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -90,6 +91,32 @@ def test_a_step_above_the_limit_is_refused():
     run(state, config, params, .999 * limit, 1)
 
 
+REFUSED = {"ra": (0, -1e4, np.nan), "pr": (0., -1.), "tau": (0., -.05), "alpha": (-3.,), "gamma": (-.38,),
+           "exchange": (-.02,)}
+
+
+@pytest.mark.parametrize("name, value", [(name, value) for name, values in REFUSED.items() for value in values])
+def test_a_parameter_out_of_its_range_is_refused(name, value):
+    config, params, state = cases.rainy(1e4, .38, levels=6, lower="bulk")
+    message = rf"^{name} must be >=? 0, got {re.escape(format(value, '.4g'))}$"
+    with pytest.raises(ValueError, match=message):
+        max_stable_dt(config, params._replace(**{name: value}))
+    with pytest.raises(ValueError, match=message):
+        run(state, config, params._replace(**{name: value}), .01, 1)
+
+
+def test_only_the_parameters_in_use_are_checked():
+    config, params, _ = cases.rainy(1e4, .38, levels=6)
+    unused = params._replace(tau=0., alpha=-1., gamma=-1., exchange=-1.)
+    dry = replace(config, moist=False)
+    assert max_stable_dt(dry, unused) == max_stable_dt(dry, params)
+    with pytest.raises(ValueError, match="exchange"):            # which dry air uses too
+        max_stable_dt(replace(dry, lower="bulk"), unused)
+    max_stable_dt(config, params._replace(alpha=0., gamma=0., exchange=0.))
+    with pytest.raises(ValueError, match="^pr must be > 0"):
+        max_stable_dt(dry, params._replace(pr=-1.))
+
+
 @pytest.mark.parametrize("size", ((2., 2.), (.5, 8.)))
 def test_a_run_that_outgrows_its_step_says_so(size):
     """The guard compares |w| dt/dz with 1.4, whatever the spacing in x and y."""
@@ -159,6 +186,12 @@ def test_a_box_starts_with_noise():
     np.testing.assert_array_equal(state.b, cases.box(1e5, cells=8, aspect=3, seed=1)[2].b)
     assert np.any(state.b != cases.box(1e5, cells=8, aspect=3)[2].b)
     assert cases.box(1e5)[0] == BoussinesqConfig((24, 48, 48), size=(2., 2.))
+
+
+def test_the_length_of_a_box_need_not_be_a_whole_number():
+    config, _, state = cases.box(1e5, cells=5, aspect=1.5)
+    assert config == BoussinesqConfig((5, 8, 8), size=(1.5, 1.5)) and state.b.shape == (5, 8, 8)
+    assert cases.rainy(2e6, .38, levels=5, aspect=1.5)[0].shape == (5, 1, 8)         # rounded in the same way
 
 
 def test_every_reference_names_its_source():
