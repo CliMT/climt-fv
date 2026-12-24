@@ -269,6 +269,9 @@ Earth and Titan, with centred and with upwind fluxes:
 | angular momentum tendency minus mountain torque | below 10⁻¹⁶ |
 | energy tendency if the returned heat is left out | up to 10⁻² |
 
+**A correction (2026-12-24).** Over hills that prototype takes a wrong pressure at the ground, which counts the pressure of the lowest layer twice. The budgets in the table close for any pressure there, so they stand, but the force on the air over a slope was wrong
+([The vertical slice](vertical_slice.md), section 2). The runs below are over flat ground and are not affected.
+
 **In time.** M × A is what the model steps, and every tendency is a difference of fluxes. A Runge–Kutta step is a linear combination of such
 tendencies, so it conserves the sum exactly at any time step. Energy is not linear, so it drifts at the order of the scheme. Over
 one day with RK3 (24 × 12 × 8 cells, quasi-hydrostatic, no filter or damping):

@@ -1,5 +1,7 @@
 # Dycore: handover
 
+> **Overtaken on 2026-12-24.** The maintainer approved the equation set with the five changes below, and this work builds `climt_fv/dycore`. It continues on branch `feature/dycore-box` in the same worktree, with the plan `2026-12-24-dycore-box.md`.
+
 Written 2026-12-24, to restart from a cleared context. Read this first, then the two specs named below.
 
 ## Where

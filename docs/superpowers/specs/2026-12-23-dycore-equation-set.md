@@ -205,6 +205,10 @@ and third treatments, evaporation from the ground, radiation and drag (`lattice.
       ∇Φ + α∇p = ∇(Φ + g_d) + σ̄ ∇T + q̄ ∇(g_v − g_d) + r̄_c ∇(g_c − g_d),    g_i = h_i − Tσ_i        [`pressure_force_in_the_energys_derivatives`]
 
   This is the force on B, and what the remainder for A is measured against. Without the last two terms vapour's transport does work that nothing pays for.
+- *Three rules found while testing the slice* (added 2026-12-24 after the approval; `docs/vertical_slice.md`). None changes a budget, and no budget shows their absence.
+  - The pressure at the ground is ∂H/∂z there: the lowest layer's pressure and the weight of its lower half. The sphere prototype counted the pressure twice, so its force over hills was wrong; its budgets and its runs over flat ground stand.
+  - Non-hydrostatic: when layers exchange mass to stay on the coordinate, z changes as the depth of a balanced column does, not by −W/ρ. *Measured:* with −W/ρ sound grows by 2–21 e-foldings per hour in air at rest, for cells of 2 km and less; with the rule, no mode grows.
+  - Vertical face values next to the lid and the ground use values extrapolated linearly beyond them.
 - So **q and r_c move with σ:** in every stage, with the same fluxes and the same face values as the force. Once per step with swept fluxes, as the design has it for tracers, is right only for tracers that do not
   enter R and c_p.
 - Third-order faces make q slightly negative in very dry air. The budgets do not mind. A process must not divide by q or by relative humidity: a box run went to infinity that way.
