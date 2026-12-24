@@ -17,14 +17,18 @@ over half of the time. A negative number means that the scheme puts energy in.
 | upwind3, monotone b and q | 11.1 (10.8 to 11.4) | 25.6 (25.4 to 25.9) | 1.6 (1.3 to 1.9) | 0.3 (−0.2 to 0.8) |
 
 "Dilute" is moist air whose vapour has no weight and whose rain leaves at once. The dilute columns average three runs from different initial
-noise, the dry ones hold one run each. Section 6 has every run.
+noise, except `centred2`, which has one; the dry ones hold one run each. Section 6 has every run.
 
 **The picture.** The share of a scheme is a product:
 
     scheme / friction = (wind speed × cell size / viscosity) × (a number set by the pattern of the wind on the grid)
 
-The first factor is 10 in the dry box and 1 in the rainy one. That is why the same faces matter in one and hardly in the other. The second is
-what makes the hydrostatic model lose more in dry air. Section 3 shows both.
+- In the full model the first factor is 10 in the dry box and 1.2 in the rainy one, and that is why the shares of the upwind-biased schemes are 5
+  to 7 times smaller with rain. In the hydrostatic model the slower wind is not enough: the pattern changes as well.
+- In dry air the hydrostatic model has a w four times faster than the full one, but that is not where its loss is. `upwind3` takes 26 of its 27 %
+  while u and v are carried *along x and y*, by horizontal winds no faster than in the full model. Their pattern is rougher.
+
+Section 3 shows both.
 
 Statements below are marked *identity* (true by construction), *measured* or *conjecture*.
 
@@ -90,8 +94,9 @@ for hydrostatic in (False, True):
 | dilute, the other faces | at most 3.4×10⁻⁴, but 3.0×10⁻³ in one run | 2.2 to 3.9 |
 
 A second-order error is divided by 4, a first-order one by 2. So with upwind faces the rainy runs lie between the two. That fits a buoyancy force
-that jumps where w changes sign (section 5), but that this is the cause here is a *conjecture*. The shares are sums of a computed term, not gaps,
-so this error does not enter them.
+that jumps where w changes sign (section 5). But the dry runs speak against that cause: their faces jump in the same way, and their error falls 7
+to 26 times. It remains a *conjecture*. (Third order would give 8. More than that means that errors of opposite sign cancel, and two steps cannot
+tell the one from the other.) The shares are sums of a computed term, not gaps, so this error does not enter them.
 
 **Scheme by scheme.** *Measured*, except where marked. A difference counts as real if it is clearly larger than the ranges in the table.
 
@@ -120,44 +125,70 @@ The loss to a scheme is cubic in the wind and friction is quadratic and proporti
 weights of `weno5z` do not change when the wind is multiplied by a number. So for a fixed pattern on the grid the share is proportional to speed
 × cell size / ν. This is an *identity*, and the code above checks it: twice the wind, exactly twice the share.
 
-It splits every difference in the table into two factors. Speed is √(2 × kinetic energy); the hydrostatic model's kinetic energy has no w².
+*Measured*, for `upwind3` (root mean squares, all three winds in both models; the kinetic energy of the hydrostatic model leaves w out):
 
-| | speed | speed × cell size / ν | `upwind3`: share (%) | share over the column to its left |
-|---|---|---|---|---|
-| dry, full | 0.24 | 10.0 | 10.8 | 1.1 |
-| dry, hydrostatic | 0.14 | 5.8 | 27.0 | 4.7 |
-| dilute, full | 0.020 | 1.2 | 1.6 | 1.4 |
-| dilute, hydrostatic | 0.019 | 1.1 | 0.5 | 0.4 |
+| | u and v | w | all three | speed × cell size / ν | share (%) | share over the factor |
+|---|---|---|---|---|---|---|
+| dry, full | 0.173 | 0.166 | 0.239 | 10.0 | 10.8 | 1.1 |
+| dry, hydrostatic | 0.139 | 0.735 | 0.748 | 31.2 | 27.0 | 0.9 |
+| dilute, full | 0.017 | 0.011 | 0.020 | 1.2 | 1.6 | 1.4 |
+| dilute, hydrostatic | 0.019 | 0.031 | 0.036 | 2.1 | 0.5 | 0.2 |
 
-- **Rain or not.** The full model loses 6.7 times less in the rainy case. The slower wind alone, at the same pattern, would make it 8.5 times
-  less.
-- **Hydrostatic or not, in dry air.** The larger loss does not come from faster winds. It comes from the pattern, which counts 4.3 times as much
-  with `upwind3`, 5.8 with `upwind5` and 7.9 with `weno5z`.
-- **The hydrostatic model is not always the harder test.** In the rainy case `upwind5` goes from taking 1.1 % to giving 0.6 %, `weno5z` stays the
-  same within its range, and `upwind3` scatters too much to say.
-- **Rayleigh number.** Four times Ra doubles 1/ν, so the same wind would double the share. In a cube with `upwind3`, full model, it grows faster,
-  because the wind also gets rougher:
+**Rain or not.**
 
-| Ra | share (%) | speed × cell size / ν | share over it | mean square gradient |
-|---|---|---|---|---|
-| 2.5×10⁵ | 3.4 (3.3 to 3.4) | 4.9 | 0.69 | 144 |
-| 10⁶ | 10.1 (9.5 to 10.9) | 9.3 | 1.08 | 207 |
-| 4×10⁶ | 26.5 (25.2 to 27.8) | 17.0 | 1.56 | 300 |
+- *Full model.* The wind is 12 times slower in the rainy case and ν 1.4 times smaller, so the first factor falls 8.5 times. The share of
+  `upwind3` falls 6.7 times, that of `upwind5` 5.1 and that of `weno5z` 7.0. So the first factor alone more than accounts for the fall, and the
+  pattern takes some of it back.
+- *Hydrostatic model.* The first factor falls 15 times, but the share of `upwind3` 56 times and that of `weno5z` 26 times, and the share of
+  `upwind5` changes sign. No speed can change a sign, so the pattern has its part.
 
-The last column is friction/(2 ν × kinetic energy), the mean of |∇(wind)|² over that of |wind|², per depth². It is what is left to explain.
+**Hydrostatic or not, in dry air.** The last column seems to say that the fast w explains the larger loss. It does not, because one speed for all
+directions hides where the loss is. The loss is a sum over faces, of the flux of wind × (the mean of the two neighbours − the face value) × (the
+difference between them) / cell size. So it splits into what the scheme takes while winds are carried along z, and along x and y
+(`loss_by_direction` in the script). The two parts add up to the loss in the ledger, to 10⁻¹² of friction in every snapshot of every run
+(*identity*). *Measured*, in % of friction:
 
-**What is different in the pattern?** *Measured*, with `upwind3` in the dry box of section 2: the mean square gradient is 158 in the full model
-and 640 in the hydrostatic one. The wind changes by its own size within 1.9 cells in one and within 0.95 in the other.
+| scheme | dry, full: z | x and y | dry, hydrostatic: z | x and y | dilute, full: z | x and y | dilute, hydrostatic: z | x and y |
+|---|---|---|---|---|---|---|---|---|
+| centred4 | 0.5 | 0.2 | 0.0 | 1.1 | 0.3 | −0.1 | 0.0 | −0.7 |
+| upwind5 | 3.6 | 1.8 | 0.9 | 17.1 | 1.1 | 0.0 | 0.9 | −1.6 |
+| weno5z | 5.4 | 3.8 | 1.5 | 37.2 | 1.2 | 0.1 | 1.0 | 0.4 |
+| upwind3 | 5.3 | 5.5 | 1.1 | 25.9 | 1.3 | 0.3 | 1.1 | −0.6 |
+| upwind3, monotone b and q | 5.6 | 5.5 | 1.1 | 24.5 | 1.3 | 0.3 | 1.0 | −0.7 |
 
-*Conjecture:* the hydrostatic model loses more because its winds vary on the scale of the grid, and they do so because w has no inertia, so that
-short waves grow fastest (design, §8).
+(From a snapshot per time unit, so the parts add up to the shares only within 0.2.)
 
-The first half can be checked in part. For smooth waves of wind u the damping part of `upwind3` takes |u| × cell size³ × (∂²u/∂x²)²/12, and
-friction ν (∂u/∂x)². The share over the first factor should then grow with the mean square gradient. It does, roughly: from the full to the
-hydrostatic model the gradient grows 4.0 times and the share over the first factor 4.3 times, and over the table above 2.1 and 2.2 times. But this
-is agreement in a few runs, not a test of the cause, and it fails for `upwind5`. That one takes |u| × cell size⁵ × (∂³u/∂x³)²/60, so its share
-should grow with the square of the mean square gradient, 19 times from the full to the hydrostatic model. It grows 5.8 times. So one length does
-not explain the loss of every scheme. Why the winds are rougher was not tested here.
+- **The fast w takes out little.** In the hydrostatic model the part in z is proportional to w at a fixed pattern of u and v (*identity*). With w
+  four times faster than in the full model, it is still at most 1.5 % of friction.
+- **The loss is in x and y,** for every scheme, and there the winds that carry are u and v: 0.14 in the hydrostatic model, 0.17 in the full one.
+  At a fixed pattern this part would not grow, but it is four to ten times larger. So it is the pattern. (The full model's part includes w
+  carried along x and y. Without it the contrast is larger: next table.)
+- **The energy put in, in the hydrostatic rainy case, also comes from x and y.** The part in z is positive for every scheme.
+
+**What is different in the pattern?** *Measured*, in the cube of section 4 with `upwind3`: the mean square difference of u and v between
+neighbouring cells, over their mean square.
+
+| | neighbours in x and y | neighbours in z | loss from u and v alone in x and y; in z (% of friction) |
+|---|---|---|---|
+| full | 0.17 | 0.13 | 2.2; 2.9 |
+| hydrostatic | 0.76 | 0.04 | 26.0; 1.1 |
+
+The hydrostatic winds are 4.6 times rougher along x and y and 3.4 times smoother along z. The loss of an upwind-biased scheme grows with such
+differences, and the two columns change in the same sense in both directions. *Conjecture:* this roughness is what makes the loss large, and it
+is there because w has no inertia, so that short waves grow fastest (design, §8). The first half was not tested by changing the roughness alone,
+and the second half was not tested here.
+
+**The hydrostatic model is not always the harder test.** In the rainy case `upwind5` goes from taking 1.1 % to giving 0.6 %, `weno5z` stays the
+same within its range, and `upwind3` scatters too much to say.
+
+**Rayleigh number.** Four times Ra doubles 1/ν, so the same wind would double the share. *Measured*, in the cube with `upwind3`, full model, it
+grows 3.0 and 2.6 times although the wind gets slightly slower. So the pattern changes too:
+
+| Ra | share (%) | speed × cell size / ν | share over the factor |
+|---|---|---|---|
+| 2.5×10⁵ | 3.4 (3.3 to 3.4) | 4.9 | 0.7 |
+| 10⁶ | 10.1 (9.5 to 10.9) | 9.3 | 1.1 |
+| 4×10⁶ | 26.5 (25.2 to 27.8) | 17.0 | 1.6 |
 
 ## 4. Why these are not the prototype's numbers
 
@@ -183,10 +214,18 @@ the same equations from the same initial state; they differ in the faces next to
 Convection between no-slip plates starts at Ra = 1708. At Ra = 1600 a disturbance must die out. With centred faces it does. With upwind faces a
 weak flow stays, and the budgets close all the same.
 
-The cause is the first-order face next to the plate. While b is a straight line in z, every other face value is exact, whichever side it is taken
-from. On the first face above the lower plate it is exact if the flow comes from above, but the value of the cell's centre, half a cell away, if
-it comes from the cell at the plate. So the buoyancy force jumps when w changes sign, by the drop of b over half a cell, and *the jump does not
-get smaller with w* (*identity*). The largest acceleration of w, for a roll of a given speed in the conducting state:
+**The jump** (*identity*, while b is a straight line in z). Every face value is then exact, whichever side it is taken from, except on two faces:
+the first above the lower plate and the first below the upper one. Air that enters the cell at the plate through them brings the exact value. Air
+that leaves this cell carries the value of its centre, half a cell away: too warm at the lower plate, where the air rises, and too cold at the
+upper one, where it sinks. So the buoyancy force on these faces has an extra part, the drop of b over half a cell. It appears only when air
+leaves the plate, it always points along w, and it does not get smaller with w.
+
+**What it does** (*conjecture*, tested in part). A force along the motion that does not weaken with it can hold up a flow against friction,
+however weak that flow is. *Measured* on 16 levels: with `centred2` for b and `upwind3` for the winds the flow dies out as with `centred2` for
+both; with `upwind3` for b and `centred2` for the winds it reaches the same energy as with `upwind3` for both. So the faces of b keep it alive.
+That it is the two faces next to the plates was not tested by exchanging them alone.
+
+The largest acceleration of w, for a roll of a given speed in the conducting state:
 
 ```python
 def acceleration(scheme, speed):
@@ -203,12 +242,12 @@ for scheme in ("upwind3", "upwind5", "weno5z"):
     assert 0.006 < acceleration(scheme, 1e-4) < 0.008 and 0.006 < acceleration(scheme, 1e-8) < 0.008
 ```
 
-*Measured* kinetic energy at t = 150, from a wave of 10⁻⁸ in b in the same rolls (too long to run here):
+*Measured* kinetic energy, from a wave of 10⁻⁸ in b in the same rolls (too long to run here):
 
-| levels | centred2 | upwind3 |
-|---|---|---|
-| 16 | 4×10⁻²⁰, dying out | 3.6×10⁻⁶ |
-| 32 | 9×10⁻²¹, dying out | 7.9×10⁻⁹ |
+| levels | centred2, t = 150 | upwind3, t = 150 | later |
+|---|---|---|---|
+| 16 | 4×10⁻²⁰, dying out | 3.6×10⁻⁶, growing | 4.95×10⁻⁶ at t = 600, levelling off |
+| 32 | 9×10⁻²¹, dying out | 7.9×10⁻⁹, growing | 8.98×10⁻⁹ at t = 400, levelling off |
 
 The flow is weak and shrinks fast with the spacing. But the onset of convection is not defined with upwind faces at small amplitude: compare with
 linear theory on centred ones.
@@ -224,8 +263,8 @@ failed. "Start" numbers the initial noise. Shares are fractions here, not %. The
 averages, with the step dt and with dt/2, over the friction in that time. The smallest q is that of a snapshot in every time unit; the upper
 plate holds 0.050.
 
-Made with `climt_fv` at commit `316832c` and the script of the commit that added this page. One line of the table is one call, and the 24 of
-start 0 took 73 minutes in all on a busy laptop:
+Made at commit `83e2dcf`. One line of the table is one call. A dry run took 4 to 21 minutes and a dilute one 12 to 39 seconds, on a laptop that
+was busy with other work:
 
 ```bash
 PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --rung RUNG --scheme SCHEME [--limiter monotone] [--hydrostatic] [--start N]
@@ -235,62 +274,64 @@ PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --table
 RUNG is `boussinesq-dry` or `boussinesq-dilute`. The numbers are kept in `debug_data/benard/results.jsonl`, which is not in the repository. The
 cubes of sections 3 and 4 are `measure(*cases.box(ra, aspect=1), 65, 40, 40, 5)` with the script's `measure`, and with `hydrostatic=True` in
 `box` and 130 steps per time unit for the hydrostatic one. The prototype's is `python boussinesq_runs.py cube full upwind 1e6 .01`, and `cube
-hydrostatic`. The rolls of section 5 ran with 29 and 104 steps per time unit on 16 and 32 levels.
+hydrostatic`. The differences between neighbours are those of u and v in the snapshots of one more such run, and the loss from u and v alone is
+`loss_by_direction` of them with `hydrostatic=True` in the configuration. The rolls of section 5 ran with 29 and 104 steps per time unit on 16
+and 32 levels.
 
-| rung | model | scheme | start | scheme/friction | its halves | Nu lower | Nu work | Nu friction | kinetic energy, halves | energy error/friction at dt, dt/2 | heat error | water error | smallest q | dt | restarts | seconds |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| dry | full | centred2 | 0 | -0.0000 | -0.0000, -0.0000 | 9.703 | 9.791 | 9.780 | 2.69e-02, 2.80e-02 | -6.5e-06, -7.6e-07 | 1e-15 | – | – | 0.0154 | 0 | 227 |
-| dry | full | centred4 | 0 | +0.0070 | +0.0078, +0.0063 | 9.670 | 9.648 | 9.641 | 2.89e-02, 2.76e-02 | -6.2e-06, -6.7e-07 | 1e-15 | – | – | 0.0154 | 0 | 236 |
-| dry | full | upwind3 | 0 | +0.1076 | +0.1078, +0.1074 | 11.096 | 10.997 | 10.060 | 2.86e-02, 2.87e-02 | -5.2e-06, -7.3e-07 | -3e-15 | – | – | 0.0154 | 0 | 180 |
-| dry | full | upwind3 monotone | 0 | +0.1111 | +0.1081, +0.1142 | 11.271 | 11.375 | 10.236 | 3.12e-02, 2.90e-02 | -4.7e-06, -4.8e-07 | 3e-15 | – | – | 0.0154 | 0 | 218 |
-| dry | full | upwind5 | 0 | +0.0537 | +0.0522, +0.0551 | 11.106 | 11.190 | 10.599 | 3.02e-02, 3.09e-02 | -9.0e-06, -1.0e-06 | -3e-15 | – | – | 0.0154 | 0 | 226 |
-| dry | full | weno5z | 0 | +0.0916 | +0.0906, +0.0925 | 11.440 | 11.336 | 10.545 | 3.33e-02, 3.39e-02 | -4.3e-06, -2.1e-07 | 1e-15 | – | – | 0.0154 | 0 | 349 |
-| dry | hydrostatic | centred2 | 0 | +0.0000 | +0.0000, +0.0000 | 17.742 | 17.749 | 17.742 | 8.38e-03, 8.52e-03 | -3.3e-06, -4.1e-07 | 9e-16 | – | – | 0.0077 | 1 | 228 |
-| dry | hydrostatic | centred4 | 0 | +0.0111 | +0.0110, +0.0113 | 17.738 | 17.735 | 17.543 | 8.41e-03, 8.21e-03 | -5.8e-07, -7.1e-08 | 1e-14 | – | – | 0.0038 | 2 | 566 |
-| dry | hydrostatic | upwind3 | 0 | +0.2702 | +0.2687, +0.2718 | 16.677 | 16.673 | 13.350 | 9.60e-03, 9.70e-03 | -1.1e-06, -6.8e-08 | 4e-15 | – | – | 0.0077 | 1 | 323 |
-| dry | hydrostatic | upwind3 monotone | 0 | +0.2565 | +0.2591, +0.2539 | 16.762 | 16.781 | 13.554 | 1.05e-02, 1.03e-02 | -8.2e-07, -5.7e-08 | -2e-15 | – | – | 0.0077 | 1 | 500 |
-| dry | hydrostatic | upwind5 | 0 | +0.1798 | +0.1816, +0.1781 | 17.354 | 17.350 | 14.856 | 1.02e-02, 9.97e-03 | -3.0e-06, -3.3e-07 | 5e-16 | – | – | 0.0077 | 1 | 400 |
-| dry | hydrostatic | weno5z | 0 | +0.3860 | +0.3859, +0.3860 | 16.742 | 16.721 | 12.359 | 9.60e-03, 9.74e-03 | -8.9e-07, -3.5e-08 | 5e-15 | – | – | 0.0077 | 1 | 657 |
-| dilute | full | centred2 | 0 | -0.0000 | -0.0000, -0.0000 | 2.236 | – | – | 2.03e-04, 2.07e-04 | +1.4e-06, +3.6e-07 | -8e-17 | -7e-16 | 0.051 | 0.0233 | 0 | 18 |
-| dilute | full | centred4 | 0 | +0.0015 | +0.0011, +0.0017 | 2.207 | – | – | 1.09e-04, 1.88e-04 | -4.1e-07, -8.2e-08 | -2e-17 | 2e-16 | 0.051 | 0.0233 | 0 | 19 |
-| dilute | full | centred4 | 1 | +0.0019 | +0.0020, +0.0019 | 2.230 | – | – | 2.02e-04, 2.13e-04 | -7.5e-10, -5.1e-10 | 2e-16 | -4e-16 | 0.050 | 0.0233 | 0 | 26 |
-| dilute | full | centred4 | 2 | +0.0020 | +0.0021, +0.0019 | 2.218 | – | – | 2.16e-04, 2.10e-04 | -1.1e-09, -5.9e-10 | 3e-16 | -8e-16 | 0.050 | 0.0233 | 0 | 26 |
-| dilute | full | upwind3 | 0 | +0.0159 | +0.0171, +0.0148 | 2.198 | – | – | 1.77e-04, 1.95e-04 | +1.6e-05, +7.0e-06 | -6e-16 | 1e-15 | 0.050 | 0.0233 | 0 | 28 |
-| dilute | full | upwind3 | 1 | +0.0160 | +0.0165, +0.0155 | 2.223 | – | – | 1.95e-04, 2.07e-04 | +9.7e-06, +4.3e-06 | 6e-16 | -2e-15 | 0.050 | 0.0233 | 0 | 25 |
-| dilute | full | upwind3 | 2 | +0.0162 | +0.0168, +0.0156 | 2.211 | – | – | 2.07e-04, 2.06e-04 | +5.4e-05, +2.2e-05 | 1e-15 | -2e-15 | 0.050 | 0.0233 | 0 | 26 |
-| dilute | full | upwind3 monotone | 0 | +0.0164 | +0.0131, +0.0189 | 2.219 | – | – | 1.38e-04, 1.69e-04 | +6.3e-05, +2.8e-05 | 4e-16 | -1e-15 | 0.050 | 0.0233 | 0 | 30 |
-| dilute | full | upwind3 monotone | 1 | +0.0166 | +0.0164, +0.0168 | 2.228 | – | – | 2.03e-04, 2.40e-04 | +7.9e-05, +2.6e-05 | 9e-17 | -6e-17 | 0.050 | 0.0233 | 0 | 45 |
-| dilute | full | upwind3 monotone | 2 | +0.0163 | +0.0181, +0.0144 | 2.189 | – | – | 2.01e-04, 1.84e-04 | +6.4e-06, +2.9e-06 | -8e-16 | 1e-15 | 0.050 | 0.0233 | 0 | 46 |
-| dilute | full | upwind5 | 0 | +0.0110 | +0.0113, +0.0107 | 2.195 | – | – | 1.30e-04, 2.15e-04 | +9.7e-05, +4.2e-05 | -5e-17 | -4e-16 | 0.051 | 0.0233 | 0 | 23 |
-| dilute | full | upwind5 | 1 | +0.0103 | +0.0105, +0.0101 | 2.224 | – | – | 1.99e-04, 2.09e-04 | +5.3e-05, +2.1e-05 | -2e-16 | -4e-16 | 0.050 | 0.0233 | 0 | 30 |
-| dilute | full | upwind5 | 2 | +0.0104 | +0.0106, +0.0102 | 2.215 | – | – | 2.02e-04, 2.08e-04 | +5.8e-05, +2.6e-05 | 7e-17 | -2e-15 | 0.050 | 0.0233 | 0 | 30 |
-| dilute | full | weno5z | 0 | +0.0129 | +0.0135, +0.0123 | 2.214 | – | – | 1.94e-04, 1.99e-04 | +8.1e-06, +3.7e-06 | -3e-16 | -4e-16 | 0.050 | 0.0233 | 0 | 44 |
-| dilute | full | weno5z | 1 | +0.0134 | +0.0156, +0.0103 | 2.183 | – | – | 2.14e-04, 1.52e-04 | +3.1e-05, +1.4e-05 | 6e-17 | 3e-16 | 0.050 | 0.0233 | 0 | 67 |
-| dilute | full | weno5z | 2 | +0.0130 | +0.0135, +0.0124 | 2.194 | – | – | 2.13e-04, 1.33e-04 | +3.3e-05, +1.4e-05 | 9e-16 | -4e-16 | 0.051 | 0.0233 | 0 | 59 |
-| dilute | hydrostatic | centred2 | 0 | +0.0000 | +0.0000, +0.0000 | 2.344 | – | – | 1.61e-04, 1.62e-04 | -6.8e-06, -1.4e-06 | 1e-16 | 5e-16 | 0.051 | 0.0233 | 0 | 13 |
-| dilute | hydrostatic | centred4 | 0 | -0.0055 | -0.0054, -0.0057 | 2.347 | – | – | 1.73e-04, 1.59e-04 | -1.7e-06, -4.1e-07 | -4e-16 | 3e-16 | 0.051 | 0.0233 | 0 | 13 |
-| dilute | hydrostatic | centred4 | 1 | -0.0058 | -0.0051, -0.0063 | 2.368 | – | – | 1.41e-04, 2.03e-04 | -3.4e-07, -8.4e-08 | -3e-16 | 6e-16 | 0.051 | 0.0233 | 0 | 24 |
-| dilute | hydrostatic | centred4 | 2 | -0.0053 | -0.0055, -0.0052 | 2.362 | – | – | 1.81e-04, 1.53e-04 | -5.5e-06, -1.2e-06 | 6e-16 | -1e-15 | 0.051 | 0.0233 | 0 | 23 |
-| dilute | hydrostatic | upwind3 | 0 | +0.0030 | +0.0030, +0.0030 | 2.343 | – | – | 1.69e-04, 1.66e-04 | +1.9e-04, +7.7e-05 | -2e-16 | 1e-15 | 0.051 | 0.0233 | 0 | 13 |
-| dilute | hydrostatic | upwind3 | 1 | +0.0014 | +0.0013, +0.0015 | 2.294 | – | – | 1.82e-04, 1.52e-04 | +3.4e-04, +1.2e-04 | -2e-16 | -9e-16 | 0.051 | 0.0233 | 0 | 26 |
-| dilute | hydrostatic | upwind3 | 2 | +0.0101 | +0.0027, +0.0178 | 2.327 | – | – | 2.24e-04, 1.41e-04 | +9.0e-05, +3.8e-05 | -5e-16 | 8e-17 | 0.051 | 0.0233 | 0 | 23 |
-| dilute | hydrostatic | upwind3 monotone | 0 | +0.0029 | +0.0028, +0.0029 | 2.347 | – | – | 1.71e-04, 1.67e-04 | +1.8e-04, +7.4e-05 | 4e-16 | -7e-16 | 0.051 | 0.0233 | 0 | 22 |
-| dilute | hydrostatic | upwind3 monotone | 1 | +0.0030 | +0.0024, +0.0036 | 2.345 | – | – | 1.67e-04, 1.69e-04 | +1.4e-04, +5.8e-05 | 3e-17 | -3e-16 | 0.051 | 0.0233 | 0 | 46 |
-| dilute | hydrostatic | upwind3 monotone | 2 | +0.0036 | +0.0085, -0.0017 | 2.243 | – | – | 1.83e-04, 1.86e-04 | +1.8e-04, +7.1e-05 | -3e-16 | 2e-15 | 0.051 | 0.0233 | 0 | 40 |
-| dilute | hydrostatic | upwind5 | 0 | -0.0066 | -0.0072, -0.0061 | 2.336 | – | – | 1.58e-04, 1.75e-04 | +8.9e-05, +2.7e-05 | 9e-17 | 9e-18 | 0.051 | 0.0233 | 0 | 12 |
-| dilute | hydrostatic | upwind5 | 1 | -0.0063 | -0.0065, -0.0061 | 2.342 | – | – | 1.67e-04, 1.66e-04 | +1.3e-04, +5.5e-05 | -5e-16 | 3e-15 | 0.051 | 0.0233 | 0 | 26 |
-| dilute | hydrostatic | upwind5 | 2 | -0.0063 | -0.0070, -0.0055 | 2.358 | – | – | 2.06e-04, 1.49e-04 | +3.0e-03, +1.0e-03 | -2e-16 | -5e-16 | 0.051 | 0.0233 | 0 | 25 |
-| dilute | hydrostatic | weno5z | 0 | +0.0148 | +0.0148, +0.0148 | 2.347 | – | – | 1.59e-04, 1.67e-04 | +1.6e-04, +4.2e-05 | -3e-16 | -1e-15 | 0.051 | 0.0233 | 0 | 29 |
-| dilute | hydrostatic | weno5z | 1 | +0.0149 | +0.0139, +0.0158 | 2.352 | – | – | 1.74e-04, 1.51e-04 | +8.0e-05, +2.7e-05 | 2e-16 | 7e-16 | 0.051 | 0.0233 | 0 | 57 |
-| dilute | hydrostatic | weno5z | 2 | +0.0142 | +0.0147, +0.0137 | 2.363 | – | – | 1.62e-04, 1.75e-04 | +1.5e-04, +5.0e-05 | -1e-16 | 3e-16 | 0.051 | 0.0233 | 0 | 53 |
+| rung | model | scheme | cells | start | scheme/friction | its halves | Nu lower | Nu work | Nu friction | its parts in z, in x and y | rms u, v, w | kinetic energy, halves | energy error/friction at dt, dt/2 | heat error | water error | smallest q | dt | restarts | seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dry | full | centred2 | 24 | 0 | -0.0000 | -0.0000, -0.0000 | 9.703 | 9.791 | 9.780 | +0.0000, +0.0000 | 0.0973, 0.14, 0.161 | 2.69e-02, 2.80e-02 | -6.5e-06, -7.6e-07 | 1e-15 | – | – | 0.0154 | 0 | 258 |
+| dry | full | centred4 | 24 | 0 | +0.0070 | +0.0078, +0.0063 | 9.670 | 9.648 | 9.641 | +0.0050, +0.0020 | 0.138, 0.102, 0.164 | 2.89e-02, 2.76e-02 | -6.2e-06, -6.7e-07 | 1e-15 | – | – | 0.0154 | 0 | 275 |
+| dry | full | upwind3 | 24 | 0 | +0.1076 | +0.1078, +0.1074 | 11.096 | 10.997 | 10.060 | +0.0528, +0.0548 | 0.124, 0.12, 0.166 | 2.86e-02, 2.87e-02 | -5.2e-06, -7.3e-07 | -3e-15 | – | – | 0.0154 | 0 | 254 |
+| dry | full | upwind3 monotone | 24 | 0 | +0.1111 | +0.1081, +0.1142 | 11.271 | 11.375 | 10.236 | +0.0557, +0.0554 | 0.143, 0.106, 0.169 | 3.12e-02, 2.90e-02 | -4.7e-06, -4.8e-07 | 3e-15 | – | – | 0.0154 | 0 | 236 |
+| dry | full | upwind5 | 24 | 0 | +0.0537 | +0.0522, +0.0551 | 11.106 | 11.190 | 10.599 | +0.0356, +0.0182 | 0.117, 0.136, 0.17 | 3.02e-02, 3.09e-02 | -9.0e-06, -1.0e-06 | -3e-15 | – | – | 0.0154 | 0 | 326 |
+| dry | full | weno5z | 24 | 0 | +0.0916 | +0.0906, +0.0925 | 11.440 | 11.336 | 10.545 | +0.0539, +0.0377 | 0.108, 0.156, 0.177 | 3.33e-02, 3.39e-02 | -4.3e-06, -2.1e-07 | 1e-15 | – | – | 0.0154 | 0 | 477 |
+| dry | hydrostatic | centred2 | 24 | 0 | +0.0000 | +0.0000, +0.0000 | 17.742 | 17.749 | 17.742 | +0.0000, +0.0000 | 0.0943, 0.0895, 0.882 | 8.38e-03, 8.52e-03 | -3.3e-06, -4.1e-07 | 9e-16 | – | – | 0.0077 | 1 | 715 |
+| dry | hydrostatic | centred4 | 24 | 0 | +0.0111 | +0.0110, +0.0113 | 17.738 | 17.735 | 17.543 | +0.0003, +0.0111 | 0.0949, 0.0872, 0.879 | 8.41e-03, 8.21e-03 | -5.8e-07, -7.1e-08 | 1e-14 | – | – | 0.0038 | 2 | 1230 |
+| dry | hydrostatic | upwind3 | 24 | 0 | +0.2702 | +0.2687, +0.2718 | 16.677 | 16.673 | 13.350 | +0.0107, +0.2592 | 0.0968, 0.0996, 0.735 | 9.60e-03, 9.70e-03 | -1.1e-06, -6.8e-08 | 4e-15 | – | – | 0.0077 | 1 | 534 |
+| dry | hydrostatic | upwind3 monotone | 24 | 0 | +0.2565 | +0.2591, +0.2539 | 16.762 | 16.781 | 13.554 | +0.0110, +0.2446 | 0.104, 0.0998, 0.734 | 1.05e-02, 1.03e-02 | -8.2e-07, -5.7e-08 | -2e-15 | – | – | 0.0077 | 1 | 620 |
+| dry | hydrostatic | upwind5 | 24 | 0 | +0.1798 | +0.1816, +0.1781 | 17.354 | 17.350 | 14.856 | +0.0087, +0.1712 | 0.0922, 0.108, 0.773 | 1.02e-02, 9.97e-03 | -3.0e-06, -3.3e-07 | 5e-16 | – | – | 0.0077 | 1 | 716 |
+| dry | hydrostatic | weno5z | 24 | 0 | +0.3860 | +0.3859, +0.3860 | 16.742 | 16.721 | 12.359 | +0.0148, +0.3718 | 0.107, 0.0892, 0.689 | 9.60e-03, 9.74e-03 | -8.9e-07, -3.5e-08 | 5e-15 | – | – | 0.0077 | 1 | 1093 |
+| dilute | full | centred2 | 24 | 0 | -0.0000 | -0.0000, -0.0000 | 2.236 | – | – | +0.0000, +0.0000 | 0.0164, 0, 0.0118 | 2.03e-04, 2.07e-04 | +1.4e-06, +3.6e-07 | -8e-17 | -7e-16 | 0.051 | 0.0233 | 0 | 20 |
+| dilute | full | centred4 | 24 | 0 | +0.0015 | +0.0011, +0.0017 | 2.207 | – | – | +0.0031, -0.0016 | 0.0131, 0, 0.0112 | 1.09e-04, 1.88e-04 | -4.1e-07, -8.2e-08 | -2e-17 | 2e-16 | 0.051 | 0.0233 | 0 | 20 |
+| dilute | full | centred4 | 24 | 1 | +0.0019 | +0.0020, +0.0019 | 2.230 | – | – | +0.0030, -0.0011 | 0.017, 0, 0.0113 | 2.02e-04, 2.13e-04 | -7.5e-10, -5.1e-10 | 2e-16 | -4e-16 | 0.050 | 0.0233 | 0 | 16 |
+| dilute | full | centred4 | 24 | 2 | +0.0020 | +0.0021, +0.0019 | 2.218 | – | – | +0.0032, -0.0012 | 0.0171, 0, 0.0116 | 2.16e-04, 2.10e-04 | -1.1e-09, -5.9e-10 | 3e-16 | -8e-16 | 0.050 | 0.0233 | 0 | 14 |
+| dilute | full | upwind3 | 24 | 0 | +0.0159 | +0.0171, +0.0148 | 2.198 | – | – | +0.0131, +0.0029 | 0.0161, 0, 0.0106 | 1.77e-04, 1.95e-04 | +1.6e-05, +7.0e-06 | -6e-16 | 1e-15 | 0.050 | 0.0233 | 0 | 19 |
+| dilute | full | upwind3 | 24 | 1 | +0.0160 | +0.0165, +0.0155 | 2.223 | – | – | +0.0127, +0.0032 | 0.0167, 0, 0.0111 | 1.95e-04, 2.07e-04 | +9.7e-06, +4.3e-06 | 6e-16 | -2e-15 | 0.050 | 0.0233 | 0 | 14 |
+| dilute | full | upwind3 | 24 | 2 | +0.0162 | +0.0168, +0.0156 | 2.211 | – | – | +0.0131, +0.0031 | 0.0169, 0, 0.0114 | 2.07e-04, 2.06e-04 | +5.4e-05, +2.2e-05 | 1e-15 | -2e-15 | 0.050 | 0.0233 | 0 | 14 |
+| dilute | full | upwind3 monotone | 24 | 0 | +0.0164 | +0.0131, +0.0189 | 2.219 | – | – | +0.0130, +0.0034 | 0.0141, 0, 0.0104 | 1.38e-04, 1.69e-04 | +6.3e-05, +2.8e-05 | 4e-16 | -1e-15 | 0.050 | 0.0233 | 0 | 28 |
+| dilute | full | upwind3 monotone | 24 | 1 | +0.0166 | +0.0164, +0.0168 | 2.228 | – | – | +0.0131, +0.0035 | 0.0178, 0, 0.0112 | 2.03e-04, 2.40e-04 | +7.9e-05, +2.6e-05 | 9e-17 | -6e-17 | 0.050 | 0.0233 | 0 | 38 |
+| dilute | full | upwind3 monotone | 24 | 2 | +0.0163 | +0.0181, +0.0144 | 2.189 | – | – | +0.0135, +0.0028 | 0.0163, 0, 0.011 | 2.01e-04, 1.84e-04 | +6.4e-06, +2.9e-06 | -8e-16 | 1e-15 | 0.050 | 0.0233 | 0 | 22 |
+| dilute | full | upwind5 | 24 | 0 | +0.0110 | +0.0113, +0.0107 | 2.195 | – | – | +0.0118, -0.0008 | 0.0151, 0, 0.0108 | 1.30e-04, 2.15e-04 | +9.7e-05, +4.2e-05 | -5e-17 | -4e-16 | 0.051 | 0.0233 | 0 | 18 |
+| dilute | full | upwind5 | 24 | 1 | +0.0103 | +0.0105, +0.0101 | 2.224 | – | – | +0.0105, -0.0002 | 0.0168, 0, 0.0112 | 1.99e-04, 2.09e-04 | +5.3e-05, +2.1e-05 | -2e-16 | -4e-16 | 0.050 | 0.0233 | 0 | 27 |
+| dilute | full | upwind5 | 24 | 2 | +0.0104 | +0.0106, +0.0102 | 2.215 | – | – | +0.0106, -0.0002 | 0.0168, 0, 0.0113 | 2.02e-04, 2.08e-04 | +5.8e-05, +2.6e-05 | 7e-17 | -2e-15 | 0.050 | 0.0233 | 0 | 16 |
+| dilute | full | weno5z | 24 | 0 | +0.0129 | +0.0135, +0.0123 | 2.214 | – | – | +0.0118, +0.0011 | 0.0164, 0, 0.0112 | 1.94e-04, 1.99e-04 | +8.1e-06, +3.7e-06 | -3e-16 | -4e-16 | 0.050 | 0.0233 | 0 | 37 |
+| dilute | full | weno5z | 24 | 1 | +0.0134 | +0.0156, +0.0103 | 2.183 | – | – | +0.0130, +0.0004 | 0.016, 0, 0.0105 | 2.14e-04, 1.52e-04 | +3.1e-05, +1.4e-05 | 6e-17 | 3e-16 | 0.050 | 0.0233 | 0 | 38 |
+| dilute | full | weno5z | 24 | 2 | +0.0130 | +0.0135, +0.0124 | 2.194 | – | – | +0.0122, +0.0008 | 0.0147, 0, 0.0114 | 2.13e-04, 1.33e-04 | +3.3e-05, +1.4e-05 | 9e-16 | -4e-16 | 0.051 | 0.0233 | 0 | 31 |
+| dilute | hydrostatic | centred2 | 24 | 0 | +0.0000 | +0.0000, +0.0000 | 2.344 | – | – | +0.0000, +0.0000 | 0.018, 0, 0.0294 | 1.61e-04, 1.62e-04 | -6.8e-06, -1.4e-06 | 1e-16 | 5e-16 | 0.051 | 0.0233 | 0 | 15 |
+| dilute | hydrostatic | centred4 | 24 | 0 | -0.0055 | -0.0054, -0.0057 | 2.347 | – | – | +0.0005, -0.0075 | 0.0182, 0, 0.0303 | 1.73e-04, 1.59e-04 | -1.7e-06, -4.1e-07 | -4e-16 | 3e-16 | 0.051 | 0.0233 | 0 | 13 |
+| dilute | hydrostatic | centred4 | 24 | 1 | -0.0058 | -0.0051, -0.0063 | 2.368 | – | – | +0.0005, -0.0059 | 0.0185, 0, 0.0298 | 1.41e-04, 2.03e-04 | -3.4e-07, -8.4e-08 | -3e-16 | 6e-16 | 0.051 | 0.0233 | 0 | 14 |
+| dilute | hydrostatic | centred4 | 24 | 2 | -0.0053 | -0.0055, -0.0052 | 2.362 | – | – | +0.0004, -0.0068 | 0.0183, 0, 0.0301 | 1.81e-04, 1.53e-04 | -5.5e-06, -1.2e-06 | 6e-16 | -1e-15 | 0.051 | 0.0233 | 0 | 12 |
+| dilute | hydrostatic | upwind3 | 24 | 0 | +0.0030 | +0.0030, +0.0030 | 2.343 | – | – | +0.0105, -0.0075 | 0.0183, 0, 0.0296 | 1.69e-04, 1.66e-04 | +1.9e-04, +7.7e-05 | -2e-16 | 1e-15 | 0.051 | 0.0233 | 0 | 15 |
+| dilute | hydrostatic | upwind3 | 24 | 1 | +0.0014 | +0.0013, +0.0015 | 2.294 | – | – | +0.0108, -0.0096 | 0.0183, 0, 0.0319 | 1.82e-04, 1.52e-04 | +3.4e-04, +1.2e-04 | -2e-16 | -9e-16 | 0.051 | 0.0233 | 0 | 14 |
+| dilute | hydrostatic | upwind3 | 24 | 2 | +0.0101 | +0.0027, +0.0178 | 2.327 | – | – | +0.0106, -0.0020 | 0.0191, 0, 0.0323 | 2.24e-04, 1.41e-04 | +9.0e-05, +3.8e-05 | -5e-16 | 8e-17 | 0.051 | 0.0233 | 0 | 12 |
+| dilute | hydrostatic | upwind3 monotone | 24 | 0 | +0.0029 | +0.0028, +0.0029 | 2.347 | – | – | +0.0106, -0.0084 | 0.0184, 0, 0.0293 | 1.71e-04, 1.67e-04 | +1.8e-04, +7.4e-05 | 4e-16 | -7e-16 | 0.051 | 0.0233 | 0 | 26 |
+| dilute | hydrostatic | upwind3 monotone | 24 | 1 | +0.0030 | +0.0024, +0.0036 | 2.345 | – | – | +0.0104, -0.0070 | 0.0183, 0, 0.029 | 1.67e-04, 1.69e-04 | +1.4e-04, +5.8e-05 | 3e-17 | -3e-16 | 0.051 | 0.0233 | 0 | 20 |
+| dilute | hydrostatic | upwind3 monotone | 24 | 2 | +0.0036 | +0.0085, -0.0017 | 2.243 | – | – | +0.0103, -0.0067 | 0.0192, 0, 0.0272 | 1.83e-04, 1.86e-04 | +1.8e-04, +7.1e-05 | -3e-16 | 2e-15 | 0.051 | 0.0233 | 0 | 19 |
+| dilute | hydrostatic | upwind5 | 24 | 0 | -0.0066 | -0.0072, -0.0061 | 2.336 | – | – | +0.0088, -0.0144 | 0.0182, 0, 0.0299 | 1.58e-04, 1.75e-04 | +8.9e-05, +2.7e-05 | 9e-17 | 9e-18 | 0.051 | 0.0233 | 0 | 17 |
+| dilute | hydrostatic | upwind5 | 24 | 1 | -0.0063 | -0.0065, -0.0061 | 2.342 | – | – | +0.0089, -0.0154 | 0.0183, 0, 0.0295 | 1.67e-04, 1.66e-04 | +1.3e-04, +5.5e-05 | -5e-16 | 3e-15 | 0.051 | 0.0233 | 0 | 14 |
+| dilute | hydrostatic | upwind5 | 24 | 2 | -0.0063 | -0.0070, -0.0055 | 2.358 | – | – | +0.0090, -0.0171 | 0.0188, 0, 0.0308 | 2.06e-04, 1.49e-04 | +3.0e-03, +1.0e-03 | -2e-16 | -5e-16 | 0.051 | 0.0233 | 0 | 14 |
+| dilute | hydrostatic | weno5z | 24 | 0 | +0.0148 | +0.0148, +0.0148 | 2.347 | – | – | +0.0101, +0.0040 | 0.018, 0, 0.0299 | 1.59e-04, 1.67e-04 | +1.6e-04, +4.2e-05 | -3e-16 | -1e-15 | 0.051 | 0.0233 | 0 | 31 |
+| dilute | hydrostatic | weno5z | 24 | 1 | +0.0149 | +0.0139, +0.0158 | 2.352 | – | – | +0.0103, +0.0049 | 0.018, 0, 0.0295 | 1.74e-04, 1.51e-04 | +8.0e-05, +2.7e-05 | 2e-16 | 7e-16 | 0.051 | 0.0233 | 0 | 28 |
+| dilute | hydrostatic | weno5z | 24 | 2 | +0.0142 | +0.0147, +0.0137 | 2.363 | – | – | +0.0104, +0.0033 | 0.0184, 0, 0.0276 | 1.62e-04, 1.75e-04 | +1.5e-04, +5.0e-05 | -1e-16 | 3e-16 | 0.051 | 0.0233 | 0 | 23 |
 
 ## 7. What is not shown
 
 - **Convergence with resolution.** Everything is on 24 levels. The shares belong to that grid, not to the schemes alone.
 - **High Rayleigh number.** Nothing here goes beyond Ra = 4×10⁶, where viscosity still takes four times as much as `upwind3`.
-- **Significance of small differences.** In dry air there is one run of 80 time units per entry, and its two halves are not independent of its
-  initial state. The rainy cases show why that matters: the first run of `upwind3`, hydrostatic, gives 0.30 % in both halves, and another start
-  gives 0.3 and 1.8 %.
+- **Significance of small differences.** In dry air there is one run per entry, averaged over 40 time units, and its two halves are not
+  independent of its initial state. The rainy cases show why that matters: the first run of `upwind3`, hydrostatic, gives 0.30 % in both halves,
+  and another start gives 0.3 and 1.8 %.
 - **Variance of b and q.** The faces, and the limiter above all, also remove or add variance of the scalars. The model does not record it.
 - **Three-dimensional rain.** The rainy case is two-dimensional.
 - **Geometry, rotation, compressibility and water that is not dilute.** The rungs that follow in the
