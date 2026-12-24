@@ -11,9 +11,9 @@ from climt_fv.dycore.config import DycoreConfig, behind
 from climt_fv.dycore.energy import balanced_heights, slopes
 from climt_fv.dycore.motion import motion
 from climt_fv.dycore.state import Column, DycoreState, interface_mass
-from climt_fv.dycore.thermo import sigma
+from climt_fv.dycore.thermo import pressure_temperature, sigma
 from climt_fv.planet import Planet
-from tests.dycore_helpers import rough_state
+from tests.dycore_helpers import resting_state, rotated, rotated_faces, rough_state
 
 PLANET = Planet.earth()
 SHAPES = (((5, 6, 7), "squares"), ((5, 6, 7), "hexagons"), ((5, 1, 7), "squares"))
@@ -148,6 +148,22 @@ def test_left_and_right_are_alike(config):
     np.testing.assert_allclose(got_heat, heat[..., ::-1], rtol=0, atol=1e-12 * np.abs(heat).max())
 
 
+@pytest.mark.parametrize("config", [replace(c, shape=(5, 7, 7)) for c in CONFIGS if c.lattice == "hexagons"],
+                         ids=name)
+def test_the_three_directions_of_hexagons_are_alike(config):
+    shifts = config.geometry.shifts
+
+    def turned(s):
+        return DycoreState(rotated_faces(s.wind, shifts), rotated(s.mass), rotated(s.entropy),
+                           tuple(rotated(m) for m in s.water), rotated(s.z), rotated(s.w))
+
+    state, column, source = rough(config)
+    rates, heat = move(state, column, source, config)
+    got, got_heat = move(turned(state), column, rotated(source), config)
+    assert_same(got, turned(rates), 1e-12)
+    np.testing.assert_allclose(got_heat, rotated(heat), rtol=0, atol=1e-12 * np.abs(heat).max())
+
+
 @every_config
 def test_diluted_vapour_moves_like_a_tracer(config):
     state, column, source = rough(config, species=1)
@@ -194,6 +210,107 @@ def test_upwind_momentum_turns_noise_into_heat(shape, lattice, along, noisy, sch
     _, more = move(state, column, source, replace(centred, momentum_scheme=scheme))
     removed = more - heat
     assert removed.sum() > .1 * np.abs(removed).sum() > 0
+
+
+@pytest.mark.parametrize("shape, lattice", SHAPES)
+@pytest.mark.parametrize("nonhydrostatic", (True, False))
+def test_each_scheme_acts_on_its_own_fields(nonhydrostatic, shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, nonhydrostatic, "upwind3", "upwind3")
+    state, column, source = rough(config)
+    rates, _ = move(state, column, source, config)
+
+    def furthest(a, b):
+        return np.abs(a - b).max() / np.abs(b).max()
+
+    scalar, _ = move(state, column, source, replace(config, scalar_scheme="centred2"))
+    for got, was in zip((scalar.entropy, *scalar.water), (rates.entropy, *rates.water), strict=True):
+        assert furthest(got, was) > 1e-3
+    momentum, _ = move(state, column, source, replace(config, momentum_scheme="centred2"))
+    for got, was in zip(momentum.water, rates.water, strict=True):
+        np.testing.assert_array_equal(got, was)
+    assert all(furthest(got, was) > 1e-5 for got, was in zip(momentum.wind, rates.wind, strict=True))
+
+
+@pytest.mark.parametrize("scheme", ("upwind1", "upwind3", "weno5z"))
+@pytest.mark.parametrize("sign", (1, -1))
+@pytest.mark.parametrize("across", ("faces", "levels"))
+@pytest.mark.parametrize("shape, lattice", SHAPES)
+def test_upwind_water_loses_variance(shape, lattice, across, sign, scheme):
+    """Taken from the wrong side of the flux, water would gain variance, and no budget would show it."""
+    centred = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2")
+    state, column = resting_state(centred, PLANET)
+    rng = np.random.default_rng(3)
+    source = 0 * state.mass
+    if across == "faces":       # the same wind everywhere: no flux between levels
+        q = rng.uniform(.005, .015, (1,) + shape[1:])
+        state = state._replace(wind=tuple(u + sign * 8. for u in state.wind))
+    else:                       # what arrives at the top and goes at the bottom crosses all levels downward
+        q = rng.uniform(.005, .015, (shape[0], 1, 1))
+        source[0], source[-1] = sign * 1e-2, -sign * 1e-2
+    state = state._replace(water=(q * state.mass,))
+    fluxes, _ = motion_module._mass_fluxes(state, source, centred.geometry, column)
+    assert np.all(sign * np.stack(fluxes.across) > 0) == (across == "faces")
+    assert np.all(sign * fluxes.down[1:-1] > 1e-3) == (across == "levels")
+    rates = [move(state, column, source, config)[0].water[0]
+             for config in (centred, replace(centred, scalar_scheme=scheme))]
+    change = q * (rates[1] - rates[0])      # of half the variance, beyond that of the mean face values
+    assert change.sum() < -.1 * np.abs(change).sum() < 0
+
+
+@pytest.mark.parametrize("shape, lattice", [((5, 12, 12), "squares"), ((5, 12, 12), "hexagons"),
+                                            ((5, 1, 12), "squares")])
+@pytest.mark.parametrize("nonhydrostatic", (True, False))
+def test_the_returned_heat_stays_where_the_work_was_lost(nonhydrostatic, shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, nonhydrostatic)
+    rest, column = resting_state(config, PLANET)
+    rng = np.random.default_rng(4)
+    here = np.zeros(shape)
+    here[:, 0, 0] = 1.
+    winds = tuple(here * rng.uniform(-5., 5., shape) for _ in rest.wind)
+    state = rest._replace(wind=winds, w=nonhydrostatic * here * rng.uniform(-5., 5., shape))
+    rates, heat = move(state, column, 0 * here, config)
+
+    # columns: beyond the reach of the face values nothing is heated
+    y, x = [np.minimum(np.arange(n), n - np.arange(n)) for n in shape[1:]]
+    far = np.maximum(y[:, None], x) > 4
+    assert far.any() and np.abs(rates.entropy).max() > 0
+    assert np.all(rates.entropy[:, far] == 0)
+
+    # layers: the heat of each cell goes into the entropy of that cell
+    without, _ = move(state, column, 0 * here, config, return_heat=False)
+    _, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
+    np.testing.assert_allclose(T * (rates.entropy - without.entropy), heat, rtol=0, atol=1e-11 * np.abs(heat).max())
+
+    # wind in layer 1 alone, with a mass source that keeps the air from crossing levels, heats layer 1 alone
+    layer = np.zeros(shape)
+    layer[1] = 1.
+    state = rest._replace(wind=tuple(layer * u for u in winds))
+    across = [face_mean(state.mass, s) * u for u, s in zip(state.wind, config.geometry.shifts, strict=True)]
+    _, heat = move(state, column, motion_module.divergence(across, config.geometry), config)
+    largest = np.abs(heat).max(axis=(1, 2))
+    assert largest[1] > 0 and np.all(np.delete(largest, 1) < 1e-10 * largest[1])
+
+
+@pytest.mark.parametrize("shape, lattice", SHAPES)
+def test_interfaces_move_with_the_air(shape, lattice):
+    """Dz/Dt = w (equation set, equation 5): no budget shows an error in it."""
+    config = DycoreConfig(shape, 2e3, lattice)
+    state, column, _ = rough(config)
+    still = state._replace(wind=tuple(0 * u for u in state.wind))
+    rates, _ = move(still, column, 0 * state.mass, config)
+    np.testing.assert_allclose(rates.z[:-1], state.w, rtol=1e-14)
+    assert np.all(rates.z[-1] == 0)
+
+    # the same wind everywhere over layers of uniform mass: nothing crosses the layers
+    speeds = (7., -4., 3.)
+    even = state._replace(mass=0 * state.mass + state.mass.mean(),
+                          wind=tuple(0 * u + speed for u, speed in zip(state.wind, speeds)))
+    rates, _ = move(even, column, 0 * state.mass, config)
+    lattice = config.geometry
+    want = state.w - sum(lattice.per_area * speed * .5 * (np.roll(state.z, (-s[0], -s[1]), (1, 2)) - behind(state.z, s))
+                         for speed, s in zip(speeds, lattice.shifts))[:-1]
+    assert np.abs(want - state.w).max() > .1
+    np.testing.assert_allclose(rates.z[:-1], want, rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize("config", [c for c in CONFIGS if not c.nonhydrostatic], ids=name)

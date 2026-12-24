@@ -34,6 +34,7 @@ def test_the_pages_process_runs_under_jax():
         return page["run"](start, config, planet, column, dt, 5, processes=page["processes"]).state
 
     reference, got = end(state), end(tree_map(jnp.asarray, state))
-    assert np.any(reference.mass != state.mass)     # it rained
+    lost = np.mean(np.sum(state.mass - reference.mass, axis=0))
+    assert lost > .1                                # kg/m2: it rained; motion alone keeps the total to round-off
     for a, b in zip(jax.tree_util.tree_leaves(got), jax.tree_util.tree_leaves(reference), strict=True):
         np.testing.assert_allclose(a, b, rtol=0, atol=1e-12 * np.abs(b).max())
