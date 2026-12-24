@@ -4,12 +4,17 @@ Arrays end in (z, y, x), level 0 at the bottom, and the depth between the plates
 southern faces, shape (nz, ny, nx); w sits on the nz + 1 levels between cells, both plates included, and is 0 on them.
 """
 
+from climt_fv.benard import cases
 from climt_fv.benard.boussinesq import (
     BoussinesqLedger,
     BoussinesqParams,
     BoussinesqState,
+    budget,
     kinetic_energy,
+    max_stable_dt,
     potential_energy,
+    run,
+    step,
     tendency,
 )
 from climt_fv.benard.config import BoussinesqConfig
@@ -20,9 +25,14 @@ __all__ = [
     "BoussinesqLedger",
     "BoussinesqParams",
     "BoussinesqState",
+    "budget",
+    "cases",
     "divergence",
     "kinetic_energy",
+    "max_stable_dt",
     "potential_energy",
     "project",
+    "run",
+    "step",
     "tendency",
 ]

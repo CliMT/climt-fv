@@ -17,6 +17,14 @@ Unreleased
   Vapour and the bulk formula are not implemented yet and raise
   ``NotImplementedError``. ``BoussinesqConfig`` refuses ``weno5js``, which
   needs an ``eps`` that the configuration does not hold.
+* **Added** — runs of the dry Boussinesq box: ``climt_fv.benard.step``,
+  ``max_stable_dt``, ``run`` (on the shared run loop; it refuses a step above
+  the stability limit and stops with the step's number when w outgrows it) and
+  ``budget``, which returns the heat and energy that the ledger leaves
+  unexplained and four Nusselt numbers.
+* **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box``, and ``REFERENCES``,
+  growth rates, critical Rayleigh numbers and Nusselt numbers with their
+  sources, each a ``Reference``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is

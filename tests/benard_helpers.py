@@ -1,7 +1,9 @@
 """Random winds and states for the tests of the Boussinesq box (tests/test_benard_*.py)."""
 
 import numpy as np
+import pytest
 
+from climt_fv._xp import tree_map
 from climt_fv.benard import BoussinesqLedger, BoussinesqState, project
 
 
@@ -20,3 +22,10 @@ def random_state(config, seed=0):
     b = np.random.default_rng(seed + 100).standard_normal(config.shape)
     return BoussinesqState(*project(*random_wind(config.shape, seed), config), b, np.zeros(config.shape),
                            BoussinesqLedger(*np.zeros(len(BoussinesqLedger._fields))))
+
+
+def on_jax(tree):
+    """``tree`` as float64 JAX arrays; skips the test if JAX is missing."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    return tree_map(jax.numpy.asarray, tree)

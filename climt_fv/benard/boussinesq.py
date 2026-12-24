@@ -1,4 +1,5 @@
-"""The equations of the Boussinesq box: one tendency, and every term of its energy and heat budgets.
+"""The equations of the Boussinesq box: one tendency with every term of its energy and heat budgets, its time step and
+its run.
 
 Lengths are in units of the depth, times in free-fall times and b in units of the temperature difference between the
 plates, so that nu = sqrt(Pr/Ra) and kappa = 1/sqrt(Ra Pr). With delta = 0 if hydrostatic and 1 if not:
@@ -7,17 +8,22 @@ plates, so that nu = sqrt(Pr/Ra) and kappa = 1/sqrt(Ra Pr). With delta = 0 if hy
     Db/Dt = kappa lap(b)
 """
 
+import functools
+import operator
 from typing import Any, NamedTuple
 
 import numpy as np
 
+from climt_fv import driver
 from climt_fv._xp import namespace
 from climt_fv.benard.pressure import project
 from climt_fv.flux import flux_divergence
 from climt_fv.grids import CartesianGrid
+from climt_fv.integrate import ws_rk3
 from climt_fv.transport import face_value
 
 _AXES = (-3, -2, -1)  # z, y, x
+_COURANT_LIMIT = 1.4  # of ws_rk3 with the upwind schemes, for the sum over the axes of speed * dt / spacing
 
 
 class BoussinesqParams(NamedTuple):
@@ -70,6 +76,11 @@ class BoussinesqState(NamedTuple):
     b: Any
     q: Any
     ledger: BoussinesqLedger
+
+
+def _diffusivities(params):
+    """(nu, kappa)."""
+    return (params.pr / params.ra)**0.5, (params.ra * params.pr)**-0.5
 
 
 def _box_mean(xp, a, config):
@@ -171,7 +182,7 @@ def tendency(state, config, params):
     nz, ny, nx = config.shape
     periodic = (False, True, True)
     cells = CartesianGrid(config.shape, config.spacing, periodic)
-    nu, kappa = (params.pr / params.ra)**0.5, (params.ra * params.pr)**-0.5
+    nu, kappa = _diffusivities(params)
 
     b_advected, b_face = _advection(b, (w, v, u), cells, config.scalar_scheme, config.limiter)
     b_diffused, heat = _diffusion(b, cells, params.b_lower, params.b_upper)
@@ -213,3 +224,99 @@ def tendency(state, config, params):
         scheme_loss=-power(advected), potential_source=-_box_mean(xp, _heights(config) * b_diffused, config))
     return BoussinesqState(*project(rates[0], rates[1], w_rate, config), b_advected + b_diffused, xp.zeros_like(q),
                            ledger)
+
+
+def step(state, config, params, dt):
+    """``state`` after one step ``dt`` of ``ws_rk3``, the ledger included.
+
+    The mean of b changes by exactly the plate fluxes that the ledger gains, and the wind stays free of divergence. The
+    energies change by what the ledger gains plus an error of the time step, which ``budget`` reports."""
+    return ws_rk3(state, lambda stage: (tendency(stage, config, params), ()), dt)[0]
+
+
+def max_stable_dt(config, params, speed=1.0, safety=0.8):
+    """``safety`` times the smallest of three limits on the time step: advection by winds of at most ``speed`` along
+    each axis, 1.4/(speed (1/dx + 1/dy + 1/dz)); diffusion, 2.5/(4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²)); and, if
+    ``config.moist``, condensation, 2.5 tau. A horizontal axis with one cell drops out.
+
+    A heuristic, not a guarantee: winds can exceed the free-fall speed of 1, in the hydrostatic model without bound, and
+    "centred4" is stable up to 1.26 only, not 1.4 (the default safety covers it)."""
+    # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
+    inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
+    limits = [_COURANT_LIMIT / (speed * sum(inverse)),
+              2.5 / (4 * max(_diffusivities(params)) * sum(i**2 for i in inverse))]
+    if config.moist:
+        limits.append(2.5 * params.tau)
+    return safety * min(limits)
+
+
+def _run_step(state, t, dt, traced, static):
+    """``step`` in the form ``climt_fv.driver.run`` calls it."""
+    return step(state, *static, traced, dt), ()
+
+
+def _health(xp, state):
+    """(whether every field is finite, the largest |w|/dz)."""
+    finite = functools.reduce(operator.and_, [xp.all(xp.isfinite(a)) for a in state[:5]])
+    return finite, xp.max(abs(state.w)) * (state.w.shape[-3] - 1)  # the depth is 1
+
+
+def _guard(n, dt, finite, speed_over_dz):
+    """Raise FloatingPointError naming step ``n`` unless the fields are finite and w is slow enough for ``dt``."""
+    if not bool(finite):
+        what = "u, v, w, b or q is no longer finite (NaN or inf)"
+    elif bool(speed_over_dz * dt > _COURANT_LIMIT):
+        try:
+            value = f" is {float(speed_over_dz * dt):.3g},"
+        except TypeError:  # traced under jax.grad, where it can be compared but not converted
+            value = " is"
+        what = f"the largest |w| dt/dz{value} above the stability limit {_COURANT_LIMIT}"
+    else:
+        return
+    raise FloatingPointError(f"step {n}: {what} (t = {n * dt:.6g}); reduce dt, now {dt:.3g}. max_stable_dt takes the "
+                             "largest speed of the run as its argument speed.")
+
+
+def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
+    """``nsteps`` steps of ``dt`` from ``state``, as a ``climt_fv.driver.RunResult``: ``state``, the final one, and
+    ``snapshots``, the states after every ``save_every`` steps, stacked. ``flux`` is empty.
+
+    A state of NumPy arrays runs on NumPy, one of JAX arrays in compiled chunks. ``config`` is compiled in; runs that
+    differ only in ``params`` or ``dt`` share the compiled code. ``params`` must hold concrete numbers: ``jax.grad``
+    with respect to them works, ``jax.vmap`` and ``jax.jit`` do not.
+
+    Raises ValueError unless 0 < ``dt`` <= ``max_stable_dt(config, params, safety=1.0)``, and FloatingPointError if at
+    a check, at step 0 and at least every ``check_every`` steps, a field is not finite or |w| dt/dz exceeds 1.4."""
+    limit = max_stable_dt(config, params, safety=1.0)
+    if not 0 < dt <= limit:
+        raise ValueError(f"dt must be > 0 and at most max_stable_dt(config, params, safety=1.0) = {limit:.4g}, got "
+                         f"dt = {dt:.4g}; use max_stable_dt(config, params) = {max_stable_dt(config, params):.4g}")
+    return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=params, static=(config,),
+                      save_every=save_every, check_every=check_every)
+
+
+def budget(before, after, config, params, time):
+    """The budgets between two states of a run, ``time`` apart, from their fields and the difference of their ledgers.
+
+    ``unexplained_heat`` is the change of the mean of b that did not pass through the plates: round-off.
+    ``unexplained_energy`` is the change of the kinetic and potential energy that friction, the scheme and the
+    potential source do not explain: the error of the time step, of second order in it. With upwind faces it can be of
+    first order in a nearly steady flow, since the face value of b jumps where w changes sign.
+
+    The others are mean Nusselt numbers, for a difference of 1 in b between the plates: from the heat fluxes through
+    the plates, ``nusselt_lower`` and ``nusselt_upper``; from the work of buoyancy, ``nusselt_work`` = 1 + work/kappa;
+    and ``nusselt_friction`` = 1 + friction/kappa. In a steady flow the first three are equal, and the last is smaller
+    by what the scheme takes out, scheme_loss/kappa."""
+    gained = BoussinesqLedger(*(b - a for a, b in zip(before.ledger, after.ledger)))
+    energy = (kinetic_energy(after, config) - kinetic_energy(before, config)
+              + potential_energy(after, config) - potential_energy(before, config))
+    heat = _box_mean(namespace(before.b, after.b), after.b - before.b, config)
+    conduction = _diffusivities(params)[1] * time
+    return {
+        "unexplained_energy": energy + gained.friction + gained.scheme_loss - gained.potential_source,
+        "unexplained_heat": heat - (gained.heat_lower - gained.heat_upper),
+        "nusselt_lower": gained.heat_lower / conduction,
+        "nusselt_upper": gained.heat_upper / conduction,
+        "nusselt_work": 1 + gained.work / conduction,
+        "nusselt_friction": 1 + gained.friction / conduction,
+    }
