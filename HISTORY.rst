@@ -89,8 +89,9 @@ Unreleased
   drifted by 48 % in 12 days at L = 32, and by more at higher resolution; it now
   drifts by 1 % or less with 252 steps or more. Results on the sphere change.
 * **Added** — ``validation/``, comparisons with CAM-FV's published tracer
-  results for 2-D transport and for the terminator chemistry test (not in the
-  wheel): reference data, diagnostics, cases, 127 comparisons and a report. They run with ``pytest -m validation`` only.
+  results for 2-D transport, two 3-D tests of DCMIP 2012 and the terminator
+  chemistry test (not in the wheel): reference data, diagnostics, cases, 154
+  comparisons and a report. They run with ``pytest -m validation`` only.
 * **Changed** — ``shallow_water.run`` steps through ``climt_fv.driver.run``;
   its signature and results are the same. ``shallow_water.RunResult`` is now
   ``climt_fv.driver.RunResult``.
