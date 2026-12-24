@@ -593,6 +593,11 @@ What departs from the plan or the design:
   package uses g₀ − lift, with lift = (∂H/∂z)/m_i, which equation (5) of the equation set (Dz/Dt = w) requires off balance; at rest the two are the same. The
   equation set's §6 says "as the depth of a balanced column does" and needs the maintainer's approval to be reworded. The
   same section writes the rejected rule as −W/ρ; with W positive downward it is +W/ρ. For the maintainer to correct.
+- *Growth at rest under a high lid: open, for the maintainer.* The same bullet of the equation set's §6 ends "with the rule, no mode grows". That is not true in general. It holds
+  for the lid at 200 hPa, where it was tested, and no growth was found from 150 to 400 hPa. Under higher lids the non-hydrostatic model has growing sound waves at the grid scale, which the
+  Runge–Kutta scheme damps at the default step, and, with layers of equal mass, growing gravity waves, which it does not: 0.29 per hour at 10 hPa with 10 layers and cells of 1 km, and 28 m/s after 36 h in a
+  run with `centred2`. With the default `upwind3` the same noise reached 0.13 m/s at most in 120 h. The hydrostatic model never grew. The causes are not known and no cure was tried (`docs/vertical_slice.md` §3; a strict expected
+  failure in `tests/test_dycore_stability.py`). Until this is settled, a non-hydrostatic box with cells of 2 km or less and a lid above 150 hPa is not known to be safe at rest, and the acoustic sub-steps, which change what damps sound, need the same test.
 - *Two gate checks are strict expected failures and await the maintainer's decision.* (1) |front at 200 m − 15 289 m| < 100 m: the package gives 15 479 m. 15 289 m is
   the prototype's score with momentum faces that hold only the dissipative part of third-order upwind; the two forms give 15 278 and 15 265 m at 50 m
   (`docs/vertical_slice.md` §4). Choices: keep the bar, take another reference, or the dissipative form. (2) The energy not accounted for falls more than fivefold at

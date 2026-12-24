@@ -1,7 +1,8 @@
-"""Air at rest in stable stratification has no growing mode in the discrete model either.
+"""Air at rest in stable stratification should have no growing mode in the discrete model either.
 
 Eigenvalues of the dycore's rates, linearised about isothermal air at rest over flat ground (docs/vertical_slice.md,
-section 3)."""
+section 3). None grows with the lid at 200 hPa, which is what the passing tests show. Under higher lids some do in the
+non-hydrostatic model, from an unknown cause: a known limitation, held by the expected failure."""
 
 import numpy as np
 import pytest
@@ -25,16 +26,18 @@ LAYERS = (("mass", 10, 2e3), ("mass", 20, 500.), ("depth", 10, 500.), ("depth", 
 layers_of = pytest.mark.parametrize("layers", LAYERS, ids=lambda x: f"{x[0]}-{x[1]}-{x[2]:.0f}m")
 
 
-def growth(layers, nonhydrostatic, rates_of, columns=8):
+def growth(layers, nonhydrostatic, rates_of, columns=8, p_top=None):
     """Largest real part of the eigenvalues, 1/s, of ``rates_of(state, config, column)`` for a slice of columns.
 
-    ``layers``: of equal "mass" or "depth", their number and the cells' width in m.
+    ``layers``: of equal "mass" or "depth", their number and the cells' width in m. ``p_top``: at the lid, Pa; P_TOP
+    if None.
     """
     equal, nz, spacing = layers
+    p_top = P_TOP if p_top is None else p_top
     share = np.linspace(0, 1, nz + 1)
-    p = P_TOP + share * (P_GROUND - P_TOP) if equal == "mass" else P_GROUND * (P_TOP / P_GROUND)**(1 - share)
+    p = p_top + share * (P_GROUND - p_top) if equal == "mass" else P_GROUND * (p_top / P_GROUND)**(1 - share)
     config = DycoreConfig((nz, 1, columns), spacing, "squares", nonhydrostatic, "centred2", "centred2")
-    column = Column(P_TOP, (np.diff(p) / (P_GROUND - P_TOP))[:, None, None])
+    column = Column(p_top, (np.diff(p) / (P_GROUND - p_top))[:, None, None])
     mass = np.diff(p)[:, None, None] / PLANET.g0 * np.ones(config.shape)
     entropy = mass * sigma(288., (.5 * (p[1:] + p[:-1]))[:, None, None], mass, (), PLANET)
     z = balanced_heights(mass, entropy, (), 0., PLANET, column)
@@ -57,7 +60,8 @@ def growth(layers, nonhydrostatic, rates_of, columns=8):
         moved = (r.wind[0], r.mass, r.entropy, r.z[:-1], r.w)
         return jnp.concatenate([(c / scale).ravel() for c, scale in zip(moved, scales)])
 
-    assert np.abs(rate(start)).max() < 1e-10            # it is at rest
+    if not np.abs(rate(start)).max() < 1e-10:           # not an assertion, which an expected failure would hide
+        raise RuntimeError("the state to linearise about is not at rest")
     return np.linalg.eigvals(np.asarray(jax.jit(jax.jacfwd(rate))(start))).real.max()
 
 
@@ -69,6 +73,17 @@ def whole_motion(state, config, column):
 @pytest.mark.parametrize("nonhydrostatic", (True, False))
 def test_no_mode_grows_at_rest(layers, nonhydrostatic):
     assert growth(layers, nonhydrostatic, whole_motion) * 3600 < 1e-8
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="known limitation, cause unknown: a gravity wave "
+                   "(0.018 rad/s) grows by 0.29 per hour under a lid at 10 hPa (docs/vertical_slice.md, section 3)")
+def test_no_mode_grows_at_rest_under_a_lid_at_10_hpa():
+    """10 layers of equal mass, 8 cells of 1 km, centred2, non-hydrostatic."""
+    assert growth(("mass", 10, 1e3), True, whole_motion, p_top=1e3) * 3600 < 1e-8
+
+
+def test_the_hydrostatic_model_does_not_grow_under_a_lid_at_10_hpa():
+    assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3) * 3600 < 1e-8
 
 
 @layers_of

@@ -54,7 +54,9 @@ Unreleased
   bad initial state is reported as such.
 * **Added** — ``docs/dycore_box.md``, how to use the box and write a process
   (its code runs in the tests); ``examples/density_current.py``; and the
-  package's scores beside the prototype's in ``docs/vertical_slice.md``.
+  package's scores beside the prototype's in ``docs/vertical_slice.md``. Known
+  limitation: in the non-hydrostatic model air at rest can start to move under a
+  lid higher up than 150 hPa.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is

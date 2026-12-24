@@ -142,7 +142,50 @@ two agree, so the growth rates here hold for both. The prototype's scores in sec
 The interfaces follow by adding up from the ground. The energy that this adds, compared with +W/ρ, is ∂H/∂z times the difference. It vanishes in balance, and goes with the returned heat, so
 the energy budget stays exact: *measured* 4×10⁻¹⁷ of its terms on squares and 2×10⁻¹⁷ on hexagons, over hills (`damping_energy.py`).
 
-With it **no mode grows in any of eight configurations**, with or without viscosity (at most 3×10⁻¹¹ per hour).
+With it, **and with the lid at 200 hPa, no mode grows in any of eight configurations**, with or without viscosity (at most 3×10⁻¹¹ per hour).
+
+### Known limitation: under a higher lid some modes still grow
+
+This is a set of measurements, not an explanation: **the cause is not known**, and no cure has been tried. The non-hydrostatic package is linearised as in
+`tests/test_dycore_stability.py`: isothermal air of 288 K at rest over flat ground, a slice of 8 columns, `centred2` faces, no time step. The scan has 10 and 20 layers of equal mass or
+equal depth, cells of 250 m, 500 m, 1 km and 2 km, and 13 lid pressures from 400 to 10 hPa. **From 400 to 150 hPa nothing grows.** Under higher lids two families of waves do:
+
+| | sound waves at the grid scale | gravity waves |
+|---|---|---|
+| frequency | 0.24 to 2.7 rad/s; in most cases 2c/Δx, that of the shortest sound wave along the layers | 0.018 rad/s, the buoyancy frequency g/√(c_p T) |
+| layers of equal mass | from 130 hPa (10 layers) and 115 hPa (20) | from 20 hPa (10 layers; none at 50) and 50 hPa (20; none at 70) |
+| layers of equal depth | from 50 hPa (10 layers) and 20 hPa (20) | none found down to 10 hPa |
+| pattern | islands: with 10 layers of equal mass and cells of 1 km there is growth at 100 hPa and none at 70 | at 20 and 10 hPa for all cells of 250 m to 1 km; none for 2 km |
+| Runge–Kutta step of `max_stable_dt` | damps every one in the scan | damps none |
+
+E-foldings per hour, for example:
+
+| layers | lid | cells | growth | family |
+|---|---|---|---|---|
+| 10 of equal mass | 100 hPa | 500 m, 1 km | 1.65, 1.82 | sound |
+| 10 of equal mass | 50 hPa | 2 km | 1.12 | sound |
+| 10, 20 of equal mass | 10 hPa | 1 km | 0.29, 0.40 | gravity |
+| 10, 20 of equal mass | 0 | 500 m | 1.12, 0.91 | sound |
+| 10 of equal depth | 10 hPa, 1 hPa | 500 m | 6.6, 19.5 | sound |
+
+**Why the time step tells them apart.** In one step Δt the scheme multiplies a neutral wave of frequency ω by about 1 − (ωΔt)⁴/24. For the sound wave of 0.48 rad/s (10 layers of equal mass, 100 hPa,
+1 km) and Δt = 1.3 s this removes about 16 e-foldings per hour, more than the 1.8 it grows. For the gravity wave it removes 4×10⁻⁵ per hour, against 0.29. So **a shorter step makes it worse**: at a half or a
+quarter of the default step some of the sound waves grow again.
+
+*Runs* from rest with noise of 10⁻³ m/s in w, 10 layers of equal mass, cells of 1 km, default step, lid at 10 hPa unless stated; largest |w|:
+
+| | |
+|---|---|
+| `centred2`, slice, dry | 28 m/s after 36 h |
+| `centred2`, hexagons, dry | 24 m/s after 36 h |
+| `centred2`, slice, moist | 11 m/s after 36 h |
+| `upwind3` (the default), slice | stays near 10⁻³ m/s for 36 h |
+| `upwind3`, hexagons, 4 × 4 cells | rises to 0.13 m/s by 84 h, then 0.05 at 120 h |
+| `upwind3`, squares, 4 × 4 cells | peaks at 0.07 m/s |
+| `upwind3`, hexagons, lid at 200 hPa | at or below 10⁻³ m/s for 120 h |
+
+So the growth that runs have shown is that of the gravity waves. The hydrostatic model never grew, nor did cells of 20 and 100 km. The rejected rule, +W/ρ, is no way out: at 10 hPa with layers of equal mass and cells up to 1 km it
+grows by 6.6 to 10 per hour.
 
 ## 4. Scores
 
@@ -221,7 +264,8 @@ error is first order, and the ratio tends to 2 at short steps. The bar of more t
 
 ## 5. What this does not show
 
-- The linear analysis is for air at rest over flat ground, in two dimensions, with 8 columns. Growth in a sheared or moving flow is untested.
-- Three hours is the longest run. The convection box and the sphere prototype have the old exchange in their non-hydrostatic form, so their longer non-hydrostatic runs are suspect until they are repeated. Their hydrostatic runs are not affected.
+- The linear analysis is for isothermal air at rest over flat ground, in two dimensions, with 8 columns. Growth in a sheared or moving flow is untested.
+- **It shows no growth only for the lids of 150 to 400 hPa.** Under a higher lid the non-hydrostatic model can grow at rest, and why is not known (section 3).
+- Three hours is the longest run over a hill. The convection box and the sphere prototype have the old exchange in their non-hydrostatic form, so their longer non-hydrostatic runs are suspect until they are repeated. Their hydrostatic runs are not affected.
 - Moist air: the budgets hold (section 3); waves and rest were run dry.
 - The mechanism in section 3 is an inference from what the repair cures, not a derivation of the growth rate.

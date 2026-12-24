@@ -1,7 +1,8 @@
 # The dycore in a box
 
 `climt_fv.dycore` (experimental) solves the compressible equations for moist air in a box with periodic sides, on flat ground or over hills, under a lid
-of constant pressure. It runs on NumPy or JAX, on squares, hexagons or a slice in x and height, hydrostatic or not.
+of constant pressure. It runs on NumPy or JAX, on squares, hexagons or a slice in x and height, hydrostatic or not. **The box does not rotate:** `Planet` has a rotation rate `omega`, but nothing here reads it.
+**Keep the lid at 150 hPa or lower down** in a non-hydrostatic run with cells of 2 km or less: under a higher lid air at rest can start to move by itself ([known limitation](#known-limitation-a-high-lid)).
 
 **The idea.** One function gives the energy of the air, `energy.total_energy`. The pressure force, the hydrostatic balance and the budgets are differences
 and derivatives of that one function. A process (rain, radiation, drag) does not state a heating. It states what it brings to each layer, mass, water, momentum and
@@ -48,7 +49,7 @@ state fails under JAX.
 process that divides by it can run to infinity (equation set, section 6). Below, the rate is clipped at zero.
 
 ```python
-from climt_fv._xp import namespace
+from climt_fv.dycore import namespace
 from climt_fv.dycore.sources import raining_out
 
 
@@ -76,7 +77,27 @@ print(f"after 60 s: {lost:.3f} kg/m2 has rained out")
 assert lost > 0
 ```
 
-To write a budget you also need what reached the ground (`Fallen`), so step by hand: `step` holds the sources from the start of the
+**Heat from the ground goes into the lowest layer.** Every field of `Sources` is a scalar, the same in every layer, or an array of the layers' shape (nz, ny, nx). So
+`energy=100.` heats *each* layer by 100 W/m². A flux of shape (ny, nx) is refused, because added to the layers it would arrive in every one of them. Put it in place yourself:
+
+```python
+def surface_heating(state, t, config, planet, column):
+    """100 W/m2 from the ground, all of it into the lowest layer."""
+    xp = namespace(state.mass)
+    flux = 100. * xp.ones_like(state.mass[-1])      # W/m2, (ny, nx)
+    return Sources.zero(state)._replace(energy=xp.concatenate([xp.zeros_like(state.mass[:-1]), flux[None]]))
+
+
+config, planet, column, state = cases.bubble(500.)
+dt = 60. / np.ceil(60. / max_stable_dt(state, config, planet))
+heated, alone = [run(state, config, planet, column, dt, round(60. / dt), processes=process).state
+                 for process in (surface_heating, None)]
+gained = totals(heated, config, planet, column).energy - totals(alone, config, planet, column).energy
+print(f"after 60 s the heated box holds {gained:.1f} J/m2 more, stated 100 W/m2 x 60 s = 6000 J/m2")
+assert abs(gained - 6000.) < 60.
+```
+
+A second process is added with `sources.add`. To write a budget you also need what reached the ground (`Fallen`), so step by hand: `step` holds the sources from the start of the
 step, and so does the sum below. The box means are per unit area (J/m², kg/m²).
 
 ```python
@@ -173,6 +194,18 @@ print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s
 
 So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
 hydrostatic model (`nonhydrostatic=False`) has no vertical limit.
+
+## Known limitation: a high lid
+
+The non-hydrostatic model should leave air at rest alone. *Measured* for isothermal air over flat ground, it does so with the lid at 150 to 400 hPa. Under a higher lid (a lower pressure there), with cells of 2 km or less, some
+disturbances grow by themselves. **The cause is not known**, and there are two families:
+
+- **Gravity waves**, with layers of equal mass and the lid at 20 hPa or higher up (from 50 hPa with 20 layers). This is the family that runs have shown: with `centred2` faces, 10 layers, cells of 1 km and the lid at 10 hPa, noise of
+  10⁻³ m/s became 28 m/s after 36 h. No time step prevents it. The default `upwind3` held the same noise at or below 0.13 m/s for 120 h, which is not a proof that it is safe elsewhere.
+- **Sound waves at the grid scale**, for some lids higher up than 150 hPa and not for others. The time step of `max_stable_dt` damps all that were found; half or a quarter of it does not always, so here a shorter step is not a safer one.
+
+The hydrostatic model (`nonhydrostatic=False`) never grew, nor did cells of 20 and 100 km. The numbers are in [the vertical slice](vertical_slice.md), section 3; a strict expected failure in
+`tests/test_dycore_stability.py` holds one of them.
 
 ## Scores
 
