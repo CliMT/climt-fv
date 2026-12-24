@@ -23,6 +23,8 @@ TITLES = {
     "1d": "Slotted cylinders: overshoots at half a period",
     "1e": "Mixing between correlated tracers at half a period",
     "1f": "Divergent flow: cosine bells, one period",
+    "2a": "3-D deformational flow (DCMIP 2012 test 1-1)",
+    "2b": "Overturning circulation (DCMIP 2012 test 1-2)",
     "3": "Terminator chemistry: error of the total X + 2 X₂",
 }
 
@@ -64,11 +66,12 @@ def build_report(records, name="") -> str:
     """The report as markdown."""
     latest, counts = _latest(records), summary(records)
     out = [f"# Comparison with CAM-FV {name}".rstrip(), "",
-           "Tests 1a to 1f are those of Lauritzen et al. (2014) and test 3 that of Lauritzen et al. (2015), "
-           "against CAM-FV's shape-preserving runs. Ours: `centred4` with the monotone limiter, Gauss–Legendre "
-           "grid of the nearest spacing, same number of steps. A pass is at least as good as CAM-FV's published "
-           "number to 1 part in 1000. For test 3, whose numbers are read from a figure, it is better by a factor "
-           "of 1.25; within that factor is inconclusive.", "",
+           "Tests 1a to 1f are those of Lauritzen et al. (2014), 2a and 2b those of Kent et al. (2014) and test "
+           "3 that of Lauritzen et al. (2015), against CAM-FV's shape-preserving runs. Ours: `centred4` with the "
+           "monotone limiter, Gauss–Legendre grid of the nearest spacing, same number of steps where it is "
+           "published (not for 2a and 2b). A pass is at least as good as CAM-FV's published number to 1 part in "
+           "1000. For test 3, whose numbers are read from a figure, it is better by a factor of 1.25; within "
+           "that factor is inconclusive.", "",
            _line("test", "pass", "fail", "inconclusive"), _line(*["---"] * 4)]
     for test in sorted(counts):
         verdicts = (counts[test][v] for v in ("pass", "fail", "inconclusive"))

@@ -18,7 +18,8 @@ def test_counts_and_missing_runs():
     assert summary(records)["1a"] == {"pass": len(records) - 1, "fail": 1}
     text = build_report(records)
     assert f"| **all** | {len(records) - 1} | 1 | 0 |" in text
-    assert "- 1f at 1.5°, CN 0.2" in text and "- 3 at 1.25°\n" in text and "- 1a at 0.125°, CN 1.2" not in text
+    assert "- 1f at 1.5°, CN 0.2" in text and "- 1a at 0.125°, CN 1.2" not in text
+    assert "- 3 at 1.25°\n" in text and "- 2b at 0.5°\n" in text
 
 
 def test_the_days_of_the_chemistry_test_are_kept_apart():
