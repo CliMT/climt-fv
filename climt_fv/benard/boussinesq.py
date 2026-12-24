@@ -1,11 +1,16 @@
-"""The equations of the Boussinesq box: one tendency with every term of its energy and heat budgets, its time step and
-its run.
+"""The equations of the Boussinesq box: one tendency with every term of its energy, heat and water budgets, its time
+step and its run.
 
 Lengths are in units of the depth, times in free-fall times and b in units of the temperature difference between the
 plates, so that nu = sqrt(Pr/Ra) and kappa = 1/sqrt(Ra Pr). With delta = 0 if hydrostatic and 1 if not:
 
     delta Dw/Dt = -dp/dz + b + nu lap(w)     D(u, v)/Dt = -grad p + nu lap(u, v)     div(u, v, w) = 0
-    Db/Dt = kappa lap(b)
+    Db/Dt = gamma C + kappa lap(b)           Dq/Dt = -C + kappa lap(q)
+    C = max(q - q_s, 0)/tau                  q_s = exp(alpha (b - beta z))
+
+q and C are there if ``config.moist``: the Rainy-Benard model of Vallis, Parker and Tobias (2019,
+doi:10.1017/jfm.2018.954). The vapour q is dilute: it has no weight and no heat capacity, so it acts on the flow only
+through the heat its condensation releases. What condenses leaves at once as rain.
 """
 
 import functools
@@ -30,9 +35,9 @@ class BoussinesqParams(NamedTuple):
     """Physical parameters: numbers that may be traced under ``jax.jit``.
 
     ``ra`` and ``pr`` are the Rayleigh and Prandtl numbers; ``b_lower``, ``b_upper``, ``q_lower`` and ``q_upper`` the
-    values on the plates. The rest belongs to the vapour and to the bulk formula, which are not implemented yet:
-    ``gamma`` is the warming per unit of rain, ``alpha`` and ``beta`` set saturation, exp(alpha (b - beta z)), ``tau``
-    is the time condensation takes and ``exchange`` the transfer velocity at the lower plate."""
+    values on the plates. Of a moist configuration, ``gamma`` is the warming per unit of rain, ``alpha`` and ``beta``
+    set ``saturation``, and ``tau`` is the time condensation takes. ``exchange`` is the transfer velocity of the bulk
+    formula at the lower plate, in units of the free-fall speed; its default of 0 lets nothing through."""
 
     ra: Any
     pr: Any = 1.0
@@ -53,7 +58,8 @@ class BoussinesqLedger(NamedTuple):
     ``heat_lower``, ``heat_upper``, ``vapour_lower`` and ``vapour_upper`` are fluxes through the plates per unit of
     their area, positive upward. The others are means over the box: ``rain``; the ``work`` of buoyancy; the kinetic
     energy taken by ``friction`` and by the face values of the winds, ``scheme_loss``, which can have either sign; and
-    ``potential_source``, the change of the potential energy by everything but advection, -mean(z (db/dt)_other)."""
+    ``potential_source``, the change of the potential energy by everything but advection, the heat of the rain and the
+    fluxes through the plates included, -mean(z (db/dt)_other)."""
 
     heat_lower: Any
     heat_upper: Any
@@ -106,6 +112,12 @@ def potential_energy(state, config):
     return -_box_mean(namespace(state.b), state.b * _heights(config), config)
 
 
+def saturation(b, config, params):
+    """The vapour that air of buoyancy ``b`` can hold, exp(alpha (b - beta z)), at the centres of the cells."""
+    xp = namespace(b, params.alpha, params.beta)
+    return xp.exp(params.alpha * (b - params.beta * _heights(config)))
+
+
 def _between(c, axis):
     """Means of neighbours along a periodic axis: entry k lies between entries k - 1 and k of ``c``."""
     xp = namespace(c)
@@ -131,15 +143,19 @@ def _advection(c, winds, grid, scheme, limiter=None):
     return -_outflow([wind * value for wind, value in zip(winds, values)], grid), values[0]
 
 
-def _diffusion(c, grid, lower=None, upper=None):
+def _diffusion(c, grid, lower=None, upper=None, transfer=None):
     """(Laplacian of ``c``, -dc/dz on the faces in z), second order.
 
     ``lower`` and ``upper`` are the values on the plates, half a cell away from the first and last level; None lets no
-    flux through."""
+    flux through. ``transfer`` replaces the 2/dz by which the difference between the lower plate and the first level is
+    multiplied: with a velocity over the diffusivity, the lower flux is that of a bulk formula."""
     xp = namespace(c)
     dz, dy, dx = grid.spacing
     first, last = c[..., :1, :, :], c[..., -1:, :, :]
-    bottom = xp.zeros_like(first) if lower is None else (lower - first) / (0.5 * dz)
+    if lower is None:
+        bottom = xp.zeros_like(first)
+    else:
+        bottom = (lower - first) / (0.5 * dz) if transfer is None else transfer * (lower - first)
     top = xp.zeros_like(last) if upper is None else (last - upper) / (0.5 * dz)
     flux_z = xp.concatenate([bottom, (c[..., :-1, :, :] - c[..., 1:, :, :]) / dz, top], axis=-3)
     flux_y, flux_x = (xp.roll(c, 1, -2) - c) / dy, (xp.roll(c, 1, -1) - c) / dx
@@ -159,10 +175,16 @@ def tendency(state, config, params):
     The divergence is already removed from it; the wind of ``state`` must have none.
 
     Winds and scalars are advected in flux form with the face values of ``config.momentum_scheme`` and
-    ``config.scalar_scheme``; ``config.limiter`` acts on the scalars only. The buoyancy force on w (or dp/dz, if
-    hydrostatic) is the face value of b that the vertical flux of b carries. So for every scheme, to round-off:
+    ``config.scalar_scheme``; ``config.limiter`` acts on b and q, "positive" on q only. The buoyancy force on w (or
+    dp/dz, if hydrostatic) is the face value of b that the vertical flux of b carries. With ``config.moist``, vapour
+    above ``saturation`` rains out within ``params.tau`` and warms the air by ``params.gamma`` times its amount; q is
+    dilute, without weight or heat capacity. With ``config.lower = "bulk"`` the fluxes of b and q through the lower
+    plate are ``params.exchange`` times the plate value less that of the lowest level. The upper plate always conducts.
 
-    - the mean of b changes by ``heat_lower - heat_upper``;
+    For every scheme, to round-off:
+
+    - the mean of b changes by ``heat_lower - heat_upper + gamma rain``;
+    - the mean of q changes by ``vapour_lower - vapour_upper - rain``, so that of b + gamma q through the plates only;
     - ``potential_energy`` changes by ``potential_source - work``;
     - ``kinetic_energy`` changes by ``work - friction - scheme_loss``.
 
@@ -171,12 +193,13 @@ def tendency(state, config, params):
     that the face values remove or add is not recorded. These are statements about the time derivative: a time step
     adds its own error to the energies.
 
-    Raises NotImplementedError for ``config.moist`` and ``config.lower = "bulk"``; the tendency of q, rain and the
-    vapour fluxes are 0."""
-    if config.moist:
-        raise NotImplementedError("moist=True: vapour and rain are not implemented yet; use moist=False")
-    if config.lower == "bulk":
-        raise NotImplementedError('lower="bulk": the bulk formula is not implemented yet; use lower="plate"')
+    The face value of an upwind scheme jumps where w changes sign, and the buoyancy force with it, by an amount that
+    shrinks with dz but not with w. With such a scheme a disturbance below the onset of convection need not die out: a
+    weak flow can remain. Compare with linear theory on centred faces.
+
+    Nothing keeps q from falling below 0: a limiter bounds its face values only.
+
+    Without ``config.moist``, q stays as it is, and rain and the vapour fluxes are 0."""
     u, v, w, b, q, _ = state
     xp = namespace(u, v, w, b, q, *params)
     nz, ny, nx = config.shape
@@ -184,9 +207,20 @@ def tendency(state, config, params):
     cells = CartesianGrid(config.shape, config.spacing, periodic)
     nu, kappa = _diffusivities(params)
 
-    b_advected, b_face = _advection(b, (w, v, u), cells, config.scalar_scheme, config.limiter)
-    b_diffused, heat = _diffusion(b, cells, params.b_lower, params.b_upper)
-    b_diffused, heat = kappa * b_diffused, kappa * heat
+    # A positive limiter would make b, which has no sign, first order wherever it is negative.
+    b_limiter = None if config.limiter == "positive" else config.limiter
+    transfer = params.exchange / kappa if config.lower == "bulk" else None
+    b_advected, b_face = _advection(b, (w, v, u), cells, config.scalar_scheme, b_limiter)
+    b_diffused, heat = _diffusion(b, cells, params.b_lower, params.b_upper, transfer)
+    b_source, heat = kappa * b_diffused, kappa * heat            # b_source: all but advection
+    if config.moist:
+        q_advected = _advection(q, (w, v, u), cells, config.scalar_scheme, config.limiter)[0]
+        q_diffused, vapour = _diffusion(q, cells, params.q_lower, params.q_upper, transfer)
+        rain = xp.maximum(q - saturation(b, config, params), 0.0) / params.tau
+        b_source = b_source + params.gamma * rain
+        q_rate, vapour = q_advected + kappa * q_diffused - rain, kappa * vapour
+    else:
+        q_rate, rain, vapour = xp.zeros_like(q), xp.zeros_like(q), xp.zeros_like(heat)
 
     # Each wind component is advected on its own cells, by the winds averaged to their faces. Averaged fluxes have no
     # divergence either, which is why centred faces lose no energy.
@@ -216,38 +250,54 @@ def tendency(state, config, params):
         """Kinetic energy that ``terms`` of the wind's tendency supply; in the hydrostatic model there is none for w."""
         return sum(_box_mean(xp, wind * term, config) for wind, term in zip((u, v, w), terms))
 
-    work = _box_mean(xp, w * b_face, config)
-    zero = xp.zeros_like(work)
+    def through_plates(flux):
+        """Means of a flux in z over the lower and the upper plate."""
+        return xp.mean(flux[..., 0, :, :], axis=(-2, -1)), xp.mean(flux[..., -1, :, :], axis=(-2, -1))
+
     ledger = BoussinesqLedger(
-        heat_lower=xp.mean(heat[..., 0, :, :], axis=(-2, -1)), heat_upper=xp.mean(heat[..., -1, :, :], axis=(-2, -1)),
-        vapour_lower=zero, vapour_upper=zero, rain=zero, work=work, friction=-power(diffused),
-        scheme_loss=-power(advected), potential_source=-_box_mean(xp, _heights(config) * b_diffused, config))
-    return BoussinesqState(*project(rates[0], rates[1], w_rate, config), b_advected + b_diffused, xp.zeros_like(q),
-                           ledger)
+        *through_plates(heat), *through_plates(vapour), rain=_box_mean(xp, rain, config),
+        work=_box_mean(xp, w * b_face, config), friction=-power(diffused), scheme_loss=-power(advected),
+        potential_source=-_box_mean(xp, _heights(config) * b_source, config))
+    return BoussinesqState(*project(rates[0], rates[1], w_rate, config), b_advected + b_source, q_rate, ledger)
 
 
 def step(state, config, params, dt):
     """``state`` after one step ``dt`` of ``ws_rk3``, the ledger included.
 
-    The mean of b changes by exactly the plate fluxes that the ledger gains, and the wind stays free of divergence. The
-    energies change by what the ledger gains plus an error of the time step, which ``budget`` reports."""
+    The means of b and q change by exactly the plate fluxes and the rain that the ledger gains, and the wind stays free
+    of divergence. The energies change by what the ledger gains plus an error of the time step, which ``budget``
+    reports."""
     return ws_rk3(state, lambda stage: (tendency(stage, config, params), ()), dt)[0]
+
+
+def _step_limits(config, params, speed=1.0):
+    """The limits of ``max_stable_dt``, keyed by what sets them."""
+    # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
+    inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
+    limits = {"advection": _COURANT_LIMIT / (speed * sum(inverse)),
+              "diffusion": 2.5 / (4 * max(_diffusivities(params)) * sum(i**2 for i in inverse))}
+    if config.moist:
+        limits["condensation, 2.5 tau/(1 + alpha gamma q)"] = 2.5 * params.tau / (
+            1 + params.alpha * params.gamma * max(params.q_lower, params.q_upper))
+    return limits
 
 
 def max_stable_dt(config, params, speed=1.0, safety=0.8):
     """``safety`` times the smallest of three limits on the time step: advection by winds of at most ``speed`` along
     each axis, 1.4/(speed (1/dx + 1/dy + 1/dz)); diffusion, 2.5/(4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²)); and, if
-    ``config.moist``, condensation, 2.5 tau. A horizontal axis with one cell drops out.
+    ``config.moist``, condensation, 2.5 tau/(1 + alpha gamma max(q_lower, q_upper)). A horizontal axis with one cell
+    drops out.
 
-    A heuristic, not a guarantee: winds can exceed the free-fall speed of 1, in the hydrostatic model without bound, and
-    "centred4" is stable up to 1.26 only, not 1.4 (the default safety covers it)."""
-    # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
-    inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
-    limits = [_COURANT_LIMIT / (speed * sum(inverse)),
-              2.5 / (4 * max(_diffusivities(params)) * sum(i**2 for i in inverse))]
-    if config.moist:
-        limits.append(2.5 * params.tau)
-    return safety * min(limits)
+    Condensation: rain lowers q and, by warming the air, raises saturation q_s, so the excess q - q_s decays at the rate
+    (1 + alpha gamma q_s)/tau. Where it rains q_s < q, and transport and diffusion keep q at or below the larger of its
+    plate values. That fails for a start with q above both of them and where a scheme without a limiter overshoots.
+    Above the limit q jumps across saturation at every step; it stays bounded and the budgets close, so nothing else
+    reports it.
+
+    A heuristic, not a guarantee: winds can exceed the free-fall speed of 1, in the hydrostatic model without bound;
+    "centred4" is stable up to 1.26 only, not 1.4 (the default safety covers it); and each limit is for its process
+    alone. The bulk formula has none here: it matters for ``exchange`` above 1 only."""
+    return safety * min(_step_limits(config, params, speed).values())
 
 
 def _run_step(state, t, dt, traced, static):
@@ -285,12 +335,16 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
     differ only in ``params`` or ``dt`` share the compiled code. ``params`` must hold concrete numbers: ``jax.grad``
     with respect to them works, ``jax.vmap`` and ``jax.jit`` do not.
 
-    Raises ValueError unless 0 < ``dt`` <= ``max_stable_dt(config, params, safety=1.0)``, and FloatingPointError if at
-    a check, at step 0 and at least every ``check_every`` steps, a field is not finite or |w| dt/dz exceeds 1.4."""
+    Raises ValueError unless 0 < ``dt`` <= ``max_stable_dt(config, params, safety=1.0)``, naming the limits that ``dt``
+    exceeds, and FloatingPointError if at a check, at step 0 and at least every ``check_every`` steps, a field is not
+    finite or |w| dt/dz exceeds 1.4."""
     limit = max_stable_dt(config, params, safety=1.0)
     if not 0 < dt <= limit:
+        exceeded = "".join(f", above the limit of {name} = {value:.4g}"
+                           for name, value in _step_limits(config, params).items() if dt > value)
         raise ValueError(f"dt must be > 0 and at most max_stable_dt(config, params, safety=1.0) = {limit:.4g}, got "
-                         f"dt = {dt:.4g}; use max_stable_dt(config, params) = {max_stable_dt(config, params):.4g}")
+                         f"dt = {dt:.4g}{exceeded}; use max_stable_dt(config, params) = "
+                         f"{max_stable_dt(config, params):.4g}")
     return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=params, static=(config,),
                       save_every=save_every, check_every=check_every)
 
@@ -298,25 +352,39 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
 def budget(before, after, config, params, time):
     """The budgets between two states of a run, ``time`` apart, from their fields and the difference of their ledgers.
 
-    ``unexplained_heat`` is the change of the mean of b that did not pass through the plates: round-off.
+    ``unexplained_heat`` is the change of the mean of b that neither passed through the plates nor came from rain, and,
+    if ``config.moist``, ``unexplained_water`` that of q that neither passed through the plates nor left as rain: both
+    round-off.
     ``unexplained_energy`` is the change of the kinetic and potential energy that friction, the scheme and the
     potential source do not explain: the error of the time step, of second order in it. With upwind faces it can be of
     first order in a nearly steady flow, since the face value of b jumps where w changes sign.
 
-    The others are mean Nusselt numbers, for a difference of 1 in b between the plates: from the heat fluxes through
-    the plates, ``nusselt_lower`` and ``nusselt_upper``; from the work of buoyancy, ``nusselt_work`` = 1 + work/kappa;
-    and ``nusselt_friction`` = 1 + friction/kappa. In a steady flow the first three are equal, and the last is smaller
-    by what the scheme takes out, scheme_loss/kappa."""
+    The others are mean Nusselt numbers. ``nusselt_lower`` and ``nusselt_upper`` are the fluxes through the plates over
+    the flux conducted between them. In dry air these are the fluxes of b, over kappa (b_lower - b_upper). In moist air
+    they are those of m = b + gamma q, over kappa (m_lower - m_upper), because rain exchanges b for q but leaves m: at
+    rest m is conducted along a straight line, rain or not, and both are 1. They are of no use where m_lower - m_upper
+    is near 0, and a negative one means only that m rises with height.
+
+    For dry air there are also ``nusselt_work``, 1 + work/(kappa (b_lower - b_upper)), from the work of buoyancy, and
+    ``nusselt_friction``, the same with friction. In a steady flow between two conducting plates (``config.lower`` is
+    "plate") the first three are equal, and the last is smaller by what the scheme takes out, scheme_loss/(kappa
+    (b_lower - b_upper))."""
     gained = BoussinesqLedger(*(b - a for a, b in zip(before.ledger, after.ledger)))
     energy = (kinetic_energy(after, config) - kinetic_energy(before, config)
               + potential_energy(after, config) - potential_energy(before, config))
     heat = _box_mean(namespace(before.b, after.b), after.b - before.b, config)
-    conduction = _diffusivities(params)[1] * time
-    return {
+    terms = {
         "unexplained_energy": energy + gained.friction + gained.scheme_loss - gained.potential_source,
-        "unexplained_heat": heat - (gained.heat_lower - gained.heat_upper),
-        "nusselt_lower": gained.heat_lower / conduction,
-        "nusselt_upper": gained.heat_upper / conduction,
-        "nusselt_work": 1 + gained.work / conduction,
-        "nusselt_friction": 1 + gained.friction / conduction,
+        "unexplained_heat": heat - (gained.heat_lower - gained.heat_upper + params.gamma * gained.rain),
     }
+    difference, lower, upper = params.b_lower - params.b_upper, gained.heat_lower, gained.heat_upper
+    if config.moist:
+        water = _box_mean(namespace(before.q, after.q), after.q - before.q, config)
+        terms["unexplained_water"] = water - (gained.vapour_lower - gained.vapour_upper - gained.rain)
+        difference = difference + params.gamma * (params.q_lower - params.q_upper)
+        lower, upper = lower + params.gamma * gained.vapour_lower, upper + params.gamma * gained.vapour_upper
+    conducted = _diffusivities(params)[1] * difference * time
+    terms.update(nusselt_lower=lower / conducted, nusselt_upper=upper / conducted)
+    if not config.moist:
+        terms.update(nusselt_work=1 + gained.work / conducted, nusselt_friction=1 + gained.friction / conducted)
+    return terms

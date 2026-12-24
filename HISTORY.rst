@@ -14,8 +14,7 @@ Unreleased
   ``kinetic_energy`` and ``potential_energy``. The ledger holds every term of
   the heat and energy budgets, the kinetic energy lost to the face values
   included, and the budgets close to round-off in space for every scheme.
-  Vapour and the bulk formula are not implemented yet and raise
-  ``NotImplementedError``. ``BoussinesqConfig`` refuses ``weno5js``, which
+  ``BoussinesqConfig`` refuses ``weno5js``, which
   needs an ``eps`` that the configuration does not hold.
 * **Added** — runs of the dry Boussinesq box: ``climt_fv.benard.step``,
   ``max_stable_dt``, ``run`` (on the shared run loop; it refuses a step above
@@ -25,6 +24,17 @@ Unreleased
 * **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box``, and ``REFERENCES``,
   growth rates, critical Rayleigh numbers and Nusselt numbers with their
   sources, each a ``Reference``.
+* **Added** — moist convection in ``climt_fv.benard``, the Rainy-Benard model
+  of Vallis, Parker and Tobias (2019): with ``BoussinesqConfig(moist=True)`` a
+  dilute vapour q rains out above ``saturation`` and warms the air, and with
+  ``lower="bulk"`` a bulk formula replaces diffusion of b and q at the lower
+  plate. The limiter "positive" acts on q only. ``max_stable_dt`` limits the
+  step to 2.5 tau/(1 + alpha gamma max(q_lower, q_upper)) in moist air, and the
+  error of ``run`` names the limits that a step exceeds. ``budget`` returns
+  ``unexplained_water``, and Nusselt numbers of b + gamma q, for moist air; for
+  dry air its Nusselt numbers now hold for any difference between the plates.
+* **Added** — ``climt_fv.benard.cases.rainy``, two-dimensional moist convection,
+  and the reference ``moist_critical_ra``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is

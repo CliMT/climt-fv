@@ -34,6 +34,16 @@ def test_run_agrees_with_numpy(hydrostatic):
     assert_tree_allclose(got.state, expected.state, rtol=1e-11, atol_scale=1e-12)
 
 
+@pytest.mark.parametrize("lower", ("plate", "bulk"))
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_a_rainy_run_agrees_with_numpy(hydrostatic, lower):
+    config, params, state = cases.rainy(2e6, .38, levels=8, lower=lower, hydrostatic=hydrostatic)
+    got, expected = (run(s, config, params, .02, 12).state for s in (on_jax(state), state))
+    assert expected.ledger.rain > 1e-3
+    tree_map(lambda a: np.testing.assert_equal(a.dtype, np.float64), got)
+    assert_tree_allclose(got, expected, rtol=1e-11, atol_scale=1e-12)
+
+
 def test_new_parameters_do_not_recompile():
     config, params, state = cases.box(1e5, cells=5)              # a grid no other test uses
     before = _jax_chunk()._cache_size()

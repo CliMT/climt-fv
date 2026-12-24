@@ -15,9 +15,10 @@ class BoussinesqConfig:
 
     ``shape`` is (nz, ny, nx) cells and ``size`` the lengths in x and y over the depth between the plates.
     ``scalar_scheme`` and ``momentum_scheme`` are schemes of ``climt_fv.reconstruct`` other than "weno5js"; ``limiter``
-    is one of ``climt_fv.limiters`` and acts on b and q, not on the winds ("positive" is meant for q: where b <= 0 it
-    makes the face values of b first order). ``lower`` is "plate" or "bulk" (a bulk formula at the lower plate), and
-    ``slip`` says whether the (lower, upper) plate is free-slip."""
+    is one of ``climt_fv.limiters`` and acts on b and q, not on the winds; "positive" acts on q only, because b has no
+    sign and would become first order wherever it is negative. ``moist`` adds vapour and rain. ``lower`` is "plate" (b
+    and q diffuse from the lower plate) or "bulk" (a bulk formula gives their fluxes there), and ``slip`` says whether
+    the (lower, upper) plate is free-slip."""
 
     shape: tuple
     size: tuple = (1.0, 1.0)

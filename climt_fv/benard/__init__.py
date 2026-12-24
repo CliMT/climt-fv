@@ -14,6 +14,7 @@ from climt_fv.benard.boussinesq import (
     max_stable_dt,
     potential_energy,
     run,
+    saturation,
     step,
     tendency,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "potential_energy",
     "project",
     "run",
+    "saturation",
     "step",
     "tendency",
 ]

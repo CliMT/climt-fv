@@ -72,7 +72,9 @@ def test_the_largest_stable_step():
         assert max_stable_dt(config, params, safety=1.) == pytest.approx(2.5 / (4 * .5 * (64 + 4 + 25)), rel=1e-14)
     moist = replace(config, moist=True)
     assert max_stable_dt(moist, slow._replace(tau=.01), safety=1.) == pytest.approx(.025, rel=1e-14)
-    assert max_stable_dt(config, slow._replace(tau=.01)) == max_stable_dt(config, slow)
+    warming = slow._replace(tau=.01, alpha=3., gamma=.4, q_lower=.5, q_upper=1.)
+    assert max_stable_dt(moist, warming, safety=1.) == pytest.approx(.025 / 2.2, rel=1e-14)
+    assert max_stable_dt(config, warming) == max_stable_dt(config, slow)
     plane = BoussinesqConfig((8, 1, 10), size=(2., .01))         # nothing varies along y
     assert max_stable_dt(plane, slow, safety=1.) == pytest.approx(1.4 / (8 + 5), rel=1e-14)
     assert max_stable_dt(plane, viscous, safety=1.) == pytest.approx(2.5 / (4 * .5 * (64 + 25)), rel=1e-14)

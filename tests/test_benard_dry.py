@@ -222,10 +222,3 @@ def test_energies_are_box_means():
     assert kinetic_energy(state, config) == pytest.approx(.5 * (1 + 4 / 8), rel=1e-14)
     assert kinetic_energy(state, configure("upwind3", True)) == pytest.approx(.5, rel=1e-14)
     assert potential_energy(state, config) == pytest.approx(-.5, rel=1e-14)
-
-
-@pytest.mark.parametrize("switch, name", (({"moist": True}, "moist"), ({"lower": "bulk"}, "lower")))
-def test_switches_that_do_nothing_yet_are_refused(switch, name):
-    config = configure("upwind3", False, **switch)
-    with pytest.raises(NotImplementedError, match=name):
-        tendency(random_state(config), config, NO_DIFFUSION)
