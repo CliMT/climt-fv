@@ -126,6 +126,9 @@ def figures(records, stem: Path) -> list[Path]:
                     ax.plot(x, theirs, "x--", color=colour, label=f"CAM-FV, CN {cn:g}")
             if test == "1a":
                 ax.set(xscale="log", yscale="log", title={"l2": "ℓ₂ error", "linf": "ℓ∞ error"}[panel])
+                spacings = sorted({r["bar"]["resolution_deg"] for r in rows})
+                ax.set_xticks(spacings, [f"{dl:g}" for dl in spacings])
+                ax.minorticks_off()
             else:
                 ax.axhline(100, color="grey", lw=0.8)
                 ax.set(title=f"filament area, {panel:g}°", ylabel="% of the initial area")
