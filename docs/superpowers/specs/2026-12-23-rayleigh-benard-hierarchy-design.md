@@ -216,6 +216,14 @@ fluxes, in W m⁻²:
 These are a comparison and not a test to round-off. Their microphysics has cloud water and snow, their wind has an imposed shear, their
 model lost 4.8 (dry) and 1.7 W m⁻² (moist), and they inferred the moistening term from the latent heat flux (their 21).
 
+*Measured, dry* (`lattice_runs.py equilibrium 40 20 0 1 128 40 4 upwind out.npz`: hydrostatic, 128 columns, no imposed shear), mean of days 20–40, entropy
+production × 298.15 K as in the table: sensible heat 108.9 W m⁻², radiation −111.6; production by the scheme's returned heat 9.3, by the ground warming the
+air 3.5, by friction 0.2, in all 12.9. On day 40 sensible heat (109.4) and radiation (−111.2) still differ by 1.8 W m⁻², so the run is close to
+equilibrium but not at it. The sensible heat is within 3 % of Pauluis & Held's 111.7. The production terms do not map one to one: theirs has an imposed shear and a
+subgrid diffusion of heat, ours has the scheme in place of both. The moist run had not finished when this was written.
+Both runs are hydrostatic, so the growing sound mode of §8.1's warning is absent; but their third-order faces were first order next to the ground and the lid
+(`docs/vertical_slice.md` on branch `feature/dycore-box`), which adds to what the scheme dissipates and mixes there.
+
 ### 6.2 Squares or hexagons
 
 On a plane both grids are lattices: a cell's neighbours lie in two or three fixed directions, and each is a shift of the array.
@@ -337,6 +345,11 @@ heating: dh_core/dz = −(c/z)(h_core − h_around), h being moist static energy
 
 **The test that decides** (`entrainment.py`; two dimensions, three members, 5 hours). *Prediction, written before the results:* c changes more between 2 km and 500 m
 than between 40 % and 80 % humidity. If so, data at these spacings teach the grid's mixing and not the atmosphere's. The box is usable where the change on halving the spacing is well below the change with humidity.
+
+**Warning, 2026-12-24: these results are in doubt.** The dycore work found that the prototype's non-hydrostatic form has a growing sound mode, even at rest: with cells of 2 km
+and less, 5 to 21 e-foldings per hour in four of its set-ups, while every budget stays exact (`docs/vertical_slice.md`, section 3, on branch `feature/dycore-box`). The runs below are
+non-hydrostatic, last 5 hours and use 2 km, 1 km and 500 m. The growth depends on the grid spacing, which is just what the test varies, so the change of c with spacing may come from
+the mode and not from entrainment. Nobody has looked for the mode in these runs. Repeat them with the repaired prototype before using any number or conclusion of this section.
 
 *Results.* c, the range over the three members, and the height the core reaches:
 
