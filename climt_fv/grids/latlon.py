@@ -324,10 +324,12 @@ class LatLonGrid:
                 if t != s:
                     num = num * (phi_mid - self._yq_nodes[t])
             v_mid = v_mid + (num / self._yq_den[s]) * v[..., self._yq_faces[s], :]
-        phi_d = xp.clip(phi - (dt / self.radius) * v_mid, -half, half)
+        turned = xp.clip((dt / self.radius) * v_mid, phi - half, phi + half)  # φ_face − φ_d, φ_d kept on the sphere
         w = self._sign * v  # index direction
         up_is_lo = w >= 0  # upwind cell k − 1
         dsig = self._dsig
         dsig_up = xp.where(up_is_lo, dsig[self._up_lo], dsig[self._up_hi])
-        c = self._sign * (xp.sin(phi) - xp.sin(phi_d)) / dsig_up
+        # sin φ_face − sin φ_d as a product: their difference would lose digits in slow winds
+        swept = 2.0 * xp.cos(phi - 0.5 * turned) * xp.sin(0.5 * turned)
+        c = self._sign * swept / dsig_up
         return xp.where(self._pole, 0.0, c)

@@ -233,3 +233,14 @@ def test_latlon_courant_y_converges_at_polar_faces(sampling):
     orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
     assert np.all(orders > 1.5), (errs, orders)
     assert errs[-1] < 5e-6, errs
+
+
+def test_latlon_courant_y_keeps_its_digits_in_slow_winds():
+    """At 1e-6 m/s the swept area is v·Δt·cos φ/a to 1e-10 of itself. Taken as a difference of two sines it was off by
+    4e-6 of itself, and NumPy and JAX then disagreed next to the pole."""
+    g = LatLonGrid.from_sampling("gl", 32)
+    v, dt = 1e-6, 600.0
+    c = g.courant_y(np.full((g.nlat + 1, 1), v), dt)[1:-1, 0]
+    dsig = np.abs(np.diff(np.sin(g.lat_edges)))
+    upwind = dsig[1:] if g._sign * v < 0 else dsig[:-1]
+    np.testing.assert_allclose(c, g._sign * v * dt / g.radius * np.cos(g.lat_edges[1:-1]) / upwind, rtol=1e-8)
