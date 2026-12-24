@@ -87,6 +87,13 @@ def test_filament_scaled():
     assert lf[-1] == 0.0  # 0.1 + 0.5*0.9 = 0.55 < 0.9
 
 
+def test_filament_ignores_rounding_at_the_threshold():
+    """The lowest threshold is the bells' background, so a loss of 1e-16 there is rounding; 1e-9 is a real loss."""
+    q0, area = _cosine_bells_l32()
+    np.testing.assert_array_equal(filament_lf(q0 - 4e-16, q0, area, TAUS), 100.0)
+    assert filament_lf(q0 - 1e-9, q0, area, [0.1])[0] < 50.0
+
+
 def test_filament_empty_reference_is_nan():
     lf = filament_lf(np.ones(3), np.zeros(3), np.ones(3), [0.5])
     assert np.isnan(lf[0])
