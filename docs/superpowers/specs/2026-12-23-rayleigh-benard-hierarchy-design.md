@@ -302,7 +302,7 @@ Four traps found on the way:
   lower and a free-slip upper plate; with two no-slip plates it is 2.53×10⁴.
 - *Rain limits the step more than 2.5 τ says.* Rain at the rate (q − q_s)/τ also warms the air and so raises q_s, and the excess decays at (1 + αγq_s)/τ. The limit
   is 2.5 τ/(1 + αγq_s): 1.6 τ for γ = 0.19 and 1.2 τ for γ = 0.38 at q_s = 1. Above it q jumps across saturation at every step but stays bounded, so neither the
-  budgets nor a check for infinities shows it. The prototype's onset runs used 2 τ, so the
+  budgets nor a check for infinities shows it. Diffusion damps in the same way, so the two rates add: Δt ≤ 2.5/(4 max(ν, κ)(1/Δx² + 1/Δy² + 1/Δz²) + (1 + αγq_s)/τ). The prototype's onset runs used 2 τ, so the
   values first printed here, 1.543×10⁴ and 1.556×10⁴, came from an unstable step.
 - *The growth rate is curved in Ra.* Its zero, found on a straight line between Ra = 1.4×10⁴ and 1.8×10⁴, lies 181 too high, by linear theory (`onset.py`). With stable steps
   that put the model at 15609 and 15738 for 12 and 24 levels, moving away from the reference as the grid was refined. Between 1.5×10⁴ and 1.65×10⁴ the error is 26. The values in the
