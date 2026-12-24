@@ -204,6 +204,9 @@ of 3 and 10 scale heights the lowest eigenvalue of the matrix is 0.36–1.08 g/H
 
 ## 6. A discrete model can conserve both
 
+The principle is Simmons and Burridge's (1981, §3d–e): choose the pressure force so that angular momentum is conserved, then the thermodynamic equation so that energy is. They did it for the vertical differences of
+the shallow hydrostatic equations, with temperature as the variable. Here it covers the horizontal too, and the deep and non-hydrostatic equations, with entropy as the variable.
+
 Dubos and co-workers obtain energy conservation on a grid this way, and say that the discrete angular-momentum budget still has to be
 checked. This section adds that budget. Each statement below is about the discrete model in space, with time continuous.
 
@@ -736,4 +739,6 @@ and energy. Its curl form conserves energy exactly, and angular momentum for axi
 
 Quoted from the passages that concern angular momentum only: Toniazzo et al. (2020), Lora et al. (2015), Christie et al. (2024).
 
-Not read, known from its abstract and from Dubos et al. (2015): Dubos and Tort (2014), *Mon. Weather Rev.* 142. Morinishi (2010), *J. Comput. Phys.*, known by title.
+Dubos and Tort (2014), *Mon. Weather Rev.* 142, 3860–3880 (§§5, 7 and the appendices). Simmons and Burridge (1981), *Mon. Weather Rev.* 109, 758–766 (§§1–3).
+
+Not read: Morinishi (2010), *J. Comput. Phys.*, known by title.
