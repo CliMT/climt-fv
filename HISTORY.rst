@@ -28,6 +28,10 @@ Unreleased
   ``interface_mass``; and ``climt_fv.dycore.energy``: ``kinetic``,
   ``total_energy``, its derivatives ``slopes`` (``Slopes``) and
   ``balanced_heights``.
+* **Added** — ``climt_fv.dycore.model``, the dycore in time: ``tendency``, the
+  Wicker-Skamarock RK3 ``step``, the time-step limit ``max_stable_dt`` and the
+  run loop ``run``; and ``climt_fv.dycore.budgets`` with ``totals`` and
+  ``Totals``.
 * **Added** — ``climt_fv.dycore.motion.motion``, the rates of change by adiabatic
   motion on squares or hexagons, hydrostatic or not, for any of the schemes:
   mass, water, momentum and energy are exact in space.
