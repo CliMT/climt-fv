@@ -19,6 +19,14 @@ def test_counts_and_missing_runs():
     text = build_report(records)
     assert f"| **all** | {len(records) - 1} | 1 | 0 |" in text
     assert "- 1f at 1.5°, CN 0.2" in text and "- 1a at 0.125°, CN 1.2" not in text
+    assert "- 3 at 1.25°\n" in text and "- 2b at 0.5°\n" in text
+
+
+def test_the_days_of_the_chemistry_test_are_kept_apart():
+    bars = load_bars(suite="3")
+    records = [{"bar": asdict(b), "ours": 0.0, "verdict": "pass", "cmax": {"x": 1.0, "y": 0.4}} for b in bars]
+    assert summary(records)["3"] == {"pass": 8}
+    assert "| linf | 12 d | 1.25 | – | 0 |" in build_report(records)
 
 
 def test_a_repeated_run_replaces_the_earlier_one():

@@ -8,7 +8,7 @@ rule says where the code goes when it is. The climt adapter follows
 ## Layers and imports
 
 ```
-apps:     shallow_water   lcs (on shallow_water's public API)   dycore
+apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   filters (polar)   planet
 core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity
 ```

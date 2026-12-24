@@ -151,6 +151,7 @@ A diagnostic whose check fails blocks every comparison that uses it.
 
 ## 7. Decisions and calls to check
 
+- Settled 2026-12-24 by the user: the filament score ℓ_f counts cells within 1e-12 below a threshold as reaching it. The lowest threshold, 0.10, is the bells' background, where rounding of about 1e-16 decided the score.
 - Settled 2026-12-13 by the user: vendor the CAM-FV files (after the builder confirms the GMD licence allows it) rather than fetch them; the terminator supplement was downloaded and holds no CAM-FV numbers (§5.3, suite 3).
 - Calls made in this document after the builder review, for the user to check: the fixed configuration (§5.2), the time-step rule including 1800 s for DCMIP (§5.2), κ reported rather than gated (§5.3, §5.4), the 1b replacement bar, the φ column reading (§5.3), and the ℓ_o tolerance (§5.4).
 

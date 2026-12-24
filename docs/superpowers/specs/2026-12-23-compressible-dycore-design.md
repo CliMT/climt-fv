@@ -4,7 +4,7 @@
 with small prototypes (numbers marked *measured* below). Covers every phase. Phase 0 has two implementation plans
 that run in parallel: the refactors (`docs/superpowers/plans/2026-12-23-dycore-phase-0-groundwork.md`) and the
 numerics hooks with CI (`docs/superpowers/plans/2026-12-23-dycore-phase-0-numerics-hooks.md`). Both are built and
-merged on this branch; CI has not run on GitHub yet (§10 has the record). Each later phase gets its own spec section
+merged, with CI green (§10 has the record). Each later phase gets its own spec section
 review and plan when it starts.
 
 **Readers:** whoever plans and builds a phase, and anyone wiring the dycore into climt.
@@ -105,6 +105,11 @@ with the pressure gradient and the mass fluxes). These factors are ratios of the
 the eigenvalues of `cgrid`'s divergence of the gradient, not from a model run. The 1/57 in an earlier version is the Δx
 ratio for rows 2° apart with the first 1° from the pole, which is `dh` at L = 45. A quasi-uniform grid (HEALPix as 12 panels, climt-fv design §4.1, or a cubed sphere) needs non-orthogonal vector momentum and is phase 9.
 
+[What each horizontal grid can conserve](../../horizontal_grids.md) derives the energy and angular-momentum budgets of
+latitude–longitude, hexagonal and cubed-sphere grids. Hexagons are orthogonal, so they do not need the non-orthogonal
+momentum above. The page also shows that carrying angular momentum with plain averages fails next to the poles, and how
+to repair it.
+
 The alternative of starting on a quasi-uniform grid was dropped: it would put the hardest numerics (non-orthogonal
 C-grid momentum) in front of every equation-set question.
 
@@ -117,6 +122,9 @@ C-grid momentum) in front of every equation-set question.
 | (c) | Inside climt | Pulls sympl and Fortran into the numerics' test loop; breaks standalone and Pyodide use; climt's `_components` are physics, not dycores (GFS already lives outside). |
 
 ## 5. The equations (structure fixed here, details in phase 1)
+
+*Phase 1's draft is `2026-12-23-dycore-equation-set.md`. Once approved it replaces this section where they differ; its §11
+lists the differences.*
 
 Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
 
@@ -134,7 +142,8 @@ Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
 metric terms, and g = g₀a²/r²; with `deep=False`, r = a and g = g₀ everywhere. On a mass coordinate the height of an
 η surface depends on the temperature below it, so r is strictly r(λ, φ, η, t). **Decided 2026-12-23 (maintainer), for
 now: r = a + z(η), a profile built once from a reference state and held fixed through the run.** The geopotential still
-evolves; only the metric and Coriolis terms and g(r) use the profile. `nonhydrostatic` turns on the
+evolves; only the metric and Coriolis terms and g(r) use the profile. *(The equation-set draft proposes the true radius
+instead, for the reasons in `docs/dycore_equations.md`.)* `nonhydrostatic` turns on the
 w equation (WRF's δ = 1); with `False`, the vertical momentum balance is hydrostatic (HPE) or quasi-hydrostatic
 (QHE, when `deep`). The switches multiply terms; there is no second code path.
 
@@ -453,16 +462,20 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
   9.8 AU/r² for the streamfunction cos³φ cos 3λ. It is bounded and does not grow with L (on `gl` it can). A model that
   needs explicit diffusion near the poles will need another form.
 - *Polar filter.* On a C-grid v lives on the cell edges (nlat + 1 rows), so the filter works at `lat_edges` as well as
-  at the row centres. Filter the momentum tendencies (or the pressure gradient) and the mass fluxes U and V, and return
-  the filtered fluxes from `fast_step`.
+  at the row centres. Filter the momentum tendencies, as mass × acceleration, and the velocity before it is multiplied by
+  the mass, and return from `fast_step` the mass fluxes made with it.
   - Why both: the square of a gravity wave's frequency is a product of the gradient and the divergence, so filtering one
     of them leaves √σ. *Measured*, largest frequency on `dh` at L = 90 for unit radius and wave speed: 6530 unfiltered,
     725 with the mass tendency or the mass fluxes alone, 138 with both.
   - Why the fluxes and not the mass tendency: a filtered mass tendency is no longer the divergence of the flux that
     moves the tracers. *Measured* in linear gravity waves on `dh` (L = 32, 20 steps): a uniform tracer departs from 1 by
     4.4×10⁻³ near the pole, against 2.4×10⁻¹⁵ with filtered fluxes.
-  - Energy: the filter removes variance from the field it is applied to. Applied to a tendency or a flux it gives no
-    such guarantee for the energy, so the energy budget has to be measured with the filter on.
+  - Energy and angular momentum: filtering mass × acceleration keeps each row's sum, so there is no torque; filtering the
+    acceleration does not. Energy can then be exact in space. In time it still drifts at the order of the scheme.
+  - Why the velocity and not the mass flux (the maintainer's choice, 2026-12-24): energy is exact without returned heat.
+    The price is a step that falls as the square of the spacing when wind crosses the pole. Filtering the mass flux
+    avoids that only if entropy, and probably all that the flux carries, is filtered too (equation set §6;
+    `docs/sphere_gate.md`, section 3).
 
 Divergence damping and the polar filter are the only numerical terms added to the dynamics by default; both are
 configuration fields.
@@ -514,8 +527,7 @@ wave speeds converge at second order; the polar filter scales each zonal wavenum
 conserves each row's mean to round-off; CI is green on a pull request.
 
 *Record, 2026-12-23.* Everything in the list above except its last item, which is not part of this phase, is built and
-merged on `design/compressible-dycore`. The gate has one open item: CI has not run on GitHub, which needs the
-maintainer's pull request. Until it is green there, phase 0 is not complete.
+merged to `main` through the maintainer's pull request (CliMT/climt-fv#1), with CI green.
 
 | Gate item | Result |
 |---|---|
@@ -543,7 +555,7 @@ What turned out different from the design, or was settled while building:
 Still open before phase 4's gate: the validation suite's merge and the split-step drift (last item of the list).
 
 **Phase 1: equation-set spec (S, written).** Write the four models in the total-mass coordinate as one system with
-the two switches, the mixture thermodynamics and the mass sink (§5). Read Wood & Staniforth (2003) in full; White
+the two switches, the mixture thermodynamics and the mass sink (§5). Wood & Staniforth (2003), White
 et al. (2005) and Pierrehumbert & Ding (2016) are read. Choose staggering, momentum form, energy variable and the
 conservation targets with bounds. Gate: sympy tests that each switch setting reduces to the published equations
 (White et al.'s, and Wood & Staniforth's for NHD), that q → 0 gives the dry set, and the user approves the spec.
@@ -559,6 +571,8 @@ mass loss equals the integrated sink to round-off and the energy and momentum bu
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
+- *Thickness at corners.* Average h to corners by cell area, not plainly as the Cartesian model does. With the plain mean, thin layers under
+  a zonal jet are unstable: *measured* 0.15–1.3 per day for layers of 100 m to 1 m at 24 rows and 30 m/s (`docs/sphere_gate.md`, section 5).
 - *Traced radius.* `CGridMetrics` will need a way to scale the metrics of a grid of radius 1 by a traced radius: r for
   the lengths, r² for the areas.
 - *q at the poles.* With the enstrophy scheme, h averaged to a polar corner with `existing=True` differs by longitude
@@ -603,7 +617,8 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
 
 **Risks, largest first**
 1. No split-explicit FV implementation of the deep non-hydrostatic equations in a total-mass coordinate that I
-   could find. Phase 7 is research; NHD HOMME is the check.
+   could find. Phase 7 is research; NHD HOMME is the check. *Found in phase 1:* GMCORE (Cui et al. 2026, GMD 19, 10533) is
+   close, on a latitude–longitude C grid in a dry-mass coordinate, and is a second check.
 2. Discrete angular-momentum conservation. The vector-invariant form gives energy and PV properties; angular
    momentum needs its own choice in phase 1.
 3. Polar-filter cost above about 1° (`dh` has twice as many rows to filter as `gl`, §8); beyond that phase 9 becomes
@@ -614,7 +629,8 @@ phase 2 can shrink to the hydrostatic slice tests. Phase 0 is the same either wa
    for phase 2's sink slice to answer early.
 6. The fixed radius profile (§5). Its error is the departure of an η surface's height from the profile, over r: small on
    Earth, perhaps not on a hot Jupiter, whose day and night sides differ in thickness. Phase 8 measures it there. Moving
-   to an evolving r would make every horizontal metric a 3-D field that changes each step.
+   to an evolving r would make every horizontal metric a 3-D field that changes each step. *Found in phase 1:* it costs one
+   3-D factor on the winds, and the draft equation set uses the evolving r.
 7. `LatLonGrid`'s winds and Courant numbers are being rewritten on `feature/validation-suite` (uncommitted there on
    2026-12-23). Phase 0 adds to `latlon.py` without touching those methods, so that the two merge.
 

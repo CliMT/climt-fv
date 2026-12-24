@@ -11,7 +11,7 @@ LAYERS = {
     **dict.fromkeys(["_xp", "reconstruct", "limiters", "flux", "transport", "integrate", "grids", "stencil",
                      "positivity"], "core"),
     **dict.fromkeys(["driver", "cgrid", "filters", "planet", "tridiagonal"], "models"),
-    **dict.fromkeys(["shallow_water", "lcs", "dycore"], "apps"),
+    **dict.fromkeys(["shallow_water", "lcs", "benard", "dycore"], "apps"),
 }
 
 
