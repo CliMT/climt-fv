@@ -8,22 +8,31 @@ import numpy as np
 
 from validation.diagnostics import filament_lf, normalised_norms, phi_extrema
 from validation.mixing import NAMES, mixing_diagnostics
+from validation.reference import load_bars
 from validation.run import Run2D, run_2d
 
 TRACERS = {"1a": ("gaussian_hills",), "1b": ("cosine_bells",), "1c": ("cosine_bells",), "1d": ("slotted_cylinders",),
            "1e": ("cosine_bells", "correlated_cosine_bells"), "1f": ("cosine_bells",)}
 UNTIL = {"T": 1.0, "T/2": 0.5}
-# Runs that share a flow, grid, step and end time carry their tracers together.
-SHARED = {("nondivergent", 1.0): ("gaussian_hills", "cosine_bells"),
-          ("nondivergent", 0.5): ("cosine_bells", "correlated_cosine_bells", "slotted_cylinders"),
-          ("divergent", 1.0): ("cosine_bells",)}
+
+
+def _physics(bar):
+    return bar.test == "1f", bar.resolution_deg, bar.cn, bar.variant, bar.time
+
+
+@functools.lru_cache
+def _tracers():
+    """The tracers that the bars need for each flow, grid, step and end time: they are carried together."""
+    needed = {}
+    for bar in load_bars(suite="1"):
+        needed.setdefault(_physics(bar), set()).update(TRACERS[bar.test])
+    return {key: tuple(sorted(names)) for key, names in needed.items()}
 
 
 def config(bar) -> Run2D:
-    flow = "divergent" if bar.test == "1f" else "nondivergent"
-    until = UNTIL[bar.time]
-    return Run2D(case="lauritzen2014", flow=flow, dlambda_deg=bar.resolution_deg, cn=bar.cn, variant=bar.variant,
-                 until=until, tracers=SHARED[flow, until])
+    return Run2D(case="lauritzen2014", flow="divergent" if bar.test == "1f" else "nondivergent",
+                 dlambda_deg=bar.resolution_deg, cn=bar.cn, variant=bar.variant, until=UNTIL[bar.time],
+                 tracers=_tracers()[_physics(bar)])
 
 
 run = functools.lru_cache(maxsize=2)(run_2d)

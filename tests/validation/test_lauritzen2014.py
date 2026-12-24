@@ -71,6 +71,7 @@ def test_every_bar_has_a_runnable_configuration_that_is_run_once():
     assert len(set(configs)) == 21
     for bar, cfg in zip(BARS, configs):
         assert set(suite.TRACERS[bar.test]) <= set(cfg.tracers)
+        assert bar.resolution_deg >= 0.5 or cfg.tracers == ("gaussian_hills",)  # nothing carried in vain
         _check_config(cfg)  # raises if the grid or the steps do not exist
     small = suite.Run2D("cache", "nondivergent", 360 / 63, 1.2, "sp", 0.0, ("cosine_bells",))
     assert suite.run(small) is suite.run(small)
