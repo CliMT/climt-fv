@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
+  with ``Planet.earth`` and ``Planet.diluted`` (vapour with the constants of dry
+  air).
+* **Added** — ``climt_fv.dycore`` (experimental) with
+  ``climt_fv.dycore.thermo``, the thermodynamics of dry air, vapour and
+  condensate: ``mixture``, ``sigma``, ``pressure_temperature``,
+  ``balanced_temperature``, ``latent_heat``, ``enthalpies`` and ``gibbs``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
