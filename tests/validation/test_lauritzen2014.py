@@ -14,7 +14,7 @@ import pytest
 from validation import lauritzen2014 as suite
 from validation.build_camfv import suite1_rows
 from validation.reference import REFERENCE_DIR, judge, load_bars
-from validation.run import append_result, results_path
+from validation.run import _check_config, append_result, results_path
 
 ROOT = Path(__file__).resolve().parents[2]
 BARS = load_bars(suite="1")
@@ -64,6 +64,16 @@ def test_mixing_is_zero_for_a_perfect_scheme_and_not_for_a_blurred_one():
     assert suite.ours(bar, out) < 1e-15
     out["fields"] = {k: 0.5 * (q + np.roll(q, 1, axis=-1)) for k, q in out["initial"].items()}
     assert suite.ours(bar, out) > 1e-4
+
+
+def test_every_bar_has_a_runnable_configuration_that_is_run_once():
+    configs = [suite.config(bar) for bar in BARS]
+    assert len(set(configs)) == 21
+    for bar, cfg in zip(BARS, configs):
+        assert set(suite.TRACERS[bar.test]) <= set(cfg.tracers)
+        _check_config(cfg)  # raises if the grid or the steps do not exist
+    small = suite.Run2D("cache", "nondivergent", 360 / 63, 1.2, "sp", 0.0, ("cosine_bells",))
+    assert suite.run(small) is suite.run(small)
 
 
 @pytest.mark.parametrize("bar", list(_params()))

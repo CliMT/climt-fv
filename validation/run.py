@@ -89,7 +89,7 @@ def grid_L(dlambda_deg: float) -> int:
     return L
 
 
-@dataclass
+@dataclass(frozen=True)
 class Run2D:
     """One 2-D configuration. ``case`` is a label carried into the results
     (e.g. "1a"); ``flow`` is "nondivergent" (LSPT2012 eqs. 18-19) or
