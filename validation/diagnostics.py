@@ -54,6 +54,9 @@ def phi_extrema(q, q0):
     return (float(np.min(q)) - lo) / (hi - lo), (float(np.max(q)) - hi) / (hi - lo)
 
 
+THRESHOLD_ROUNDING = 1e-12  # far above the rounding of a run (some 1e-16), far below any error of the schemes
+
+
 def filament_lf(q, q0, area, taus):
     """Filament preservation diagnostic, LSPT2012 eqs. (27)-(30):
 
@@ -62,11 +65,14 @@ def filament_lf(q, q0, area, taus):
 
     Where A(τ, q0) = 0, eq. (30) sets ℓ_f = 0; we return NaN instead so that an
     undefined value cannot be mistaken for total filament loss.
+
+    Cells within ``THRESHOLD_ROUNDING`` below τ count as reaching it. The test's lowest threshold, 0.1, is also the
+    background value of its cosine bells, where the last digit of a run would otherwise decide the score.
     """
     q, q0 = _f64(q), _f64(q0)
     a = np.broadcast_to(_f64(area), q0.shape)
     out = np.empty(len(taus))
-    for i, t in enumerate(np.asarray(taus, dtype=np.float64)):
+    for i, t in enumerate(np.asarray(taus, dtype=np.float64) - THRESHOLD_ROUNDING):
         a0 = np.sum(a[q0 >= t])
         out[i] = 100.0 * (np.sum(a[q >= t]) / a0) if a0 > 0.0 else np.nan
     return out

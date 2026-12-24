@@ -14,6 +14,8 @@ python -m validation.report validation/results/<commit>.json
 - A plain `pytest`, and any `-m` that does not name these markers, leaves the comparisons out.
 - A pass means at least as good as CAM-FV's number, to 1 part in 1000. **A failure is a result, not a broken test:** it is
   never marked as expected and never fixed by changing the bar.
+- The filament score counts cells within 1e-12 below a threshold as reaching it. The lowest threshold, 0.10, is also the
+  background value, so rounding would decide it otherwise.
 - Results go to `validation/results/<commit>.json`, or `<commit>-dirty.json` if the tree has uncommitted changes. Several
   processes can write to one file.
 - The numbers in `reference/camfv.csv` are built from CAM-FV's files by `python -m validation.build_camfv`; none is typed.
