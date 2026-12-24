@@ -8,7 +8,8 @@ One call makes one run and appends one JSON line to debug_data/benard/results.js
 
 A run spins up, averages in two halves, and then goes on for 5 time units twice, with the step dt and with dt/2, for the
 error of the time step in the energy. If the wind outgrows the step, all of it starts again with half the step, at most
-three times; then the line says that the run failed. --quick makes a tiny run that tests the script and nothing else.
+three times; then the line says that the run failed. --quick makes a tiny run that tests the script and nothing else,
+and writes to quick.jsonl.
 """
 
 import argparse
@@ -30,9 +31,11 @@ import numpy as np  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)
 
-from climt_fv.benard import budget, cases, kinetic_energy, max_stable_dt, run  # noqa: E402
+from climt_fv import CartesianGrid, mol_tendency  # noqa: E402
+from climt_fv.benard import budget, cases, kinetic_energy, max_stable_dt, run, tendency  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+RESULTS = ROOT / "debug_data" / "benard"
 RESTARTS = 3
 
 
@@ -55,6 +58,40 @@ RUNGS = {
 }
 
 
+def loss_by_direction(state, config):
+    """The rate at which the face values of the winds take out kinetic energy as they are carried along z, and along x
+    and y. The two add up to the ``scheme_loss`` of ``tendency``.
+
+    Each is the wind times what the transport in that direction takes from it more than with "centred2". The parts of
+    "centred2" move kinetic energy, but in sum take out none."""
+    xp = jax.numpy
+    nz, ny, nx = config.shape
+    periodic = (False, True, True)
+    cells = CartesianGrid(config.shape, config.spacing, periodic)
+    winds = [wind / d for wind, d in zip((state.w, state.v, state.u), config.spacing)]          # along z, y and x
+
+    def between_levels(c):
+        end = xp.zeros_like(c[..., :1, :, :])
+        return xp.concatenate([end, (c[..., :-1, :, :] + c[..., 1:, :, :]) / 2, end], axis=-3)
+
+    # Every component on its own cells, with the winds averaged to their faces.
+    moved = [(c, cells, [(xp.roll(wind, 1, axis) + wind) / 2 for wind in winds])
+             for c, axis in ((state.u, -1), (state.v, -2))]
+    if not config.hydrostatic:                                    # w is not in the kinetic energy of that model
+        levels = CartesianGrid((nz + 1, ny, nx), config.spacing, periodic)
+        moved.append((state.w, levels, [between_levels(wind) for wind in winds]))
+
+    def loss(axis):
+        def rate(c, grid, wind, scheme):
+            return mol_tendency(c, 1.0, [wind], grid, axes=[axis], scheme=scheme)[0]
+
+        return sum(xp.sum(c * (rate(c, grid, across[axis], "centred2")
+                               - rate(c, grid, across[axis], config.momentum_scheme)), axis=(-3, -2, -1))
+                   for c, grid, across in moved) / (nz * ny * nx)
+
+    return loss(-3), loss(-2) + loss(-1)
+
+
 def _gained(name, before, after):
     return float(getattr(after.ledger, name) - getattr(before.ledger, name))
 
@@ -70,6 +107,12 @@ def measure(config, params, state, steps, spin_up, average, last):
     halves = [advance(begin, average // 2, steps, save_every=steps)]
     halves.append(advance(halves[0].state, average // 2, steps, save_every=steps))
     middle, end = (half.state for half in halves)
+    on_the_way = jax.tree.map(lambda *a: jax.numpy.concatenate(a), *(half.snapshots for half in halves))
+    rates, parts = jax.jit(lambda states: (tendency(states, config, params).ledger, loss_by_direction(states, config)))(
+        on_the_way)
+    gap = float(abs(sum(parts) - rates.scheme_loss).max() / rates.friction.max())
+    if gap > 1e-12:
+        raise RuntimeError(f"the losses by direction miss the loss to the scheme by {gap:.1e} of friction")
 
     def ratio(before, after):
         return _gained("scheme_loss", before, after) / _gained("friction", before, after)
@@ -86,9 +129,12 @@ def measure(config, params, state, steps, spin_up, average, last):
         "unexplained_energy": [float(budget(end, after, config, params, last)["unexplained_energy"])
                                for after in finer],
         "friction": [_gained("friction", end, after) for after in finer],
-        # Means over the halves, and the smallest q, of the snapshots.
+        # From the snapshots: means over the halves; root mean squares of u, v and w; what the scheme takes out in z and
+        # in x and y, over friction; the smallest q.
         "kinetic_energy": [float(kinetic_energy(half.snapshots, config).mean()) for half in halves],
-        "min_q": min(float(half.snapshots.q.min()) for half in halves) if config.moist else None,
+        "rms_wind": [float(((wind**2).sum() / on_the_way.b.size)**0.5) for wind in on_the_way[:3]],
+        "loss_by_direction_over_friction": [float(part.sum() / rates.friction.sum()) for part in parts],
+        "min_q": float(on_the_way.q.min()) if config.moist else None,
     }
 
 
@@ -135,6 +181,8 @@ COLUMNS = {
     "Nu lower": lambda line: f"{line['nusselt_lower']:.3f}",
     "Nu work": lambda line: _number(line["nusselt_work"], ".3f"),
     "Nu friction": lambda line: _number(line["nusselt_friction"], ".3f"),
+    "its parts in z, in x and y": lambda line: _pair(line["loss_by_direction_over_friction"], "+.4f"),
+    "rms u, v, w": lambda line: _pair(line["rms_wind"], ".3g"),
     "kinetic energy, halves": lambda line: _pair(line["kinetic_energy"], ".2e"),
     "energy error/friction at dt, dt/2": lambda line: _pair(
         [error / friction for error, friction in zip(line["unexplained_energy"], line["friction"])], "+.1e"),
@@ -148,9 +196,9 @@ def table(lines):
     """The lines as a Markdown table: a dash for what a rung does not have, the message for a run that failed."""
     def key(line):
         return (list(RUNGS).index(line["rung"]), line["hydrostatic"], line["scheme"], line["limiter"] or "",
-                line["start"])
+                line["cells"], line["start"])
 
-    head = ["rung", "model", "scheme", "start", *COLUMNS, "dt", "restarts", "seconds"]
+    head = ["rung", "model", "scheme", "cells", "start", *COLUMNS, "dt", "restarts", "seconds"]
     rows = [head, ["---"] * len(head)]
     for line in sorted(lines, key=key):
         if "failed" in line:
@@ -158,7 +206,8 @@ def table(lines):
         else:
             measured = [content(line) for content in COLUMNS.values()]
         rows.append([line["rung"].removeprefix("boussinesq-"), "hydrostatic" if line["hydrostatic"] else "full",
-                     " ".join(filter(None, (line["scheme"], line["limiter"]))), str(line["start"]), *measured,
+                     " ".join(filter(None, (line["scheme"], line["limiter"]))), str(line["cells"]), str(line["start"]),
+                     *measured,
                      f"{line['dt']:.4f}", str(line["restarts"]), f"{line['seconds']:.0f}"])
     return "\n".join("| " + " | ".join(row) + " |" for row in rows)
 
@@ -173,18 +222,19 @@ def main(arguments=None):
     parser.add_argument("--start", type=int, default=0, help="another number is another draw of the initial noise")
     parser.add_argument("--quick", action="store_true", help="8 levels and a few time units")
     parser.add_argument("--table", action="store_true", help="print the results and run nothing")
-    parser.add_argument("--output", type=Path, default=ROOT / "debug_data" / "benard" / "results.jsonl",
-                        help="the file of the results (default: %(default)s)")
+    parser.add_argument("--output", type=Path, help="the file of the results (default: results.jsonl in "
+                        "debug_data/benard, or quick.jsonl with --quick)")
     options = parser.parse_args(arguments)
+    output = options.output or RESULTS / ("quick.jsonl" if options.quick else "results.jsonl")
     if options.table:
-        print(table(json.loads(line) for line in options.output.read_text().splitlines()))
+        print(table(json.loads(line) for line in output.read_text().splitlines()))
         return
     if not (options.rung and options.scheme):
         parser.error("give --rung and --scheme, or --table")
     line = stress(options.rung, options.scheme, options.limiter, options.hydrostatic, options.cells, options.start,
                   options.quick)
-    options.output.parent.mkdir(parents=True, exist_ok=True)
-    with options.output.open("a") as file:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("a") as file:
         file.write(json.dumps(line) + "\n")
     if "failed" in line:
         sys.exit(f"failed after {line['restarts']} restarts: {line['failed']}")

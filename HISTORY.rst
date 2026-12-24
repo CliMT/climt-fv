@@ -41,8 +41,8 @@ Unreleased
   between the plates.
 * **Added** — ``scripts/experiments/benard_stress_test.py`` runs dry or rainy
   convection with a scheme, hydrostatic or not, and prints a table of the
-  kinetic energy that each scheme takes out, the Nusselt numbers and the errors
-  of the budgets. ``docs/benard_hierarchy.md`` holds the table for six choices
+  kinetic energy that each scheme takes out (in z, and in x and y), the winds,
+  the Nusselt numbers and the errors of the budgets. ``docs/benard_hierarchy.md`` holds the table for six choices
   of scheme and says what it shows and what it does not.
 * **Added** — ``climt_fv.benard.cases.rainy``, two-dimensional moist convection,
   and the reference ``moist_critical_ra``.
