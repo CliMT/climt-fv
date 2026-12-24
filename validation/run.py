@@ -28,6 +28,7 @@ Results records go to ``validation/results/<short-sha>[-dirty].json``.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
@@ -287,9 +288,16 @@ def _to_json(obj):
 def append_result(record: dict, path: Path) -> None:
     """Append ``record`` to the JSON list in ``path`` (created with its parent
     directories if missing). NumPy scalars and arrays are stored as Python
-    numbers and lists. The file is replaced atomically."""
+    numbers and lists. The file is replaced atomically, under a lock, so runs
+    in several processes can share it."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _append(record, path)
+
+
+def _append(record, path):
     records = json.loads(path.read_text()) if path.exists() else []
     records.append(record)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")

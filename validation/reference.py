@@ -112,15 +112,13 @@ def judge(ours: float, bar: Bar) -> str:
         return "pass" if abs(ours) <= ZERO_TOL else "fail"
     if bar.better == "threshold":
         return "pass" if ours <= bar.value else "fail"
-    if bar.better == "toward100" and ours > 100.0:
-        return "fail"
     # Reduce to "smaller error is better": e = our error, e_ref = CAM-FV's error.
     if bar.better == "lower":
         e, e_ref = ours, bar.value
     elif bar.better == "magnitude":
         e, e_ref = abs(ours), abs(bar.value)
-    else:  # toward100
-        e, e_ref = 100.0 - ours, 100.0 - bar.value
+    else:  # toward100, from either side: CAM-FV's own values exceed 100 at most thresholds (spec §5.5)
+        e, e_ref = abs(100.0 - ours), abs(100.0 - bar.value)
     if kind == "rel":
         return "pass" if e <= e_ref + x * abs(e_ref) else "fail"
     if e < e_ref / x:
