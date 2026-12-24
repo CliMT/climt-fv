@@ -24,7 +24,8 @@ noise, except `centred2`, which has one; the dry ones hold one run each. Section
     scheme / friction = (wind speed × cell size / viscosity) × (a number set by the pattern of the wind on the grid)
 
 - In the full model the first factor is 10 in the dry box and 1.2 in the rainy one, and that is why the shares of the upwind-biased schemes are 5
-  to 7 times smaller with rain. In the hydrostatic model the slower wind is not enough: the pattern changes as well.
+  to 7 times smaller with rain. That holds for the total: along z and along x and y the pattern changes too, in opposite senses. In the
+  hydrostatic model the slower wind is not enough even for the total.
 - In dry air the hydrostatic model has a w four times faster than the full one, but that is not where its loss is. `upwind3` takes 26 of its 27 %
   while u and v are carried *along x and y*, by horizontal winds no faster than in the full model. Their pattern is rougher.
 
@@ -108,8 +109,8 @@ tell the one from the other.) The shares are sums of a computed term, not gaps, 
   full rainy case it takes 1.3 % in each of three runs and `upwind5` 1.0 to 1.1 %, but the halves of the runs overlap.
 - `upwind3` takes most in the full dry model. In the hydrostatic rainy one its share varies from 0.1 to 1.8 % from one half to another, so only
   "small" can be said.
-- The monotone limiter makes no difference that these runs can establish. It acts on b and q, not on the winds. In dry air the share is 0.4
-  points higher in the full model and 1.4 lower in the hydrostatic one, from one run each.
+- With `upwind3` the monotone limiter makes no difference that these runs can establish. It acts on b and q, not on the winds. In dry air the
+  share is 0.4 points higher in the full model and 1.4 lower in the hydrostatic one, from one run each.
 
 **A loss can be negative.** An upwind-biased face value is a centred one of higher order plus a part that damps. The centred part does work of
 either sign ([design](superpowers/specs/2026-12-23-rayleigh-benard-hierarchy-design.md), §8, and `loss_sign.py` there). In the hydrostatic rainy
@@ -138,7 +139,9 @@ weights of `weno5z` do not change when the wind is multiplied by a number. So fo
 
 - *Full model.* The wind is 12 times slower in the rainy case and ν 1.4 times smaller, so the first factor falls 8.5 times. The share of
   `upwind3` falls 6.7 times, that of `upwind5` 5.1 and that of `weno5z` 7.0. So the first factor alone more than accounts for the fall, and the
-  pattern takes some of it back.
+  pattern takes some of it back. That holds for the total only. For `upwind3`, w over ν falls 10.6 times but the part of the loss in z (next
+  table) only 4.1 times; the speed of u and v over ν falls 7.4 times but the part in x and y 18 times. So relative to the wind that carries, the
+  part in z is 2.6 times larger with rain and that in x and y 2.4 times smaller.
 - *Hydrostatic model.* The first factor falls 15 times, but the share of `upwind3` 56 times and that of `weno5z` 26 times, and the share of
   `upwind5` changes sign. No speed can change a sign, so the pattern has its part.
 
@@ -161,17 +164,22 @@ difference between them) / cell size. So it splits into what the scheme takes wh
 - **The fast w takes out little.** In the hydrostatic model the part in z is proportional to w at a fixed pattern of u and v (*identity*). With w
   four times faster than in the full model, it is still at most 1.5 % of friction.
 - **The loss is in x and y,** for every scheme, and there the winds that carry are u and v: 0.14 in the hydrostatic model, 0.17 in the full one.
-  At a fixed pattern this part would not grow, but it is four to ten times larger. So it is the pattern. (The full model's part includes w
-  carried along x and y. Without it the contrast is larger: next table.)
+  The part is four to ten times larger in the hydrostatic model. That does not compare like with like: loss and friction include those of w in
+  the full model and not in the hydrostatic one. For u and v alone, this loss over their friction is proportional to their speed at a
+  fixed pattern (*identity*), so it would not grow. In the cube of the next table it is 7 times larger, at the same speed of 0.14. So it is the
+  pattern.
 - **The energy put in, in the hydrostatic rainy case, also comes from x and y.** The part in z is positive for every scheme.
 
 **What is different in the pattern?** *Measured*, in the cube of section 4 with `upwind3`: the mean square difference of u and v between
-neighbouring cells, over their mean square.
+neighbouring cells, over their mean square. The value for x and y is the sum of two directions, that for z is one direction.
 
-| | neighbours in x and y | neighbours in z | loss from u and v alone in x and y; in z (% of friction) |
-|---|---|---|---|
-| full | 0.17 | 0.13 | 2.2; 2.9 |
-| hydrostatic | 0.76 | 0.04 | 26.0; 1.1 |
+| | neighbours in x and y | neighbours in z | loss from u and v alone in x and y; in z (% of all friction) | the same (% of the friction of u and v) |
+|---|---|---|---|---|
+| full | 0.17 | 0.13 | 2.2; 2.9 | 3.6; 4.8 |
+| hydrostatic | 0.76 | 0.04 | 26.0; 1.1 | 26.0; 1.1 |
+
+In the full cube u and v carry 61.5 % of the friction and w the rest. The friction of the hydrostatic model has no part of w (*identity*), so only
+the last column divides by the same thing in both rows: 26.0 against 3.6 is 7 times, where 26.0 against 2.2 would be 12.
 
 The hydrostatic winds are 4.6 times rougher along x and y and 3.4 times smoother along z. The loss of an upwind-biased scheme grows with such
 differences, and the two columns change in the same sense in both directions. *Conjecture:* this roughness is what makes the loss large, and it
@@ -211,14 +219,15 @@ the same equations from the same initial state; they differ in the faces next to
 
 ## 5. What a closed budget does not show: weak flow below onset
 
-Convection between no-slip plates starts at Ra = 1708. At Ra = 1600 a disturbance must die out. With centred faces it does. With upwind faces a
-weak flow stays, and the budgets close all the same.
+Convection between no-slip plates starts at Ra = 1708. At Ra = 1600 a disturbance must die out. With centred faces and no limiter it does. With
+upwind faces, or with the monotone limiter on centred ones, a weak flow stays, and the budgets close all the same.
 
-**The jump** (*identity*, while b is a straight line in z). Every face value is then exact, whichever side it is taken from, except on two faces:
-the first above the lower plate and the first below the upper one. Air that enters the cell at the plate through them brings the exact value. Air
-that leaves this cell carries the value of its centre, half a cell away: too warm at the lower plate, where the air rises, and too cold at the
-upper one, where it sinks. So the buoyancy force on these faces has an extra part, the drop of b over half a cell. It appears only when air
-leaves the plate, it always points along w, and it does not get smaller with w.
+**The jump** (*identity*, while b is a straight line in z). Centred face values are then exact. Those of the upwind-biased schemes are too,
+whichever side they are taken from, except on two faces: the first above the lower plate and the first below the upper one. Air that enters the
+cell at the plate through them brings the exact value. Air that leaves this cell carries the value of its centre, half a cell away: too warm at
+the lower plate, where the air rises, and too cold at the upper one, where it sinks. So the buoyancy force on these faces has an extra part, the
+drop of b over half a cell. It appears only when air leaves the plate, it always points along w, and it does not get smaller with w. The monotone
+limiter gives centred faces the same jump: it makes b uniform in the cell next to the plate, so that the air leaves with the value of the centre.
 
 **What it does** (*conjecture*, tested in part). A force along the motion that does not weaken with it can hold up a flow against friction,
 however weak that flow is. *Measured* on 16 levels: with `centred2` for b and `upwind3` for the winds the flow dies out as with `centred2` for
@@ -228,8 +237,12 @@ That it is the two faces next to the plates was not tested by exchanging them al
 The largest acceleration of w, for a roll of a given speed in the conducting state:
 
 ```python
-def acceleration(scheme, speed):
+from dataclasses import replace
+
+
+def acceleration(scheme, limiter, speed):
     config, params, state = cases.rolls(1600, wavenumber=3.117, levels=16, scheme=scheme)
+    config = replace(config, limiter=limiter)
     moving = run(state, config, params, 0.01, 1).state
     factor = speed / np.max(moving.w)
     straight = state.b.mean(axis=-1, keepdims=True) + 0 * state.b
@@ -237,9 +250,10 @@ def acceleration(scheme, speed):
     return np.max(abs(tendency(weak, config, params).w))
 
 
-assert acceleration("centred2", 1e-8) < 1.1e-4 * acceleration("centred2", 1e-4)         # follows the wind
-for scheme in ("upwind3", "upwind5", "weno5z"):
-    assert 0.006 < acceleration(scheme, 1e-4) < 0.008 and 0.006 < acceleration(scheme, 1e-8) < 0.008
+assert acceleration("centred2", None, 1e-8) < 1.1e-4 * acceleration("centred2", None, 1e-4)  # follows the wind
+for scheme, limiter in (("upwind3", None), ("upwind5", None), ("weno5z", None), ("centred2", "monotone")):
+    for speed in (1e-4, 1e-8):
+        assert 0.006 < acceleration(scheme, limiter, speed) < 0.008  # does not
 ```
 
 *Measured* kinetic energy, from a wave of 10⁻⁸ in b in the same rolls (too long to run here):
@@ -249,8 +263,10 @@ for scheme in ("upwind3", "upwind5", "weno5z"):
 | 16 | 4×10⁻²⁰, dying out | 3.6×10⁻⁶, growing | 4.95×10⁻⁶ at t = 600, levelling off |
 | 32 | 9×10⁻²¹, dying out | 7.9×10⁻⁹, growing | 8.98×10⁻⁹ at t = 400, levelling off |
 
-The flow is weak and shrinks fast with the spacing. But the onset of convection is not defined with upwind faces at small amplitude: compare with
-linear theory on centred ones.
+With the monotone limiter on 16 levels, `centred2` reaches 2.9×10⁻⁶ at t = 150 and `centred4` 3.6×10⁻⁶, both growing.
+
+The flow is weak and, with `upwind3`, shrinks fast with the spacing. But the onset of convection is not defined at small amplitude with upwind faces
+or with the monotone limiter: compare with linear theory on centred faces without a limiter.
 
 ## 6. Every run
 
@@ -275,7 +291,8 @@ RUNG is `boussinesq-dry` or `boussinesq-dilute`. The numbers are kept in `debug_
 cubes of sections 3 and 4 are `measure(*cases.box(ra, aspect=1), 65, 40, 40, 5)` with the script's `measure`, and with `hydrostatic=True` in
 `box` and 130 steps per time unit for the hydrostatic one. The prototype's is `python boussinesq_runs.py cube full upwind 1e6 .01`, and `cube
 hydrostatic`. The differences between neighbours are those of u and v in the snapshots of one more such run, and the loss from u and v alone is
-`loss_by_direction` of them with `hydrostatic=True` in the configuration. The rolls of section 5 ran with 29 and 104 steps per time unit on 16
+`loss_by_direction` of them with `hydrostatic=True` in the configuration; their friction is that in the ledger of `tendency`, configured in the same
+way. The rolls of section 5 ran with 29 and 104 steps per time unit on 16
 and 32 levels.
 
 | rung | model | scheme | cells | start | scheme/friction | its halves | Nu lower | Nu work | Nu friction | its parts in z, in x and y | rms u, v, w | kinetic energy, halves | energy error/friction at dt, dt/2 | heat error | water error | smallest q | dt | restarts | seconds |

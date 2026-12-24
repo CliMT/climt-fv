@@ -6,46 +6,37 @@ Unreleased
 ----------
 
 * **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
-  doubly periodic box: ``BoussinesqConfig``, ``divergence`` and ``project``, a
-  pressure projection (hydrostatic or not) that removes the divergence exactly
-  for the discrete operators.
-* **Added** — ``climt_fv.benard.tendency``, the dry Boussinesq equations, with
-  ``BoussinesqParams``, ``BoussinesqState``, ``BoussinesqLedger``,
-  ``kinetic_energy`` and ``potential_energy``. The ledger holds every term of
-  the heat and energy budgets, the kinetic energy lost to the face values
-  included, and the budgets close to round-off in space for every scheme.
-  ``BoussinesqConfig`` refuses ``weno5js``, which
-  needs an ``eps`` that the configuration does not hold.
-* **Added** — runs of the dry Boussinesq box: ``climt_fv.benard.step``,
-  ``max_stable_dt``, ``run`` (on the shared run loop; it refuses a step above
-  the stability limit and stops with the step's number when w outgrows it) and
-  ``budget``, which returns the heat and energy that the ledger leaves
-  unexplained and four Nusselt numbers. ``run`` says if the initial state is
-  not finite, and its errors are of the same type under ``jax.grad`` with
-  respect to the parameters. ``BoussinesqConfig`` raises ``ValueError`` naming
-  the field for a ``shape``, ``size``, ``slip``, ``hydrostatic`` or ``moist``
-  of the wrong type.
-* **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box``, and ``REFERENCES``,
-  growth rates, critical Rayleigh numbers and Nusselt numbers with their
-  sources, each a ``Reference``.
-* **Added** — moist convection in ``climt_fv.benard``, the Rainy-Benard model
-  of Vallis, Parker and Tobias (2019): with ``BoussinesqConfig(moist=True)`` a
-  dilute vapour q rains out above ``saturation`` and warms the air, and with
-  ``lower="bulk"`` a bulk formula replaces diffusion of b and q at the lower
-  plate. The limiter "positive" acts on q only. In moist air ``max_stable_dt``
-  limits the step to 2.5/(4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²) +
-  (1 + alpha gamma max(q_lower, q_upper))/tau), diffusion and condensation
-  together, and the error of ``run`` names the limits that a step exceeds.
-  ``budget`` returns ``unexplained_water``, and Nusselt numbers of b + gamma q,
-  for moist air; for dry air its Nusselt numbers now hold for any difference
-  between the plates.
+  doubly periodic box, hydrostatic or not, dry or with vapour that rains out,
+  the Rainy-Benard model of Vallis, Parker and Tobias (2019).
+  ``BoussinesqConfig`` holds the grid and the switches, ``BoussinesqParams``
+  the physical parameters. ``tendency`` returns a ``BoussinesqState`` whose
+  ``BoussinesqLedger`` has every term of the budgets of heat, water and energy,
+  the kinetic energy lost to the face values included; the budgets close to
+  round-off in space for every scheme. ``project`` removes the ``divergence``
+  of a wind exactly for the discrete operators. With ``lower="bulk"`` a bulk
+  formula replaces diffusion of b and q at the lower plate. The limiter
+  "positive" acts on q only, and the scheme ``weno5js`` is refused, because it
+  needs an ``eps`` that the configuration does not hold. Also ``step``,
+  ``saturation``, ``kinetic_energy`` and ``potential_energy``.
+* **Added** — ``climt_fv.benard.run``, on the shared run loop, and
+  ``max_stable_dt``. They raise ``ValueError`` naming a parameter that is out
+  of its range, and ``run`` one naming the limits that a step exceeds:
+  advection, and diffusion and condensation together. A wind that outgrows the
+  step, or a field that is not finite, stops the run with the step's number.
+  ``jax.grad`` with respect to the parameters works. ``budget`` returns the
+  heat, water and energy that the ledger leaves unexplained, and Nusselt
+  numbers, in moist air those of b + gamma q.
+* **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box`` and ``rainy``,
+  two-dimensional moist convection, and ``REFERENCES``, growth rates, critical
+  Rayleigh numbers and Nusselt numbers, each a ``Reference`` with its source.
 * **Added** — ``scripts/experiments/benard_stress_test.py`` runs dry or rainy
   convection with a scheme, hydrostatic or not, and prints a table of the
   kinetic energy that each scheme takes out (in z, and in x and y), the winds,
-  the Nusselt numbers and the errors of the budgets. ``docs/benard_hierarchy.md`` holds the table for six choices
-  of scheme and says what it shows and what it does not.
-* **Added** — ``climt_fv.benard.cases.rainy``, two-dimensional moist convection,
-  and the reference ``moist_critical_ra``.
+  the Nusselt numbers and the errors of the budgets.
+  ``docs/benard_hierarchy.md`` holds the table for six choices of scheme and
+  says what it shows and what it does not. Below the onset of convection a weak
+  flow remains with upwind faces, and with the limiter "monotone" on centred
+  ones: compare with linear theory on centred faces without a limiter.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is
@@ -98,6 +89,9 @@ Unreleased
   names, signatures and results (to round-off) are the same.
 * **Changed** — ``tests`` is a regular package, so ``tests.helpers`` imports
   even when another installed package also ships a ``tests`` package.
+* **Fixed** — ``climt_fv.flux.upwind_flux`` with one cell on a bounded axis
+  returns its two faces, which carry nothing. It returned an empty array, and
+  so did ``mol_tendency``. Results for two or more cells are the same.
 
 0.2.0
 -----

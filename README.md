@@ -16,7 +16,9 @@ Imports point down only: apps use models and core, models use core.
   including RK3 with acoustic sub-steps.
 - **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
   latitude-longitude grids; `climt_fv.filters`, the polar Fourier filter.
-- **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it. A compressible dynamical
+- **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it. `climt_fv.benard` is
+  Boussinesq convection between two plates, dry or with rain, hydrostatic or not, with closed budgets of heat, water and
+  energy; [its page](docs/benard_hierarchy.md) reports what each face scheme dissipates. A compressible dynamical
   core is [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet; its
   [equations](docs/dycore_equations.md) are derived and checked with sympy.
 
