@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 
 from validation.diagnostics import convergence_rate
@@ -22,11 +23,12 @@ TITLES = {
     "1d": "Slotted cylinders: overshoots at half a period",
     "1e": "Mixing between correlated tracers at half a period",
     "1f": "Divergent flow: cosine bells, one period",
+    "3": "Terminator chemistry: error of the total X + 2 X₂",
 }
 
 
 def _key(bar):
-    return bar["test"], bar["quantity"], float(bar["resolution_deg"]), bar["cn"], bar["variant"]
+    return bar["test"], bar["quantity"], float(bar["resolution_deg"]), bar["cn"], bar["variant"], bar["time"]
 
 
 def _line(*cells):
@@ -62,9 +64,12 @@ def build_report(records, name="") -> str:
     """The report as markdown."""
     latest, counts = _latest(records), summary(records)
     out = [f"# Comparison with CAM-FV {name}".rstrip(), "",
-           "Lauritzen et al. (2014), shape-preserving runs. Ours: `centred4` with the monotone limiter, Gauss–Legendre "
-           "grid of the nearest spacing, same number of steps. A pass is at least as good as CAM-FV's published number "
-           "to 1 part in 1000.", "", _line("test", "pass", "fail", "inconclusive"), _line(*["---"] * 4)]
+           "Tests 1a to 1f are those of Lauritzen et al. (2014) and test 3 that of Lauritzen et al. (2015), "
+           "against CAM-FV's shape-preserving runs. Ours: `centred4` with the monotone limiter, Gauss–Legendre "
+           "grid of the nearest spacing, same number of steps. A pass is at least as good as CAM-FV's published "
+           "number to 1 part in 1000. For test 3, whose numbers are read from a figure, it is better by a factor "
+           "of 1.25; within that factor is inconclusive.", "",
+           _line("test", "pass", "fail", "inconclusive"), _line(*["---"] * 4)]
     for test in sorted(counts):
         verdicts = (counts[test][v] for v in ("pass", "fail", "inconclusive"))
         out.append(_line(f"{test} {TITLES.get(test, '')}", *verdicts))
@@ -72,23 +77,24 @@ def build_report(records, name="") -> str:
     out.append(_line("**all**", *(total[v] for v in ("pass", "fail", "inconclusive"))))
     for test in sorted(counts):
         out += ["", f"## {test} {TITLES.get(test, '')}", "",
-                _line("quantity", "Δλ (°)", "CN", "ours", "CAM-FV", "verdict", "max zonal, meridional Courant number"),
-                _line(*["---"] * 7)]
+                _line("quantity", "time", "Δλ (°)", "CN", "ours", "CAM-FV", "verdict",
+                      "max zonal, meridional Courant number"),
+                _line(*["---"] * 8)]
         for key in sorted(k for k in latest if k[0] == test):
             r = latest[key]
             b, c = r["bar"], r["cmax"]
-            out.append(_line(b["quantity"], f"{b['resolution_deg']:g}", b["cn"], f"{r['ours']:.4g}",
-                             f"{b['value']:.4g}", r["verdict"], f"{c['x']:.2f}, {c['y']:.2f}"))
+            out.append(_line(b["quantity"], b["time"], f"{b['resolution_deg']:g}", "–" if b["cn"] is None else b["cn"],
+                             f"{r['ours']:.4g}", f"{b['value']:.4g}", r["verdict"], f"{c['x']:.2f}, {c['y']:.2f}"))
     rates = list(_rates(records))
     if rates:
         out += ["", "## Convergence rates (reported, not judged)", "",
                 "Least squares over the grids run, the same ones for both.", "",
                 _line("CN", "error", "grids", "ours", "CAM-FV"), _line(*["---"] * 5)]
         out += [_line(cn, q, n, f"{a:.2f}", f"{b:.2f}") for cn, q, n, a, b in rates]
-    missing = sorted({(b.test, b.resolution_deg, b.cn) for b in load_bars()
-                      if (b.test, b.quantity, b.resolution_deg, b.cn, b.variant) not in latest})
+    missing = sorted({(b.test, b.resolution_deg, b.cn) for b in load_bars() if _key(asdict(b)) not in latest})
     if missing:
-        out += ["", "## Not run", ""] + [f"- {t} at {dl:g}°, CN {cn:g}" for t, dl, cn in missing]
+        out += ["", "## Not run", ""] + [f"- {t} at {dl:g}°" + ("" if cn is None else f", CN {cn:g}")
+                                         for t, dl, cn in missing]
     return "\n".join(out) + "\n"
 
 

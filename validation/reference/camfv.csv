@@ -118,3 +118,11 @@ suite,test,quantity,resolution_deg,cn,variant,time,value,better,tolerance,source
 1,1f,linf,1.5,1.2,sp,T,0.121,lower,rel:1e-3,histogram/all.txt row 13 col 23 (div.gp)
 1,1f,phi_max,1.5,1.2,sp,T,-0.0888,magnitude,rel:1e-3,"histogram/all.txt row 13 col 24 (div.gp's labels of cols 24, 25 are swapped)"
 1,1f,phi_min,1.5,1.2,sp,T,-0.0313,magnitude,rel:1e-3,"histogram/all.txt row 13 col 25 (div.gp's labels of cols 24, 25 are swapped)"
+3,3,l2,1.25,,sp,3 d,0.00217,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1477.5"
+3,3,l2,1.25,,sp,6 d,0.00174,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1524.5"
+3,3,l2,1.25,,sp,9 d,0.00144,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1564.5"
+3,3,l2,1.25,,sp,12 d,0.00139,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 1571.5"
+3,3,linf,1.25,,sp,3 d,0.0863,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 699.5"
+3,3,linf,1.25,,sp,6 d,0.0499,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 815"
+3,3,linf,1.25,,sp,9 d,0.0303,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 920.5"
+3,3,linf,1.25,,sp,12 d,0.0335,lower,factor:1.25,"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row 899.5"
