@@ -36,7 +36,20 @@ Unreleased
   ``docs/benard_hierarchy.md`` holds the table for six choices of scheme and
   says what it shows and what it does not. Below the onset of convection a weak
   flow remains with upwind faces, and with the limiter "monotone" on centred
-  ones: compare with linear theory on centred faces without a limiter.
+  ones, unless ``extrapolate`` holds "b".
+* **Added** — ``walls="extrapolate"`` of ``face_value``, ``mol_tendency`` and
+  ``mol_step``: next to a wall the stencil stays, on values extrapolated
+  linearly beyond it, and the face values are second order. The default,
+  ``walls="lower_order"``, does what it did. With extrapolation the limiter's
+  bounds do not hold in the cells at the walls: do not use it for a tracer that
+  must not become negative. ``LatLonGrid`` refuses it along the latitudes,
+  which end at the poles. Also ``climt_fv.reconstruct.pad_extrapolated``, and
+  ``extrapolate`` of a grid's ``pad``.
+* **Added** — ``BoussinesqConfig.extrapolate``, the fields ("b", "q", "winds")
+  that use it next to the plates. ``("b",)`` removes the weak flow below the
+  onset of convection, with upwind faces and with the limiter "monotone", and
+  the growth rates then match linear theory. ``--extrapolate`` of
+  ``benard_stress_test.py`` does the same.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is

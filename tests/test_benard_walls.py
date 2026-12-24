@@ -80,6 +80,26 @@ def test_the_force_on_a_weak_flow_follows_the_wind(scheme, limiter):
 
 @pytest.mark.slow
 @pytest.mark.jax
+@both_models
+def test_growth_rates_match_linear_theory_on_upwind_faces(hydrostatic):
+    """With b extrapolated. The default faces miss them by 8 % in the full model, and by all of it in the other."""
+    config, params, state = cases.rolls(1e4, hydrostatic=hydrostatic, scheme="upwind3")
+    mean = state.b.mean(axis=-1, keepdims=True)
+    small = on_jax(state._replace(b=mean + 1e-5 * (state.b - mean)))
+    steps = int(np.ceil(1 / max_stable_dt(config, params)))
+
+    def rate(extrapolate):
+        chosen = replace(config, extrapolate=extrapolate)
+        before = run(small, chosen, params, 1 / steps, 5 * steps).state
+        after = run(before, chosen, params, 1 / steps, steps).state
+        return float(np.log(kinetic_energy(after, chosen) / kinetic_energy(before, chosen)) / 2)
+
+    reference = cases.REFERENCES["growth_hydrostatic" if hydrostatic else "growth_full"].value
+    assert abs(rate(("b",)) / reference - 1) < .01 < .05 < abs(rate(()) / reference - 1)
+
+
+@pytest.mark.slow
+@pytest.mark.jax
 @pytest.mark.parametrize("scheme, limiter", (("upwind3", None), ("centred2", "monotone")))
 def test_a_disturbance_below_onset_dies_out(scheme, limiter):
     """At Ra = 1600 < 1708. With the default faces it does not."""
