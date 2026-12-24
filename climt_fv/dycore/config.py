@@ -50,6 +50,8 @@ class DycoreConfig:
     ``shape`` is (nz, ny, nx) and ``spacing`` the distance between cell centres in m. ``lattice`` is "squares"
     (with ny = 1 a slice in x and height) or "hexagons". The schemes are those of ``reconstruct.SCHEMES`` except
     "weno5js". ``limiter`` is None or "monotone", and acts on entropy and water only, not on momentum.
+    It does not hold bounds in the layers next to the lid and the ground: the values beyond the ends are extrapolated
+    linearly, so an extremum there is not seen as one, and a dry end layer beside moist air can become negative.
     """
 
     shape: tuple

@@ -10,7 +10,8 @@ in space to round-off, for any face values:
   do work that no other term pays for. That work goes back to the layers beside it as heat.
 
 What does not hold: energy is exact in space only, not over a finite time step. The heat and the mixing by the face
-values change the entropy. Without a limiter water can become slightly negative. Equation set, section 6;
+values change the entropy. Water can become slightly negative: anywhere without a limiter, with one
+in the layers next to the lid and the ground. Equation set, section 6;
 docs/vertical_slice.md, sections 2 and 3.
 
 Fluxes are positive ahead and downward. "Interfaces" are the nz + 1 of the column, or without the ground nz.

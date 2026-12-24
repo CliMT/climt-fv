@@ -603,6 +603,9 @@ What departs from the plan or the design:
   (`docs/vertical_slice.md` §4). Choices: keep the bar, take another reference, or the dissipative form. (2) The energy not accounted for falls more than fivefold at
   half the step: 4.5 for rain. The sources are held over a step (§8), which is first order, so the ratio tends to 2. Choices: a bar that fits a first-order source, or
   evaluating the sources at every stage. Vapour that leaves passes by 1 %, for the same reason.
+- *The limiter at the lid and the ground: open, for the maintainer.* `limiter="monotone"` does not hold bounds in the two end layers, because the linear extrapolation beyond them hides an extremum there.
+  *Measured* (10 layers, overturning wind, 40 steps): a dry end layer beside air with q = 0.01 reaches q = −6.7×10⁻⁴ at the lid and −7.5×10⁻⁴ at the ground, as without the limiter; inside the column the bounds hold to
+  round-off. A cure changes results and must keep the second order that the extrapolation gives there. None was tried.
 
 Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
 times longer steps. The Rayleigh–Bénard box can start on this box.

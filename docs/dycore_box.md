@@ -177,7 +177,9 @@ assert abs(of_the_air - on_the_ground) < 1e-10
 **w momentum of arriving mass.** Rain and vapour from the ground carry no w of their own: mass that arrives takes the w it finds. So w momentum is not conserved, and the
 difference in kinetic energy goes to heat, of either sign.
 
-**Water** can become slightly negative without a limiter; `limiter="monotone"` acts on entropy and water.
+**Water** can become slightly negative. `limiter="monotone"`, which acts on entropy and water, prevents this inside the column **but not in the layers next to the lid and the ground**: the
+values beyond the ends are extrapolated linearly, so the limiter does not see a minimum or maximum there as one. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top layer beside air with a
+vapour mass fraction of 0.01 fell to −6.7×10⁻⁴ (−6.6×10⁻⁴ without the limiter), a dry lowest layer to −7.5×10⁻⁴ (−7.3×10⁻⁴); a step in the middle of the column stayed within its bounds to round-off.
 
 ## The limit of explicit sound
 
