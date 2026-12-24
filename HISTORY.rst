@@ -34,6 +34,15 @@ Unreleased
   scripts pass them.
 * **Added** — a GitHub Actions workflow: lint and the fast tests, with and
   without JAX, on pull requests; the slow tests daily and on demand.
+* **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over
+  each face, not its value at one point, and ``courant_x``, ``courant_y`` and
+  ``grids`` departure points interpolate the wind at higher order, also next to
+  the poles. In a non-divergent flow the air mass of the rows next to the poles
+  drifted by 48 % in 12 days at L = 32, and by more at higher resolution; it now
+  drifts by 1 % or less with 252 steps or more. Results on the sphere change.
+* **Added** — ``validation/``, comparisons with CAM-FV's published tracer
+  results for 2-D transport (not in the wheel): reference data, diagnostics, cases,
+  119 comparisons and a report. They run with ``pytest -m validation`` only.
 * **Changed** — ``shallow_water.run`` steps through ``climt_fv.driver.run``;
   its signature and results are the same. ``shallow_water.RunResult`` is now
   ``climt_fv.driver.RunResult``.

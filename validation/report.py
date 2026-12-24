@@ -1,0 +1,144 @@
+"""A markdown report, with figures, from one or more results files (spec 2026-12-13 §5.6).
+
+    python -m validation.report validation/results/<sha>.json [more.json ...]
+
+writes ``<sha>.md`` and its figures beside the first file. Bars without a result are listed, not left out.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+from validation.diagnostics import convergence_rate
+from validation.reference import load_bars
+
+TITLES = {
+    "1a": "Convergence: Gaussian hills, one period",
+    "1b": "Resolution at which the error of the cosine bells reaches 0.033",
+    "1c": "Filaments: area above each threshold at half a period, % of the initial area",
+    "1d": "Slotted cylinders: overshoots at half a period",
+    "1e": "Mixing between correlated tracers at half a period",
+    "1f": "Divergent flow: cosine bells, one period",
+}
+
+
+def _key(bar):
+    return bar["test"], bar["quantity"], float(bar["resolution_deg"]), bar["cn"], bar["variant"]
+
+
+def _line(*cells):
+    return "| " + " | ".join(str(c) for c in cells) + " |"
+
+
+def _latest(records):
+    """The last record of each bar: a repeated run replaces the earlier one."""
+    return {_key(r["bar"]): r for r in records}
+
+
+def summary(records) -> dict[str, Counter]:
+    """Verdicts per test."""
+    counts = {}
+    for r in _latest(records).values():
+        counts.setdefault(r["bar"]["test"], Counter())[r["verdict"]] += 1
+    return counts
+
+
+def _rates(records):
+    series = {}
+    for r in _latest(records).values():
+        b = r["bar"]
+        if b["test"] == "1a":
+            series.setdefault((b["cn"], b["quantity"]), []).append((b["resolution_deg"], r["ours"], b["value"]))
+    for (cn, quantity), points in sorted(series.items()):
+        if len(points) > 1:
+            dl, ours, theirs = zip(*sorted(points))
+            yield cn, quantity, len(points), convergence_rate(dl, ours), convergence_rate(dl, theirs)
+
+
+def build_report(records, name="") -> str:
+    """The report as markdown."""
+    latest, counts = _latest(records), summary(records)
+    out = [f"# Comparison with CAM-FV {name}".rstrip(), "",
+           "Lauritzen et al. (2014), shape-preserving runs. Ours: `centred4` with the monotone limiter, Gauss–Legendre "
+           "grid of the nearest spacing, same number of steps. A pass is at least as good as CAM-FV's published number "
+           "to 1 part in 1000.", "", _line("test", "pass", "fail", "inconclusive"), _line(*["---"] * 4)]
+    for test in sorted(counts):
+        verdicts = (counts[test][v] for v in ("pass", "fail", "inconclusive"))
+        out.append(_line(f"{test} {TITLES.get(test, '')}", *verdicts))
+    total = sum(counts.values(), Counter())
+    out.append(_line("**all**", *(total[v] for v in ("pass", "fail", "inconclusive"))))
+    for test in sorted(counts):
+        out += ["", f"## {test} {TITLES.get(test, '')}", "",
+                _line("quantity", "Δλ (°)", "CN", "ours", "CAM-FV", "verdict", "max zonal, meridional Courant number"),
+                _line(*["---"] * 7)]
+        for key in sorted(k for k in latest if k[0] == test):
+            r = latest[key]
+            b, c = r["bar"], r["cmax"]
+            out.append(_line(b["quantity"], f"{b['resolution_deg']:g}", b["cn"], f"{r['ours']:.4g}",
+                             f"{b['value']:.4g}", r["verdict"], f"{c['x']:.2f}, {c['y']:.2f}"))
+    rates = list(_rates(records))
+    if rates:
+        out += ["", "## Convergence rates (reported, not judged)", "",
+                "Least squares over the grids run, the same ones for both.", "",
+                _line("CN", "error", "grids", "ours", "CAM-FV"), _line(*["---"] * 5)]
+        out += [_line(cn, q, n, f"{a:.2f}", f"{b:.2f}") for cn, q, n, a, b in rates]
+    missing = sorted({(b.test, b.resolution_deg, b.cn) for b in load_bars()
+                      if (b.test, b.quantity, b.resolution_deg, b.cn, b.variant) not in latest})
+    if missing:
+        out += ["", "## Not run", ""] + [f"- {t} at {dl:g}°, CN {cn:g}" for t, dl, cn in missing]
+    return "\n".join(out) + "\n"
+
+
+def figures(records, stem: Path) -> list[Path]:
+    """Convergence and filament curves, ours over CAM-FV's; the paths written."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    latest, paths = _latest(records), []
+    colours = {0.2: "tab:blue", 0.8: "tab:green", 1.2: "tab:red"}
+    for test, panels, xlabel in (("1a", ("l2", "linf"), "Δλ (°)"), ("1c", (1.5, 0.75), "threshold")):
+        rows = [r for r in latest.values() if r["bar"]["test"] == test]
+        if not rows:
+            continue
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+        for ax, panel in zip(axes, panels):
+            field = "quantity" if test == "1a" else "resolution_deg"
+            for cn, colour in colours.items():
+                points = sorted((r["bar"]["resolution_deg"] if test == "1a" else float(r["bar"]["quantity"][3:]),
+                                 r["ours"], r["bar"]["value"])
+                                for r in rows if r["bar"][field] == panel and r["bar"]["cn"] == cn)
+                if points:
+                    x, ours, theirs = zip(*points)
+                    ax.plot(x, ours, "o-", color=colour, label=f"ours, CN {cn:g}")
+                    ax.plot(x, theirs, "x--", color=colour, label=f"CAM-FV, CN {cn:g}")
+            if test == "1a":
+                ax.set(xscale="log", yscale="log", title={"l2": "ℓ₂ error", "linf": "ℓ∞ error"}[panel])
+            else:
+                ax.axhline(100, color="grey", lw=0.8)
+                ax.set(title=f"filament area, {panel:g}°", ylabel="% of the initial area")
+            ax.set_xlabel(xlabel)
+            if ax.get_legend_handles_labels()[0]:
+                ax.legend(fontsize=8)
+        paths.append(stem.with_name(f"{stem.name}-{'convergence' if test == '1a' else 'filaments'}.png"))
+        fig.savefig(paths[-1], dpi=130)
+        plt.close(fig)
+    return paths
+
+
+def main(argv) -> Path:
+    files = [Path(a) for a in argv]
+    if not files:
+        raise SystemExit(__doc__)
+    records = [r for f in files for r in json.loads(f.read_text())]
+    out = files[0].with_suffix(".md")
+    images = "".join(f"\n![{p.stem}]({p.name})\n" for p in figures(records, files[0].with_suffix("")))
+    out.write_text(build_report(records, files[0].stem) + images)
+    return out
+
+
+if __name__ == "__main__":
+    print(main(sys.argv[1:]))

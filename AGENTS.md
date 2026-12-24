@@ -84,5 +84,5 @@ test-only twin of the old code.
 ```bash
 PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q -m "not slow"   # fast suite
 PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q                 # everything
-conda run -n climt-dev python -m flake8 climt_fv tests examples scripts    # lint
+conda run -n climt-dev python -m flake8 climt_fv validation tests examples scripts    # lint
 ```

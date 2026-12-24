@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_import_loads_no_jax_scipy_numba():
     code = ("import climt_fv, climt_fv.cgrid, climt_fv.driver, climt_fv.filters, sys; "
-            "print(sorted(m for m in ('jax','scipy','numba') if m in sys.modules))")
+            "print(sorted(m for m in ('jax','scipy','numba','validation','netCDF4','matplotlib') if m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code],
                          capture_output=True, text=True, check=True, cwd=REPO_ROOT).stdout.strip()
     assert out == "[]"
