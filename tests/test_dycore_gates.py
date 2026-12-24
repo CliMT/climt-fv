@@ -1,6 +1,11 @@
 """The dycore against a linear solution, air at rest over a hill, a density current and closed budgets.
 
-The bars and their sources are in docs/vertical_slice.md, section 4. ``-s`` shows the scores.
+The bars of the waves, the rest over a hill and the density current, with their sources, are in docs/vertical_slice.md,
+section 4: 1.25 x the prototype's error or wind, the published range of the front and the prototype's own front. Not
+there, and from elsewhere: the 5 % between hexagons and squares is a guess of the plan, which no prototype has run; the
+fronts that pin the density current are regression values, this package's own, not a benchmark; and the unaccounted
+energy falling more than 2 at half the step follows from the sources being held over a step (``model.step``), more
+than 5 being the plan's figure. ``-s`` shows the scores.
 """
 
 import functools
@@ -86,6 +91,7 @@ def test_waves_converge(nonhydrostatic):
 
 @pytest.mark.parametrize("nonhydrostatic", (True, False))
 def test_rest_for_three_hours(nonhydrostatic):
+    bar = .70 if nonhydrostatic else 1.03       # 1.25 x the prototype's largest wind, 0.56 and 0.82 m/s
     case = hill(10, nonhydrostatic=nonhydrostatic)
     config, planet, column, _ = case
     hour, _, _ = _advance(case, 3600.)
@@ -93,7 +99,7 @@ def test_rest_for_three_hours(nonhydrostatic):
     first, last = (float(jnp.abs(s.wind[0]).max()) for s in (hour, three))
     print(f"rest {'non' if nonhydrostatic else ''}hydrostatic: largest |u| {first:.3f} m/s after 1 h, "
           f"{last:.3f} after 3 h")
-    assert first < 1.1 and last < 1.1
+    assert first < bar and last < bar
     assert last < 1.2 * first
 
 
@@ -120,8 +126,16 @@ def test_density_current():
         assert abs(mass) < 1e-13
 
 
-@pytest.mark.xfail(strict=True, reason="15 289 m is the prototype's score with momentum faces that hold only the "
-                                       "dissipative part of upwind3; the package uses the whole of it")
+@pytest.mark.parametrize("spacing, position", ((400., 15433.), (200., 15479.)))
+def test_density_current_front_has_not_moved(spacing, position):
+    """A regression value, this package's own front, not a benchmark: the published range is too wide to see a
+    missing or doubled viscosity or another momentum scheme."""
+    assert abs(_density_current(spacing)[0] - position) < 20
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="15 289 m is the prototype's score with momentum faces that hold only the dissipative part "
+                          "of upwind3; the package uses the whole of it")
 def test_density_current_front_is_the_prototypes():
     assert abs(_density_current(200.)[0] - 15289) < 100
 
@@ -175,13 +189,15 @@ def _condensation(treatment):
 def test_prescribed_condensation_closes_the_budgets(treatment):
     unaccounted, budgets = _condensation(treatment)
     for error, column_mass in budgets:
-        assert abs(error) < 1e-12 * column_mass
+        assert abs(error) < 1e-12 * column_mass     # relative to the column's mass, not the sink: round-off
     assert abs(unaccounted[0]) > 2 * abs(unaccounted[1])       # held sources: first order in time, at least
 
 
 @pytest.mark.parametrize("treatment", (
-    pytest.param(raining_out, marks=pytest.mark.xfail(strict=True, reason="the design's held sources are first order; "
-                 "> 5 holds only while the third-order adiabatic error dominates")),
+    pytest.param(raining_out, marks=pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason="the design's held sources are first order; > 5 holds only while the third-order adiabatic error "
+               "dominates")),
     leaving))
 def test_energy_not_accounted_for_falls_fivefold(treatment):
     unaccounted, _ = _condensation(treatment)
