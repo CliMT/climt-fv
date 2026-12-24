@@ -15,7 +15,7 @@ import jax.numpy as jnp  # noqa: E402
 from climt_fv.dycore import motion as M  # noqa: E402
 from climt_fv.dycore.config import DycoreConfig  # noqa: E402
 from climt_fv.dycore.energy import balanced_heights, slopes  # noqa: E402
-from climt_fv.dycore.state import Column, DycoreState  # noqa: E402
+from climt_fv.dycore.state import Column, DycoreState, interface_mass  # noqa: E402
 from climt_fv.dycore.thermo import pressure_temperature, sigma  # noqa: E402
 from climt_fv.planet import Planet  # noqa: E402
 
@@ -79,7 +79,8 @@ def test_the_linear_growth_test_can_fail(layers):
         fluxes, _ = M._mass_fluxes(state, 0 * state.mass, config.geometry, column)
         carried = [M._transport(state.entropy, state.mass, fluxes, config)]
         p, T = pressure_temperature(state.mass, state.entropy, (), state.z[:-1] - state.z[1:], PLANET)
-        balanced, with_the_mass = M._exchange_of_heights(state, fluxes, carried, p, T, PLANET)
+        lift = slopes(state, config, PLANET, column).z[:-1] / interface_mass(state.mass)
+        balanced, with_the_mass = M._exchange_of_heights(state, fluxes, carried, p, T, lift, PLANET)
         lift = with_the_mass - balanced
         return rates._replace(z=rates.z + jnp.concatenate([lift, jnp.zeros_like(lift[:1])]))
 

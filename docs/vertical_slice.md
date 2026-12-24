@@ -134,6 +134,11 @@ rate = (D(M_t, tau) / M_t + D(R_t, tau) / R_t - (c_t - R_t) / c_t * D(p_t, tau) 
 assert sp.simplify(sp.expand_log(D(depth, tau) / depth - rate, force=True)) == 0
 ```
 
+**Out of balance this ṗ is not right.** Relabelling moves no air, so the pressure in the middle of a layer changes by −½(W_above + W_below) ∂p/∂m, with m the mass above. That is
+−½g(W_above + W_below) in balance only. Otherwise ∂p/∂m = g − (∂H/∂z)/m_i, with ∂H/∂z the vertical force on an interface of mass m_i, so the package (`climt_fv/dycore/motion.py`) replaces g by g minus the mean of
+that force per unit mass over the layer's two interfaces. With g alone z would drift from the air it belongs to by a relative (∂H/∂z)/(g m_i), however thin the layers. At rest the force is zero and the
+two agree, so the growth rates here hold for both. The prototype's scores in section 4 were made with the balanced form.
+
 The interfaces follow by adding up from the ground. The energy that this adds, compared with −W/ρ, is ∂H/∂z times the difference. It vanishes in balance, and goes with the returned heat, so
 the energy budget stays exact: *measured* 4×10⁻¹⁷ of its terms on squares and 2×10⁻¹⁷ on hexagons, over hills (`damping_energy.py`).
 

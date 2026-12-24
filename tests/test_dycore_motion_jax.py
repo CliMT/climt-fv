@@ -12,7 +12,7 @@ import jax.numpy as jnp  # noqa: E402
 from climt_fv.dycore.config import DycoreConfig  # noqa: E402
 from climt_fv.dycore.energy import slopes  # noqa: E402
 from climt_fv.dycore import motion as M  # noqa: E402
-from climt_fv.dycore.state import DycoreState  # noqa: E402
+from climt_fv.dycore.state import DycoreState, interface_mass  # noqa: E402
 from climt_fv.dycore.thermo import balanced_temperature, mixture, pressure_temperature  # noqa: E402
 from climt_fv.planet import Planet  # noqa: E402
 from tests.dycore_helpers import rough_state  # noqa: E402
@@ -41,7 +41,9 @@ def test_numpy_and_jax_agree(nonhydrostatic, lattice, scheme):
 
 @pytest.mark.parametrize("species", (0, 1, 2))
 def test_exchange_moves_the_heights_as_in_a_balanced_column(species):
-    """The closed form of the depths' rate of change against the derivative of M R T/p, with its water terms."""
+    """The closed form of the depths' rate of change against the derivative of M R T/p, with its water terms.
+
+    The pressure changes by -flux x dp/dm, with dp/dm = g0 - lift: the state is far from balance."""
     config = DycoreConfig((4, 5, 6), 2e3)
     state, column = rough_state(config, PLANET, species, hills=200.)
     state = DycoreState(*jax.tree_util.tree_map(jnp.asarray, tuple(state)))
@@ -52,10 +54,14 @@ def test_exchange_moves_the_heights_as_in_a_balanced_column(species):
     def depth(mass, entropy, water, p):
         return mass * mixture(mass, water, PLANET)[0] * balanced_temperature(mass, entropy, water, p, PLANET) / p
 
+    lift = slopes(state, config, PLANET, column).z[:-1] / interface_mass(state.mass)
+    assert jnp.abs(lift).max() > .1 * PLANET.g0
+    lift = jnp.concatenate([lift, jnp.zeros_like(lift[:1])])
+    dp_dm = PLANET.g0 - .5 * (lift[1:] + lift[:-1])
     change = (-(fluxes.down[1:] - fluxes.down[:-1]), carried[0].exchange, tuple(c.exchange for c in carried[1:]),
-              -.5 * PLANET.g0 * (fluxes.down[1:] + fluxes.down[:-1]))
+              -.5 * dp_dm * (fluxes.down[1:] + fluxes.down[:-1]))
     _, rate = jax.jvp(depth, (state.mass, state.entropy, state.water, p), change)
-    balanced, _ = M._exchange_of_heights(state, fluxes, carried, p, T, PLANET)
+    balanced, _ = M._exchange_of_heights(state, fluxes, carried, p, T, lift[:-1], PLANET)
     expected = jnp.cumsum(rate[::-1], axis=0)[::-1]
     assert jnp.abs(expected).max() > .1
     np.testing.assert_allclose(balanced, expected, rtol=0, atol=1e-12 * np.abs(expected).max())

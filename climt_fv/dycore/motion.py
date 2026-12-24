@@ -207,20 +207,24 @@ def _pressure_force(p, z, slopes, face_mass, lattice, column):
 # ------------------------------------------------------------------ heights
 
 
-def _exchange_of_heights(state, fluxes, carried, p, T, planet):
+def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     """(balanced, with_the_mass): rates (m/s) at which the exchange of mass between layers moves the interfaces
     without the ground.
 
-    *Balanced*: each layer's depth M R T/p changes as in a column in balance, with the mass, entropy and water that
-    the exchange brings and the change of the weight above its middle, added up from the ground. *With the mass*: the
-    interface moves by flux/density, as advection by the flux has it. The first is right: with the second air at rest
-    has growing sound waves (docs/vertical_slice.md, section 3).
+    *Balanced*: each layer's depth M R T/p changes with the mass, entropy and water that the exchange brings and with
+    the pressure, added up from the ground. Relabelling moves no air, so the pressure in the middle of a layer changes
+    by -flux x dp/dm, and dp/dm = g0 - ``lift``: the interfaces' vertical force per unit mass, m/s2, is what the
+    pressure gradient lacks to carry the weight. At rest ``lift`` is 0, the pressure changes as the weight above, and
+    a column in balance stays in balance. *With the mass*: the interface moves by flux/density, as advection by the
+    flux has it. The two agree in the limit of thin layers, but with the second air at rest has growing sound waves
+    (docs/vertical_slice.md, section 3).
     """
     xp = namespace(state.mass, p, T, *planet)
     mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]
     R, cp = mixture(mass, state.water, planet)
     mass_rate = -(down[1:] - down[:-1])
-    p_rate = -planet.g0 * _layer_mean(down)
+    # no lift at the ground, where w stays 0; the flux vanishes there too
+    p_rate = -(planet.g0 - _layer_mean(_with_ground(lift))) * _layer_mean(down)
     sigma_rate, *q_rates = [(moved.exchange - total / mass * mass_rate) / mass
                             for total, moved in zip((state.entropy, *state.water), carried)]
     # what vapour and condensate have more than the dry air they replace
@@ -268,7 +272,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
         w_rate = advection / mass - lift
 
         across = [interface_mass(f) for f in fluxes.across]
-        balanced, with_the_mass = _exchange_of_heights(state, fluxes, carried, p, T, planet)
+        balanced, with_the_mass = _exchange_of_heights(state, fluxes, carried, p, T, lift, planet)
         z_rate = _with_ground(state.w + _advect_centred(state.z[:-1], across, lattice) / mass + balanced)
         heat = heat + removed - _to_layers(slopes.z[:-1] * (balanced - with_the_mass))
 

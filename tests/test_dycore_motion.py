@@ -5,10 +5,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from climt_fv.dycore import motion as motion_module
 from climt_fv.dycore.config import DycoreConfig, behind
-from climt_fv.dycore.energy import slopes
+from climt_fv.dycore.energy import balanced_heights, slopes
 from climt_fv.dycore.motion import motion
-from climt_fv.dycore.state import DycoreState, interface_mass
+from climt_fv.dycore.state import Column, DycoreState, interface_mass
+from climt_fv.dycore.thermo import sigma
 from climt_fv.planet import Planet
 from tests.dycore_helpers import hill_at_rest, rough_state
 
@@ -215,3 +217,44 @@ def test_rest_over_a_hill(nz, bar, nonhydrostatic):
     half_layer[-1] = .5 * PLANET.g0 * state.mass[-1]
     rates, _ = motion(state, slope._replace(z=slope.z - half_layer), 0 * state.mass, config, PLANET, column)
     assert np.abs(rates.wind[0]).max() > .2
+
+
+def smooth_slice_out_of_balance(nz):
+    """(state, column, config): smooth fields in x and height, the interfaces up to 100 m from balance.
+
+    The displacement leaves the depth of the air next to the lid alone, so its pressure stays p_top."""
+    config = DycoreConfig((nz, 1, 16), 2e3)
+    x = 2 * np.pi * (np.arange(16) + .5) / 16
+    share = np.linspace(0, 1, nz + 1)[:, None, None]
+    mid = .5 * (share[1:] + share[:-1])
+    p_top, p_ground = 2e4, 1e5
+    p = p_top + share * (p_ground - p_top)
+    mass = np.diff(p, axis=0) / PLANET.g0 * np.ones(config.shape)
+    T = 250. + 40. * mid + 2. * np.sin(np.pi * mid) * np.cos(x)
+    entropy = mass * sigma(T, .5 * (p[1:] + p[:-1]), mass, (), PLANET)
+    column = Column(p_top, np.full((nz, 1, 1), 1 / nz))
+    z = balanced_heights(mass, entropy, (), 0., PLANET, column) + 100. * np.cos(.5 * np.pi * share) * np.cos(x)
+    wind = 10. * np.cos(np.pi * mid) * np.sin(x - np.pi / 16)
+    return DycoreState((wind,), mass, entropy, (), z, np.zeros(config.shape)), column, config
+
+
+def test_out_of_balance_the_exchange_moves_heights_with_the_mass(monkeypatch):
+    """Relabelling moves no air: with thin layers an interface moves by flux/density, in balance or not."""
+    seen, original = [], motion_module._exchange_of_heights
+
+    def watched(*args):
+        seen.append(original(*args))
+        return seen[-1]
+
+    monkeypatch.setattr(motion_module, "_exchange_of_heights", watched)
+    for nz in (10, 20, 40, 80):
+        state, column, config = smooth_slice_out_of_balance(nz)
+        lift = slopes(state, config, PLANET, column).z[:-1] / interface_mass(state.mass)
+        assert np.abs(lift).max() > .5              # m/s2, out of balance at every resolution
+        move(state, column, 0 * state.mass, config)
+    gaps = [np.abs(balanced - with_the_mass) for balanced, with_the_mass in seen]
+    everywhere = [gap.max() for gap in gaps]
+    assert all(fine < .6 * coarse for coarse, fine in zip(everywhere, everywhere[1:])), everywhere
+    # first order comes from the lid only, where flux/density is taken half a layer below it
+    below_the_lid = [gap[1:].max() for gap in gaps]
+    assert all(fine < .4 * coarse for coarse, fine in zip(below_the_lid, below_the_lid[1:])), below_the_lid
