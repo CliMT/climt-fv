@@ -1,7 +1,7 @@
-"""Build the rows of ``camfv.csv`` from CAM-FV's published files (spec 2026-12-13 §5.3).
+"""Build the rows of ``camfv.csv`` from CAM-FV's published files and one published figure (spec 2026-12-13 §5.3).
 
-``python -m validation.build_camfv`` rewrites the file. A test checks that
-the committed file is what this module gives, so that no number is typed by hand.
+``python -m validation.build_camfv`` rewrites the file. A test checks that the committed file is what this module gives.
+CAM-FV's numbers for suite 1 come from its files; those for suite 3 exist only as curves, read by pixel (``FIG7``).
 """
 
 from __future__ import annotations
@@ -87,11 +87,28 @@ def suite1_rows() -> list[dict]:
             for row in part()]
 
 
+# LCLVT2015 Fig. 7, the 2259 × 2487 image embedded in PDF page 9. The axis lines for 10⁰ and 10⁻⁴ are centred on rows
+# 181.5 and 2128.5, those for days 0 and 12 on columns 255.5 and 2198.5. The numbers are the rows of the two CAM-FV
+# curves' centres in the column of each day. The dashed ℓ∞ curve is interpolated across its gap at day 9 and, like ℓ₂,
+# extrapolated over the last 10 columns, which the frame hides, at day 12. At day 6 it swings between rows 799 and 829.
+FIG7_AXIS = (181.5, 2128.5)
+FIG7 = {"l2": {3: 1477.5, 6: 1524.5, 9: 1564.5, 12: 1571.5}, "linf": {3: 699.5, 6: 815.0, 9: 920.5, 12: 899.5}}
+
+
+def suite3_rows() -> list[dict]:
+    """Rows for the terminator chemistry test of Lauritzen et al. (2015)."""
+    top, bottom = FIG7_AXIS
+    return [dict(zip(COLUMNS, ("3", "3", quantity, "1.25", "", "sp", f"{day} d",
+                               f"{10 ** (-4 * (y - top) / (bottom - top)):.3g}", "lower", "factor:1.25",
+                               f"Lauritzen et al. 2015 Fig. 7, read-off from the published PDF, log axis, row {y:g}")))
+            for quantity, rows in FIG7.items() for day, y in rows.items()]
+
+
 def write(path: Path = REFERENCE_DIR / "camfv.csv") -> None:
     with open(path, "w", newline="") as fh:
         writer = csv.DictWriter(fh, COLUMNS, lineterminator="\n")
         writer.writeheader()
-        writer.writerows(suite1_rows())
+        writer.writerows(suite1_rows() + suite3_rows())
 
 
 if __name__ == "__main__":
