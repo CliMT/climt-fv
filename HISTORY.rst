@@ -39,6 +39,11 @@ Unreleased
   ``budget`` returns ``unexplained_water``, and Nusselt numbers of b + gamma q,
   for moist air; for dry air its Nusselt numbers now hold for any difference
   between the plates.
+* **Added** — ``scripts/experiments/benard_stress_test.py`` runs dry or rainy
+  convection with a scheme, hydrostatic or not, and prints a table of the
+  kinetic energy that each scheme takes out, the Nusselt numbers and the errors
+  of the budgets. ``docs/benard_hierarchy.md`` holds the table for six choices
+  of scheme and says what it shows and what it does not.
 * **Added** — ``climt_fv.benard.cases.rainy``, two-dimensional moist convection,
   and the reference ``moist_critical_ra``.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
