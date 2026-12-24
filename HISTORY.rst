@@ -16,6 +16,14 @@ Unreleased
   squares, hexagons or a slice that it names, the shifts ``ahead`` and
   ``behind``, the values on the faces ``face_value`` (horizontal) and
   ``level_value`` (vertical), and ``with_ends``.
+* **Added** — ``climt_fv.dycore.config``: ``face_mean``, ``layer_mean``,
+  ``with_ground`` and ``to_layers``, which give amounts per face or per
+  interface to layers.
+* **Added** — ``climt_fv.dycore.sources``, what a process brings to the air
+  (``Sources``, with ``Sources.zero``, ``add`` and ``with_local_wind``), the one
+  rule that turns it into rates of change (``source_rates``), and the sources of
+  ``condensation``, ``falling`` rain, ``raining_out``, ``leaving`` vapour and
+  vapour ``from_ground``; ``Fallen`` is what reaches the ground.
 * **Added** — ``climt_fv.dycore.state``: ``DycoreState``, ``Column`` and
   ``interface_mass``; and ``climt_fv.dycore.energy``: ``kinetic``,
   ``total_energy``, its derivatives ``slopes`` (``Slopes``) and

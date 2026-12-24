@@ -19,7 +19,8 @@ Fluxes are positive ahead and downward. "Interfaces" are the nz + 1 of the colum
 from typing import NamedTuple
 
 from .._xp import namespace
-from .config import ahead, behind, face_value, level_value, with_ends
+from .config import (ahead, behind, face_mean, face_value, layer_mean, level_value, to_layers, with_ends,
+                     with_ground)
 from .energy import kinetic
 from .state import DycoreState, interface_mass
 from .thermo import mixture, pressure_temperature
@@ -45,29 +46,6 @@ class _Carried(NamedTuple):
 # ------------------------------------------------------------------ between faces, interfaces and layers
 
 
-def _face_mean(c, shift):
-    """Mean of c and its neighbour behind."""
-    return .5 * (c + behind(c, shift))
-
-
-def _layer_mean(c):
-    """Layer means of c on all interfaces; of an amount per interior interface, half to each layer beside it."""
-    return .5 * (c[1:] + c[:-1])
-
-
-def _with_ground(c):
-    """c on the interfaces without the ground, with the ground's 0 appended."""
-    xp = namespace(c)
-    return xp.concatenate([c, xp.zeros_like(c[:1])])
-
-
-def _to_layers(c):
-    """An amount per interface without the ground, given to the layers that hold w's kinetic energy: the lid's to the
-    top layer, the others half to each layer beside them."""
-    xp = namespace(c)
-    return _layer_mean(_with_ground(xp.concatenate([2 * c[:1], c[1:]])))
-
-
 def _divergence(across, lattice):
     """Divergence of the fluxes across the faces of all directions."""
     return lattice.per_area * sum(ahead(f, shift) - f for f, shift in zip(across, lattice.shifts))
@@ -79,7 +57,7 @@ def _divergence(across, lattice):
 def _mass_fluxes(state, mass_source, lattice, column):
     """(fluxes, rate of mass): continuity, with the downward flux that leaves each layer its share of the change."""
     xp = namespace(state.mass, *state.wind)
-    face_mass = tuple(_face_mean(state.mass, shift) for shift in lattice.shifts)
+    face_mass = tuple(face_mean(state.mass, shift) for shift in lattice.shifts)
     across = tuple(m * u for m, u in zip(face_mass, state.wind))
     lost = _divergence(across, lattice) - mass_source
     uneven = lost - column.shares * xp.sum(lost, axis=0)
@@ -111,7 +89,7 @@ def _advect_across(c, across, scheme, lattice):
     force = lost = 0.
     for flux, shift in zip(across, lattice.shifts):
         step = c - behind(c, shift)
-        extra = flux * (face_value(c, flux, shift, scheme) - _face_mean(c, shift))
+        extra = flux * (face_value(c, flux, shift, scheme) - face_mean(c, shift))
         cost = extra * step
         force = force - lattice.per_area * (ahead(extra, shift) - extra)
         lost = lost - .5 * lattice.per_area * (cost + ahead(cost, shift))
@@ -132,7 +110,7 @@ def _advect_down(c, flux, scheme):
     step = c[1:] - c[:-1]
     extra = flux * (level_value(c, flux, scheme) - .5 * (c[1:] + c[:-1]))
     centred, beyond = with_ends(flux * step), with_ends(extra)
-    return -_layer_mean(centred) - (beyond[1:] - beyond[:-1]), -extra * step
+    return -layer_mean(centred) - (beyond[1:] - beyond[:-1]), -extra * step
 
 
 def _momentum_advection(state, fluxes, config):
@@ -144,9 +122,9 @@ def _momentum_advection(state, fluxes, config):
     lattice, scheme = config.geometry, config.momentum_scheme
     forces, heat = [], 0.
     for u, shift in zip(state.wind, lattice.shifts):
-        along, lost = _advect_across(u, [_face_mean(f, shift) for f in fluxes.across], scheme, lattice)
-        vertical, lost_between = _advect_down(u, _face_mean(fluxes.down, shift)[1:-1], scheme)
-        lost = lost + _layer_mean(with_ends(lost_between))
+        along, lost = _advect_across(u, [face_mean(f, shift) for f in fluxes.across], scheme, lattice)
+        vertical, lost_between = _advect_down(u, face_mean(fluxes.down, shift)[1:-1], scheme)
+        lost = lost + layer_mean(with_ends(lost_between))
         forces.append(along + vertical)
         heat = heat + .5 * lattice.weight * (lost + ahead(lost, shift))
     return forces, heat
@@ -156,8 +134,8 @@ def _w_advection(state, fluxes, config):
     """(force, heat): advection of w, N/m2 on the interfaces without the ground, and what its scheme removes, W/m2."""
     lattice, scheme = config.geometry, config.momentum_scheme
     along, lost = _advect_across(state.w, [interface_mass(f) for f in fluxes.across], scheme, lattice)
-    vertical, lost_in_layers = _advect_down(_with_ground(state.w), _layer_mean(fluxes.down), scheme)
-    return along + vertical[:-1], lost_in_layers + _to_layers(lost)
+    vertical, lost_in_layers = _advect_down(with_ground(state.w), layer_mean(fluxes.down), scheme)
+    return along + vertical[:-1], lost_in_layers + to_layers(lost)
 
 
 # ------------------------------------------------------------------ forces, J/kg between neighbours
@@ -183,9 +161,9 @@ def _workless_force(state, slopes, carried, config):
 def _force_of_moving_heights(z, lift, lattice):
     """What the advection of z adds to (along, between): ``lift``, the vertical force per unit mass in m/s2, times
     the rise of the interfaces ahead, and times the depth of the layers downward."""
-    along = [-_layer_mean(_with_ground(_face_mean(lift, shift) * (z[:-1] - behind(z[:-1], shift))))
+    along = [-layer_mean(with_ground(face_mean(lift, shift) * (z[:-1] - behind(z[:-1], shift))))
              for shift in lattice.shifts]
-    return along, _layer_mean(_layer_mean(_with_ground(lift)) * (z[:-1] - z[1:]))
+    return along, layer_mean(layer_mean(with_ground(lift)) * (z[:-1] - z[1:]))
 
 
 def _pressure_force(p, z, slopes, face_mass, lattice, column):
@@ -195,11 +173,11 @@ def _pressure_force(p, z, slopes, face_mass, lattice, column):
     ground the slope of the energy in z there: the lowest layer's pressure and the weight of its lower half.
     """
     xp = namespace(p, z)
-    on_interfaces = xp.concatenate([xp.zeros_like(p[:1]) + column.p_top, _layer_mean(p), slopes.z[-1:]])
+    on_interfaces = xp.concatenate([xp.zeros_like(p[:1]) + column.p_top, layer_mean(p), slopes.z[-1:]])
     column_force = p * (z[:-1] - z[1:])
     out = []
     for mass, shift in zip(face_mass, lattice.shifts):
-        on_slope = _face_mean(on_interfaces, shift) * (z - behind(z, shift))
+        on_slope = face_mean(on_interfaces, shift) * (z - behind(z, shift))
         out.append((column_force - behind(column_force, shift) + on_slope[1:] - on_slope[:-1]) / mass)
     return out
 
@@ -224,7 +202,7 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     R, cp = mixture(mass, state.water, planet)
     mass_rate = -(down[1:] - down[:-1])
     # no lift at the ground, where w stays 0; the flux vanishes there too
-    p_rate = -(planet.g0 - _layer_mean(_with_ground(lift))) * _layer_mean(down)
+    p_rate = -(planet.g0 - layer_mean(with_ground(lift))) * layer_mean(down)
     sigma_rate, *q_rates = [(moved.exchange - total / mass * mass_rate) / mass
                             for total, moved in zip((state.entropy, *state.water), carried)]
     # what vapour and condensate have more than the dry air they replace
@@ -235,7 +213,7 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     log_T_rate = (sigma_rate + R_rate * xp.log(p / planet.p_ref) - cp_rate * xp.log(T / planet.t_ref)) / cp
     depth_rate = depth * (mass_rate / mass + R_rate / R + log_T_rate - (cp - R) / cp * p_rate / p)
     balanced = xp.cumsum(depth_rate[::-1], axis=0)[::-1]
-    with_the_mass = interface_mass(_layer_mean(down) * depth) / interface_mass(mass)
+    with_the_mass = interface_mass(layer_mean(down) * depth) / interface_mass(mass)
     return balanced, with_the_mass
 
 
@@ -273,8 +251,8 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
 
         across = [interface_mass(f) for f in fluxes.across]
         balanced, with_the_mass = _exchange_of_heights(state, fluxes, carried, p, T, lift, planet)
-        z_rate = _with_ground(state.w + _advect_centred(state.z[:-1], across, lattice) / mass + balanced)
-        heat = heat + removed - _to_layers(slopes.z[:-1] * (balanced - with_the_mass))
+        z_rate = with_ground(state.w + _advect_centred(state.z[:-1], across, lattice) / mass + balanced)
+        heat = heat + removed - to_layers(slopes.z[:-1] * (balanced - with_the_mass))
 
         more_along, more_between = _force_of_moving_heights(state.z, lift, lattice)
         along = [f + more for f, more in zip(along, more_along)]
@@ -284,7 +262,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     for flux, wanted, force, shift in zip(fluxes.across, along, pressure_force, lattice.shifts):
         unpaid = lattice.per_area * flux * (wanted - force)
         heat = heat - .5 * (unpaid + ahead(unpaid, shift))
-    heat = heat - _layer_mean(with_ends(fluxes.down[1:-1] * between))
+    heat = heat - layer_mean(with_ends(fluxes.down[1:-1] * between))
 
     wind_rate = tuple(advection / mass - force / lattice.distance
                       for advection, mass, force in zip(forces, fluxes.face_mass, pressure_force))

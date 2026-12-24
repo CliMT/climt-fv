@@ -143,3 +143,26 @@ def with_ends(c):
     xp = namespace(c)
     zero = xp.zeros_like(c[:1])
     return xp.concatenate([zero, c, zero])
+
+
+def face_mean(c, shift):
+    """Mean of c and its neighbour behind: the value on the faces of the direction ``shift``."""
+    return .5 * (c + behind(c, shift))
+
+
+def layer_mean(c):
+    """Layer means of c on all interfaces; of an amount per interior interface, half to each layer beside it."""
+    return .5 * (c[1:] + c[:-1])
+
+
+def with_ground(c):
+    """c on the interfaces without the ground, with the ground's 0 appended."""
+    xp = namespace(c)
+    return xp.concatenate([c, xp.zeros_like(c[:1])])
+
+
+def to_layers(c):
+    """An amount per interface without the ground, given to the layers that hold w's kinetic energy: the lid's to the
+    top layer, the others half to each layer beside them."""
+    xp = namespace(c)
+    return layer_mean(with_ground(xp.concatenate([2 * c[:1], c[1:]])))

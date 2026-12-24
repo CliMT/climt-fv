@@ -1,0 +1,293 @@
+"""What processes bring to the dycore: the one rule (equation set, section 5) and the table's rows."""
+
+import numpy as np
+import pytest
+
+from climt_fv.dycore import sources as S
+from climt_fv.dycore.config import DycoreConfig, face_mean, layer_mean
+from climt_fv.dycore.energy import kinetic, slopes
+from climt_fv.dycore.motion import motion
+from climt_fv.dycore.thermo import latent_heat, mixture, pressure_temperature, sigma
+from climt_fv.planet import Planet
+from tests.dycore_helpers import rough_state
+
+PLANET = Planet.earth()
+T0 = 288.
+CONFIGS = [DycoreConfig((5, 6, 7), 2e3, lattice, nonhydrostatic)
+           for lattice in ("squares", "hexagons") for nonhydrostatic in (True, False)]
+
+
+def name(config):
+    return f"{config.lattice}-{'nonhydrostatic' if config.nonhydrostatic else 'hydrostatic'}"
+
+
+every_config = pytest.mark.parametrize("config", CONFIGS, ids=name)
+
+
+def rough(config, species=2, seed=0):
+    return rough_state(config, PLANET, species, hills=200., seed=seed)
+
+
+def at_rest(config, species=2):
+    """An isothermal state at rest over hills: the winds 0, T = T0, every layer's mass and depth kept."""
+    state, column = rough(config, species)
+    R, _ = mixture(state.mass, state.water, PLANET)
+    p = state.mass * R * T0 / (state.z[:-1] - state.z[1:])
+    entropy = state.mass * sigma(T0, p, state.mass, state.water, PLANET)
+    zero = np.zeros(config.shape)
+    return state._replace(wind=tuple(zero for _ in state.wind), entropy=entropy, w=zero), column
+
+
+def rates_of(sources, state, column, config):
+    return S.source_rates(sources, state, slopes(state, config, PLANET, column), config)
+
+
+def warming(sources, state, column, config):
+    """M cp dT/dt (W/m2) at fixed pressure: from the rates of S and the water, and the mass that arrives."""
+    rates = rates_of(sources, state, column, config)
+    p, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
+    M, dM = state.mass, sources.mass
+    R_more = (PLANET.r_vap - PLANET.r_dry, -PLANET.r_dry)
+    cp_more = (PLANET.cp_vap - PLANET.cp_dry, PLANET.cp_cond - PLANET.cp_dry)
+    M_dR = sum(more * (rate - w / M * dM) for more, rate, w in zip(R_more, rates.water, state.water))
+    M_dcp = sum(more * (rate - w / M * dM) for more, rate, w in zip(cp_more, rates.water, state.water))
+    M_dsigma = rates.entropy - state.entropy / M * dM
+    return T * (M_dsigma - np.log(T / PLANET.t_ref) * M_dcp + np.log(p / PLANET.p_ref) * M_dR)
+
+
+def kinetic_rate(state, wind_rate, w_rate, config):
+    """Rate of the layers' kinetic energy per unit mass; exact, as the kinetic energy is quadratic."""
+    def shifted(sign):
+        return kinetic(state._replace(wind=tuple(u + sign * r for u, r in zip(state.wind, wind_rate)),
+                                      w=state.w + sign * w_rate), config)
+
+    return .5 * (shifted(1) - shifted(-1))
+
+
+def random_sources(state, config, seed=1):
+    rng = np.random.default_rng(seed)
+
+    def noise(amplitude):
+        return rng.uniform(-amplitude, amplitude, config.shape)
+
+    return S.Sources(noise(1e-3), tuple(noise(1e-3) for _ in state.water), tuple(noise(.1) for _ in state.wind),
+                     noise(100.), noise(.1))
+
+
+@every_config
+@pytest.mark.parametrize("species", (0, 1, 2))
+def test_the_energy_changes_by_what_is_stated(species, config):
+    state, column = rough(config, species)
+    sources = random_sources(state, config)
+    slope = slopes(state, config, PLANET, column)
+    rates = S.source_rates(sources, state, slope, config)
+    terms = [slope.entropy * rates.entropy, slope.mass * sources.mass,
+             state.mass * kinetic_rate(state, rates.wind, rates.w, config)]
+    terms += [s * r for s, r in zip(slope.water, rates.water, strict=True)]
+    total = sum(t.sum() for t in terms) - sources.energy.sum()
+    assert abs(total) < 1e-13 * (sum(np.abs(t).sum() for t in terms) + np.abs(sources.energy).sum())
+    assert np.all(rates.mass == 0) and np.all(rates.z == 0)
+    assert np.any(rates.w != 0) == config.nonhydrostatic
+
+
+@every_config
+def test_force_w_does_nothing_in_a_hydrostatic_run(config):
+    state, column = rough(config)
+    force = S.Sources.zero(state)._replace(force_w=np.ones(config.shape))
+    rates = rates_of(force, state, column, config)
+    assert np.any(rates.w != 0) == config.nonhydrostatic
+    assert np.any(rates.entropy != 0) == config.nonhydrostatic
+
+
+@every_config
+@pytest.mark.parametrize("treatment", ("stays", "falls to the ground", "leaves"))
+def test_condensation_warms_by_the_latent_heat(treatment, config):
+    state, column = at_rest(config)
+    rate = np.random.default_rng(2).uniform(1e-5, 1e-3, config.shape)
+    drag = 0.
+    if treatment == "stays":
+        sources = S.condensation(rate, state)
+    elif treatment == "leaves":
+        sources = S.leaving(rate, state, config, PLANET)
+    else:
+        sources, _ = S.raining_out(rate, state, config, PLANET)
+        from_above = np.cumsum(rate, axis=0) - rate  # falls the whole layer; what condensed here, half of it
+        drag = PLANET.g0 * (state.z[:-1] - state.z[1:]) * (from_above + .5 * rate)
+    expected = latent_heat(T0, PLANET) * rate + drag
+    np.testing.assert_allclose(warming(sources, state, column, config), expected, rtol=1e-10)
+
+
+@pytest.mark.parametrize("species", (1, 2))
+def test_condensate_removed_needs_only_vapour(species):
+    config = CONFIGS[0]
+    state, column = at_rest(config, species)
+    rate = np.full(config.shape, 1e-4)
+    for sources in (S.leaving(rate, state, config, PLANET), S.raining_out(rate, state, config, PLANET)[0]):
+        assert len(sources.water) == species
+        np.testing.assert_allclose(sources.water[0], -rate, rtol=1e-14)  # a difference of the fluxes of rain
+        assert all(np.all(w == 0) for w in sources.water[1:])
+    leaves = warming(S.leaving(rate, state, config, PLANET), state, column, config)
+    np.testing.assert_allclose(leaves, latent_heat(T0, PLANET) * rate, rtol=1e-10)
+
+
+@every_config
+def test_falling_rain_warms_by_g_per_metre(config):
+    state, column = at_rest(config)
+    J = 2e-3
+    flux = np.full((config.shape[0] + 1, *config.shape[1:]), J)
+    flux[0] = 0
+    sources, _ = S.falling(flux, state, config, PLANET)
+    expected = PLANET.g0 * J * (state.z[:-1] - state.z[1:])
+    expected[0] *= .5  # rain that starts in the top layer falls from its middle
+    np.testing.assert_allclose(warming(sources, state, column, config), expected, rtol=1e-10)
+
+
+@every_config
+@pytest.mark.parametrize("how", ("falling", "raining_out one water", "raining_out"))
+def test_nothing_is_lost_on_the_way_down(how, config):
+    state, column = rough(config, 1 if how.endswith("one water") else 2)
+    rng = np.random.default_rng(3)
+    if how == "falling":
+        flux = rng.uniform(0, 1e-2, (config.shape[0] + 1, *config.shape[1:]))
+        flux[0] = 0
+        sources, fallen = S.falling(flux, state, config, PLANET)
+        np.testing.assert_allclose(fallen.mass, flux[-1], rtol=1e-15)
+        np.testing.assert_array_equal(sources.water[1], sources.mass)
+        assert np.all(sources.water[0] == 0)
+    else:
+        rate = rng.uniform(-1e-4, 1e-3, config.shape)
+        sources, fallen = S.raining_out(rate, state, config, PLANET)
+        np.testing.assert_allclose(fallen.mass, rate.sum(axis=0), rtol=1e-13)
+    pairs = [(sources.mass, fallen.mass), (sources.energy, fallen.energy), *zip(sources.momentum, fallen.momentum)]
+    for brought, ground in pairs:
+        assert np.abs(ground).max() > 0
+        total = brought.sum(axis=0) + ground
+        assert np.all(np.abs(total) <= 1e-13 * (np.abs(brought).sum(axis=0) + np.abs(ground)))
+
+
+@every_config
+def test_rain_moves_momentum_from_the_layer_it_leaves(config):
+    state, _ = rough(config)
+    flux = np.zeros((config.shape[0] + 1, *config.shape[1:]))
+    flux[2] = np.random.default_rng(4).uniform(0, 1e-2, config.shape[1:])  # out of layer 1 into layer 2
+    sources, _ = S.falling(flux, state, config, PLANET)
+    for momentum, u, shift in zip(sources.momentum, state.wind, config.geometry.shifts, strict=True):
+        moved = face_mean(flux[2], shift) * u[1]
+        np.testing.assert_allclose(momentum[1], -moved, rtol=1e-15)
+        np.testing.assert_allclose(momentum[2], moved, rtol=1e-15)
+
+
+@every_config
+def test_what_leaves_has_the_wind_it_finds(config):
+    state, _ = rough(config)
+    rate = np.random.default_rng(5).uniform(0, 1e-3, config.shape)
+    sources = S.leaving(rate, state, config, PLANET)
+    _, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
+    carried = PLANET.cp_vap * T - latent_heat(T, PLANET)
+    carried = carried + kinetic(state, config) + PLANET.g0 * layer_mean(state.z)
+    np.testing.assert_allclose(sources.energy, -rate * carried, rtol=1e-14)
+    np.testing.assert_array_equal(sources.mass, -rate)
+    for momentum, expected in zip(sources.momentum, S.with_local_wind(-rate, state, config), strict=True):
+        np.testing.assert_allclose(momentum, expected, rtol=1e-15)
+
+
+@every_config
+def test_with_local_wind_changes_no_wind(config):
+    state, column = rough(config)
+    mass = np.random.default_rng(6).uniform(-1e-3, 1e-3, config.shape)
+    sources = S.Sources.zero(state)._replace(mass=mass, momentum=S.with_local_wind(mass, state, config))
+    for rate in rates_of(sources, state, column, config).wind:
+        assert np.all(rate == 0)
+
+
+@every_config
+@pytest.mark.parametrize("as_array", (False, True))
+def test_vapour_from_the_ground_slows_the_wind_and_brings_its_warmth(as_array, config):
+    state, column = rough(config, 1)
+    horizontal = config.shape[1:]
+    E, t_ground = 1e-4, 300.
+    if as_array:
+        E = np.random.default_rng(7).uniform(1e-5, 2e-4, horizontal)
+        t_ground = np.random.default_rng(8).uniform(280., 310., horizontal)
+    sources = S.from_ground(E, t_ground, state, config, PLANET)
+    E, t_ground = E * np.ones(horizontal), t_ground * np.ones(horizontal)
+    for brought in (sources.mass, sources.water[0]):
+        np.testing.assert_array_equal(brought[-1], E)
+        assert np.all(brought[:-1] == 0)
+    np.testing.assert_allclose(sources.energy[-1], E * (PLANET.cp_vap * t_ground + PLANET.g0 * state.z[-1]),
+                               rtol=1e-15)
+    assert np.all(sources.energy[:-1] == 0) and all(np.all(m == 0) for m in sources.momentum)
+    rates = rates_of(sources, state, column, config)
+    for rate, u, shift in zip(rates.wind, state.wind, config.geometry.shifts, strict=True):
+        assert np.all(rate[:-1] == 0)
+        np.testing.assert_allclose(rate[-1], -face_mean(E, shift) * u[-1] / face_mean(state.mass[-1], shift),
+                                   rtol=1e-14)
+
+    state, column = at_rest(config, 1)
+    sources = S.from_ground(E, t_ground, state, config, PLANET)
+    depth = state.z[-2] - state.z[-1]
+    expected = E * (PLANET.cp_vap * (t_ground - T0) - PLANET.g0 * .5 * depth)
+    np.testing.assert_allclose(warming(sources, state, column, config)[-1], expected, rtol=1e-10)
+
+
+def test_add_and_zero():
+    config = CONFIGS[2]
+    state, _ = rough(config)
+    zero = S.Sources.zero(state)
+    assert len(zero.water) == 2 and len(zero.momentum) == len(state.wind)
+    a, b = random_sources(state, config, 1), random_sources(state, config, 2)
+    total = S.add(zero, a, b)
+    np.testing.assert_array_equal(total.mass, a.mass + b.mass)
+    np.testing.assert_array_equal(total.energy, a.energy + b.energy)
+    np.testing.assert_array_equal(total.force_w, a.force_w + b.force_w)
+    for got, x, y in zip(total.water + total.momentum, a.water + a.momentum, b.water + b.momentum, strict=True):
+        np.testing.assert_array_equal(got, x + y)
+
+
+def test_mismatched_waters_are_refused():
+    config = CONFIGS[0]
+    dry, column = rough(config, 0)
+    moist, _ = rough(config, 1)
+    both, _ = rough(config, 2)
+    with pytest.raises(ValueError, match=r"0.*1|1.*0"):
+        rates_of(S.Sources.zero(moist), dry, column, config)
+    with pytest.raises(ValueError, match=r"2.*1|1.*2"):
+        rates_of(S.Sources.zero(moist), both, column, config)
+    with pytest.raises(ValueError, match="1.*2"):
+        S.add(S.Sources.zero(moist), S.Sources.zero(both))
+    rate = np.full(config.shape, 1e-4)
+    flux = np.zeros((config.shape[0] + 1, *config.shape[1:]))
+    with pytest.raises(ValueError, match="condensation.*condensate.*vapour"):
+        S.condensation(rate, moist)
+    with pytest.raises(ValueError, match="falling.*condensate.*vapour"):
+        S.falling(flux, moist, config, PLANET)
+    for call in (lambda: S.raining_out(rate, dry, config, PLANET), lambda: S.leaving(rate, dry, config, PLANET),
+                 lambda: S.from_ground(1e-4, 300., dry, config, PLANET)):
+        with pytest.raises(ValueError, match="needs vapour.*dry"):
+            call()
+
+
+@every_config
+def test_the_box_changes_by_what_is_stated(config):
+    """The constructors together with motion: mass, water and energy of the box."""
+    state, column = rough(config)
+    rng = np.random.default_rng(9)
+    rate = rng.uniform(0, 1e-3, config.shape)
+    flux = rng.uniform(0, 1e-2, (config.shape[0] + 1, *config.shape[1:]))
+    flux[0] = 0
+    sources = S.add(S.condensation(rate, state), S.falling(flux, state, config, PLANET)[0],
+                    S.raining_out(.3 * rate, state, config, PLANET)[0], S.leaving(.2 * rate, state, config, PLANET),
+                    S.from_ground(1e-3, 300., state, config, PLANET))
+    slope = slopes(state, config, PLANET, column)
+    mine = S.source_rates(sources, state, slope, config)
+    moved, _ = motion(state, slope, sources.mass, config, PLANET, column)
+    mass = moved.mass + mine.mass
+    water = [a + b for a, b in zip(moved.water, mine.water, strict=True)]
+    wind = tuple(a + b for a, b in zip(moved.wind, mine.wind, strict=True))
+    for got, stated in zip((mass, *water), (sources.mass, *sources.water), strict=True):
+        assert abs(got.sum() - stated.sum()) < 1e-14 * (np.abs(got).sum() + np.abs(stated).sum())
+    terms = [slope.mass * mass, slope.entropy * (moved.entropy + mine.entropy), slope.z * (moved.z + mine.z),
+             state.mass * kinetic_rate(state, wind, moved.w + mine.w, config)]
+    terms += [s * r for s, r in zip(slope.water, water, strict=True)]
+    total = sum(t.sum() for t in terms) - sources.energy.sum()
+    assert abs(total) < 1e-14 * (sum(np.abs(t).sum() for t in terms) + np.abs(sources.energy).sum())
