@@ -186,6 +186,30 @@ class LatLonGrid:
         xp = namespace(dp)
         return xp.asarray(dp) * self.cell_measure
 
+    def interface_measure(self, r_interfaces):
+        """Areas r²·Δλ·|Δ sin φ| of the cells' bottom and top faces, shape
+        (nlev + 1, nlat, 1), for one radius per interface.
+
+        ``r_interfaces`` has shape (nlev + 1,) or (nlev + 1, 1, 1). This is
+        separate from ``radius``, which is the layer-centre radius used by
+        ``cell_measure``, ``len_x`` and ``len_y``. NumPy input must be
+        positive and monotone (ties allowed); JAX values are not checked, as
+        they may be traced."""
+        xp = namespace(r_interfaces)
+        r = xp.asarray(r_interfaces, float)
+        if not (r.ndim == 1 or (r.ndim == 3 and r.shape[1:] == (1, 1))):
+            raise ValueError(f"r_interfaces must have shape (nlev + 1,) or (nlev + 1, 1, 1), got {r.shape}")
+        r = r.reshape(-1)
+        if self.nlev is not None and r.size != self.nlev + 1:
+            raise ValueError(f"r_interfaces has {r.size} values but nlev={self.nlev} needs {self.nlev + 1}")
+        if xp is np:
+            if not np.all(r > 0):
+                raise ValueError("r_interfaces must be positive")
+            if not (np.all(np.diff(r) >= 0) or np.all(np.diff(r) <= 0)):
+                raise ValueError("r_interfaces must be monotone")
+        dlon = 2 * np.pi / self.nlon
+        return r[:, None, None]**2 * dlon * self._dsig
+
     # ------------------------------------------------------------- velocities
     def _meridional_weights(self, order):
         """(nlat+1, nlat) matrix interpolating row values to ``lat_edges``."""

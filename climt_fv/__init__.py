@@ -3,7 +3,7 @@
 Importing this package loads NumPy only; it never imports jax, scipy or numba.
 """
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.2.0"
 
 from climt_fv._xp import JaxPrecisionError
 from climt_fv.flux import check_courant, check_mass_flux

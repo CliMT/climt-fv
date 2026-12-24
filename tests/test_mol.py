@@ -50,7 +50,10 @@ def _setup_2d():
 @pytest.mark.parametrize("integrator", [ssp_rk3, ws_rk3])
 def test_step_flux_consistent(integrator):
     grid, tm, mass, Ms = _setup_2d()
-    rhs = lambda s: mol_tendency(s, mass, Ms, grid, axes=(-2, -1), scheme="upwind5", limiter="monotone")
+
+    def rhs(s):
+        return mol_tendency(s, mass, Ms, grid, axes=(-2, -1), scheme="upwind5", limiter="monotone")
+
     dt = 0.5
     new, sf = integrator(tm, rhs, dt)
     div = flux_divergence(sf[0], axis=-2, periodic=True) + flux_divergence(sf[1], axis=-1, periodic=False)
@@ -135,7 +138,10 @@ def test_tvd_upwind1():
 @pytest.mark.parametrize("integrator", [ssp_rk3, ws_rk3])
 def test_conservation_2d(integrator):
     grid, tm, mass, Ms = _setup_2d()
-    rhs = lambda s: mol_tendency(s, mass, Ms, grid, axes=(-2, -1), scheme="weno5z", limiter="positive")
+
+    def rhs(s):
+        return mol_tendency(s, mass, Ms, grid, axes=(-2, -1), scheme="weno5z", limiter="positive")
+
     total = tm.sum()
     for _ in range(50):
         tm, _ = integrator(tm, rhs, 0.5)

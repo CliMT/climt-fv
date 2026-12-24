@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "climt-fv"
-version = "0.1.0.dev0"
+version = "0.2.0"
 description = "Finite-volume transport and time stepping for climt (NumPy, optional JAX)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,7 +14,8 @@ dependencies = ["numpy>=1.22"]
 
 [project.optional-dependencies]
 jax = ["jax>=0.5"]
-test = ["pytest>=7"]
+test = ["pytest>=7", "scipy", "sympy", "netCDF4"]
+validation = ["netCDF4", "matplotlib"]
 
 [tool.setuptools.packages.find]
 include = ["climt_fv", "climt_fv.*"]
@@ -28,4 +29,3 @@ markers = [
     "validation: full validation against published CAM-FV results (spec 2026-12-13)",
     "validation_quick: coarsest-resolution subset of validation",
 ]
-addopts = "-m 'not validation and not validation_quick'"
