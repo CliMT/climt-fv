@@ -97,7 +97,9 @@ Units: depth H, free-fall time, temperature difference between the plates. ν = 
 free-slip, each separately; b and q fixed, or a bulk flux V(b_s − b₁), V(q_s − q₁) at the lower one.
 
 **Discretisation.** C grid, b, q, p at centres, w on interfaces, level 0 at the bottom.
-- *Transport.* Flux form for everything, face values from `climt_fv.reconstruct`, any scheme and limiter.
+- *Transport.* Flux form for everything, face values from `climt_fv.reconstruct`, any scheme except `weno5js` (it needs
+  an `eps` that the configuration does not hold). Limiters act on b and q, not on the winds, and "positive" on q only,
+  because b has no sign.
 - *Buoyancy.* **The force on w uses the face value of b that the vertical flux of b uses.** Then buoyancy's work equals
   the potential energy lost with any scheme. *Measured* with third-order upwind faces: if the force uses the plain mean
   instead, energy goes missing: 41 % of the scheme's own dissipation in the full model, 3 % in the hydrostatic one.
