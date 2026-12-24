@@ -11,8 +11,9 @@ energy, and one rule, the same for every process, turns this into the rates of c
     T dS/dt = energy brought − (derivative of the energy with mass) × mass brought − (derivative with water) × water brought − work done on the winds
 
 S is the layer's mass × σ, with σ = c_p ln(T/T₀) − R ln(p/p₀), so T dS is the heat the layer gains. **This is an identity:** the energy of the air changes by exactly
-the stated energy. The principle is not new: Tort, Dubos and Melvin (2015) credit Simmons and Burridge (1981) with both budgets, of angular momentum and of energy, for
-the hydrostatic primitive equations (the 1981 paper has not been read here).
+the stated energy. The principle is not new. Simmons and Burridge (1981, section 3) choose the pressure force so that angular momentum is conserved, and then the
+thermodynamic equation so that energy is, for the vertical differences of the shallow, hydrostatic, dry equations with temperature as the variable. What the scheme here adds, and what
+may be claimed, is in section 10 of the equation set.
 
 The equations are derived in [the equation set](superpowers/specs/2026-12-23-dycore-equation-set.md), and the scores are in [the vertical slice](vertical_slice.md).
 The blocks below run in order in one Python session, on NumPy (`tests/test_docs.py`). The times are in seconds, everything else in SI units.

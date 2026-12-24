@@ -319,10 +319,18 @@ section used to list as missing:
   Theirs is the curl form with Sadourny's energy-conserving Coriolis term. Energy is exact in space. Angular momentum is shown to be exact for axisymmetric flow with uniform surface mass only
   (their appendix B1). They absorb the remainder of vertical transport by adjusting the Bernoulli function (68, 69) where §6 returns it as heat. Leaving it out cost them about 0.1 mW m⁻².
 
-Not read: Dubos & Tort (2014); Thuburn (2017), on which §4 does not rely; Simmons & Burridge (1981), whose copy here is a scan without text.
+- **Simmons & Burridge (1981), MWR 109, 758,** §3. Hydrostatic, shallow, dry, with temperature as the variable; the scheme is for the vertical. They find the pressure-gradient term by
+  requiring that the column's pressure torque be the surface's only (3.7, 3.8), and then the energy-conversion term κTω/p by requiring that total energy be conserved (3.11–3.13).
+  On a grid, (3.14) gives the zonal pressure gradient that keeps the first property. **So the principle of §6, a force that conserves angular momentum and a thermodynamic equation
+  that takes up whatever work it does, is theirs.** Vertical advection is the centred form of our step 1 (3.4). They leave horizontal advection open.
+- **Dubos & Tort (2014), MWR 142, 3860,** §§5 and 7 and the appendices. Continuous equations only. Hydrostatic balance as the energy being stationary in height (50) and the lid's work added to the
+  energy (appendix A) are theirs. For numerics they suggest discretising the bracket and the energy (§7d), which gives energy. They give no scheme, and do not discuss angular momentum on a grid.
 
-Tort et al. do not have the combination in §6 (angular momentum exact for any flow, exact energy, returned remainder), and I have not seen it elsewhere for these equations. Before claiming it is
-new, Dubos & Tort (2014) and Simmons & Burridge (1981) must be read; Tort et al. credit the latter with both budgets for the hydrostatic primitive equations.
+Not read: Thuburn (2017), on which §4 does not rely.
+
+**What may be claimed.** Not the principle. What §6 adds to Simmons & Burridge, and what I have not seen in the papers above: the deep and the non-hydrostatic equations; horizontal as well as vertical
+transport, with angular momentum exact for any flow and any face values, limited ones included; entropy as the variable, so that the energy correction is a visible heating and not part of κTω/p; and water that
+changes the mass. This is a statement about the papers listed here, not a search of the literature. One is needed before it is written in a paper.
 
 ## 11. Changes to the design
 
