@@ -168,19 +168,30 @@ def _force_of_moving_heights(z, lift, lattice):
     return along, layer_mean(layer_mean(with_ground(lift)) * (z[:-1] - z[1:]))
 
 
-def _pressure_force(p, z, slopes, face_mass, lattice, column):
+def _interface_pressure(p, mass, p_top, p_ground):
+    """The pressure (Pa) on the nz + 1 interfaces from that in the middle of the layers, ``p_top`` and ``p_ground``.
+
+    Between two layers it is linear in mass, so that in balance it is ``p_top`` plus the weight above, for layers of
+    any thickness. Their plain mean is not: where the thickness jumps it makes air at rest move
+    (docs/vertical_slice.md, section 3).
+    """
+    xp = namespace(p, mass, p_top, p_ground)
+    between = (mass[1:] * p[:-1] + mass[:-1] * p[1:]) / (mass[1:] + mass[:-1])
+    return xp.concatenate([xp.zeros_like(p[:1]) + p_top, between, p_ground[None]])
+
+
+def _pressure_force(p, mass, z, slopes, face_mass, lattice, column):
     """The pressure force along each direction in flux form, times the distance over the face mass.
 
-    The pressure on the interfaces is p_top at the lid, the mean of the layers beside it between layers, and at the
-    ground the slope of the energy in z there: the lowest layer's pressure and the weight of its lower half.
+    The pressure on the interfaces is that of ``_interface_pressure``, with at the ground the slope of the energy in z
+    there: the lowest layer's pressure and the weight of its lower half.
     """
-    xp = namespace(p, z)
-    on_interfaces = xp.concatenate([xp.zeros_like(p[:1]) + column.p_top, layer_mean(p), slopes.z[-1:]])
+    on_interfaces = _interface_pressure(p, mass, column.p_top, slopes.z[-1])
     column_force = p * (z[:-1] - z[1:])
     out = []
-    for mass, shift in zip(face_mass, lattice.shifts):
+    for on_face, shift in zip(face_mass, lattice.shifts):
         on_slope = face_mean(on_interfaces, shift) * (z - behind(z, shift))
-        out.append((column_force - behind(column_force, shift) + on_slope[1:] - on_slope[:-1]) / mass)
+        out.append((column_force - behind(column_force, shift) + on_slope[1:] - on_slope[:-1]) / on_face)
     return out
 
 
@@ -197,8 +208,8 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     mass, m/s2, is the part of the weight that the pressure gradient does not carry, a net force downward. At rest
     ``lift`` is 0, the pressure changes as the weight above, and a column in balance stays in balance. *With the
     mass*: the interface moves by flux/density, as advection by the flux has it. The two agree in the limit of thin
-    layers, but with the second air at rest has growing sound waves. With the first it has none in layers of even
-    thickness; where the thickness jumps some modes still grow (docs/vertical_slice.md, section 3).
+    layers, but with the second air at rest has growing sound waves. With the first, slow gravity waves still grow
+    below a deep top layer (docs/vertical_slice.md, section 3).
     """
     xp = namespace(state.mass, p, T, *planet)
     mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]
@@ -261,7 +272,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
         along = [f + more for f, more in zip(along, more_along)]
         between = between + more_between
 
-    pressure_force = _pressure_force(p, state.z, slopes, fluxes.face_mass, lattice, column)
+    pressure_force = _pressure_force(p, state.mass, state.z, slopes, fluxes.face_mass, lattice, column)
     for flux, wanted, force, shift in zip(fluxes.across, along, pressure_force, lattice.shifts):
         unpaid = lattice.per_area * flux * (wanted - force)
         heat = heat - .5 * (unpaid + ahead(unpaid, shift))
