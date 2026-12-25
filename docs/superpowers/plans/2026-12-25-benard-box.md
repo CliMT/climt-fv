@@ -3,7 +3,11 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement
 > this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Status: waits for the maintainer's review.** It replaces `2026-12-23-benard-box.md`. Five points to decide are listed first.
+> **Status: decided by the maintainer on 2026-12-25, not started.** It replaces `2026-12-23-benard-box.md`. Start in a fresh session, on a new branch
+> from
+> `main` that has pull requests 12 (dycore: air at rest over uneven layers) and 13 (Bénard: infinite parameters) and this plan. Check first that both
+> are
+> merged. Pull request 12 also changes layers of equal depth, so record no number without it.
 
 **Goal:** Convection in a doubly periodic box between a slab and a lid, on the equations of `climt_fv.dycore`: dry, with a dilute vapour, or with
 vapour
@@ -25,26 +29,26 @@ in `README.md` there: space budgets, the energy and entropy gaps against the ste
 it: the limit of little
 vapour, nearly pure vapour, and the negative controls. The formulas are to be taken from it. Prototypes are never edited or removed.
 
-## To decide
+## Decided on 2026-12-25
 
-1. **Entropy terms summed at every step, off by default.** Over 200 s the budget with rain closes to 0.02 % of its terms when they are taken at every
-   step, and to
-   0.4 % when taken at every tenth. Taking them costs one more evaluation of the motion beside the three of a step. *Proposed:*
-   `BoxConfig(entropy=False)`,
-   switched on for statistics.
+1. **The entropy budget is optional, and on in the box simulations,** above all with vapour that has weight. Over 200 s the budget with rain closes to
+   0.02 %
+   of its terms when they are taken at every step, and to 0.4 % when taken at every tenth, so they are summed at every step. That costs one more
+   evaluation of the motion beside the three of a step. The option in `BoxConfig` is off by default; the cases switch it on for `"dry"` and `"full"`.
+   Dilute air has no closed entropy budget, so there it stays off.
 2. **Two additions to the dycore's public names:** the module `energy` (the entropy budget needs `energy.slopes`) and the helpers `ahead` and `behind`
-   (conduction
-   needs neighbours on either lattice). No behaviour changes. The dycore session is working in that package, so its `__init__` may conflict by a line.
-3. **Plates and molecular viscosity only for dry air.** They serve one purpose, the comparison with the Boussinesq model (design, choice 8). Diffusion
-   of vapour is left out.
+   (conduction needs neighbours on either lattice). No behaviour changes. The dycore session knows and has no plan to rename them.
+3. **Plates and molecular viscosity only for dry air.** They serve one purpose, the comparison with the Boussinesq model (design, choice 8).
 4. **The stress table runs under strong forcing:** cooling over 6 hours and a transfer velocity of 0.1 m/s, not 40 days and 0.01 m/s. A 12³ box then
-   comes to within
-   3 to 6 % of balance in a day of model time; with weak forcing it takes weeks. *Proposed grid:* 16 × 24 × 24 cells over 8 km × 32 km × 32 km.
-   *Estimate* from the measured
-   cost per step: 3 to 5 hours of computing in all, three runs at a time.
-5. **Pauluis & Held's two cases again, hydrostatic,** on the repaired dycore: 60 days moist and 40 days dry. *Estimate:* 2 hours and 1 hour (48 hours
-   of the moist case took
-   4 minutes and stayed stable). The non-hydrostatic ones would take more than a day each and are left out until the dycore has acoustic sub-steps.
+   comes
+   to within 3 to 6 % of balance in a day of model time; with weak forcing it takes weeks. Grid: 16 × 24 × 24 cells over 8 km × 32 km × 32 km.
+   *Estimate*
+   from the measured cost per step: 3 to 5 hours of computing in all, three runs at a time.
+5. **All four of Pauluis & Held's runs,** moist (60 days) and dry (40 days), hydrostatic and not, on a machine that the maintainer adds in the week
+   after
+   2026-12-25. *Estimate* at the laptop's speed under load, with the entropy budget: about 3 and 1.5 hours hydrostatic, 5 and 2.5 days not. So the
+   runs must
+   be able to stop and go on (Task 7).
 
 ## Global Constraints
 
@@ -236,27 +240,27 @@ def test_dilute_is_refused(): ...
 **Interfaces:** each case returns `(config, params, column, state)`, NumPy, layers of equal depth, constants `Planet.earth()`.
 - `compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lattice="squares", hydrostatic=False, scheme="upwind3", limiter=None,
   e_ref=3533., exchange=.1, tau=20.,
-  tau_rad=21600., surface="slab", t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=False,
-  seed=0)`: lapse rate 6.5 K/km, `t_rad` 200 K. On hexagons `width` is
+  tau_rad=21600., surface="slab", t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=None,
+  seed=0)`: lapse rate 6.5 K/km, `t_rad` 200 K. `entropy=None` means on, except in dilute air. On hexagons `width` is
   the side of the rhombus. Warns (`UserWarning`) if dilute and the saturation mass fraction at the ground exceeds 0.1.
 - `thin_layer(ra, contrast=.1, adiabatic=.5, cells=24, hydrostatic=False, scheme="centred2")`: a dry slice between plates, one roll with k = 2π, as in
   `box_limits.py thin`; and
   `superadiabatic_nusselt(lid_heat, config, params, column, state)`.
 - `pauluis_held(kind, columns=128, levels=40, scheme="upwind3", hydrostatic=True)`: 18 km deep, 2 km between columns, ground fixed at 298.15 K,
   exchange 0.01 m/s, cooling to 200 K over
-  40 days, lapse rate 6.5 K/km (full) or 9.7 (dry), humidity 0.6.
+  40 days, lapse rate 6.5 K/km (full) or 9.7 (dry), humidity 0.6, entropy budget on.
 
 - [ ] **Step 1: Write the failing tests** of the cases: shapes, equal depths to 1 %, no tendency of w in the mean state, the warning, the names of
   refused arguments.
 - [ ] **Step 2: Run**, expected: FAIL. **Step 3: Implement.** **Step 4: Run**, expected: pass.
 - [ ] **Step 5: Write the gates** (`slow`, `jax`); 12³ cells of 667 m after 1200 s at 0.8 s, then 200 s, unless said. In brackets what the prototype
-  gave;
+  gave with pull request 12;
   the last two were measured only with the first prototype, `box.py`, so their bars may need the maintainer's decision:
 
 ```python
-def test_energy_gap_halves_with_the_step(hydrostatic):    # full, 0.8 and 0.4 s: ratio 1.8-2.2 and gap < 0.2 W/m2   (0.069, 0.035; hydrostatic 0.022, 0.011)
-def test_dry_energy_gap():                                # < 2e-3 W/m2 at 0.8 s and at least 5 times less at 0.4 s   (3.6e-4, 2.4e-5)
-def test_entropy_gap_halves_with_the_step():              # full: < 1e-3 of the summed terms, ratio 1.8-2.2   (2.2e-4, 1.1e-4)
+def test_energy_gap_halves_with_the_step(hydrostatic):    # full, 0.8 and 0.4 s: ratio 1.8-2.2 and gap < 0.2 W/m2   (0.080, 0.041; hydrostatic 0.022, 0.011)
+def test_dry_energy_gap():                                # < 2e-3 W/m2 at 0.8 s and at least 5 times less at 0.4 s   (3.5e-4, 2.3e-5)
+def test_entropy_gap_halves_with_the_step():              # full: < 1e-3 of the summed terms, ratio 1.8-2.2   (2.3e-4, 1.1e-4)
 def test_thin_layer_gives_the_boussinesq_heat_flux():     # against climt_fv.benard on the same 24 levels, contrast 0.1:
     assert abs(nu / 2.3030 - 1) < .01                     # Ra 1e4   (2.3132)
     assert abs(nu_hydrostatic / 1.6325 - 1) < .025        # Ra 2e3   (1.6583)
@@ -291,14 +295,44 @@ def test_nearly_pure_vapour():                            # e_ref 3e4: finite; m
 - [ ] **Step 5: Time one spin-up and one run,** and tell the maintainer the total before starting the rest if it exceeds 6 hours.
 - [ ] **Step 6: Produce the table:** `centred2`, `upwind3`, `upwind3` with the limiter, `upwind5`, `weno5z` × three rungs × two models, at most three
   at a time. `centred2` may fail: report a failed run as failed.
-- [ ] **Step 7: Run `pauluis_held`** full (60 days) and dry (40 days) with `entropy=True`; put them beside the paper's numbers and the first
-  prototype's (design §6.1), and say whether sensible + latent
-  heat balance the cooling. It is a comparison, not a test.
-- [ ] **Step 8: Write** what the table says: which scheme takes least, whether the ranking holds hydrostatic and not, dry and moist, and against the
+- [ ] **Step 7: Write** what the table says: which scheme takes least, whether the ranking holds hydrostatic and not, dry and moist, and against the
   Boussinesq table; what is measured and what is conjecture. Add how to run the box
   and a runnable example, tested by `tests/test_docs.py`. Mark the old plan as replaced.
-- [ ] **Step 9: Run** the fast suite, the gates and flake8, expected: pass. **Step 10: Commit**
+- [ ] **Step 8: Run** the fast suite, the gates and flake8, expected: pass. **Step 9: Commit**
   `docs(benard): the stress table from Boussinesq to vapour with weight`.
+
+### Task 7: Pauluis & Held's equilibria
+
+**Files:**
+- Create: `scripts/experiments/benard_equilibrium.py`; modify `docs/benard_hierarchy.md`, `HISTORY.rst`
+- Test: `tests/test_benard_equilibrium_script.py`
+
+**Interfaces:**
+- Produces: `python scripts/experiments/benard_equilibrium.py dry|full [--non-hydrostatic] --days N --out DIR`. It runs `cases.pauluis_held` in blocks
+  of 6 hours of model time.
+  After each block it appends one JSON line (means over the block: sensible and latent heat, radiation, every exchange and production term, the
+  entropy and energy gaps,
+  largest winds, seconds of computing) and writes the whole state to `DIR/state.npz`, first under another name and then renamed, so that a stop never
+  leaves half a file.
+  Started again with the same arguments it goes on from there; with others it refuses.
+
+- [ ] **Step 1: Write the failing tests** (small grid through the options `--columns 16 --levels 8 --block 60`, the last in seconds):
+
+```python
+def test_a_run_in_two_parts_is_the_run_in_one():     # states equal bit for bit, the same JSON lines but for the time taken
+def test_other_arguments_do_not_go_on_from_a_state(): ...    # exit code not 0, names the argument that differs, state untouched
+def test_a_failed_run_keeps_its_last_good_state(): ...       # FloatingPointError: exit code not 0, state.npz is that of the block before
+```
+
+- [ ] **Step 2: Run**, expected: FAIL. **Step 3: Implement.** **Step 4: Run**, expected: pass.
+  **Step 5: Commit** `feat(benard): runs to equilibrium that can stop and go on`.
+- [ ] **Step 6: Stop here and tell the maintainer** the commands for the four runs and what the new machine needs (Python, NumPy, JAX, this
+  repository). The runs start when the
+  machine is there. On it, time one block of each before promising an end.
+- [ ] **Step 7: With the runs done,** put them beside the paper's numbers and the first prototype's (design §6.1), × 281.3 K moist and × 298.15 K dry.
+  Say whether sensible + latent
+  heat balance the cooling, and what hydrostatic or not changes. It is a comparison, not a test. **Step 8: Commit**
+  `docs(benard): equilibria beside Pauluis and Held (2002)`.
 
 ## Not in this plan
 

@@ -176,3 +176,37 @@ full (24, 24, 24)   full           46.0 ms a step; max_stable_dt 0.60 s
 full (40, 1, 128)   hydrostatic    16.8 ms a step; max_stable_dt 3.97 s
 full (40, 1, 128)   full           23.7 ms a step; max_stable_dt 0.39 s
 ```
+
+## The same on the dycore with pull request 12
+
+Everything above was measured on `main` at c92d90b. Pull request 12 (commit 3ce34d0) weights the pressure between two layers by mass. With it the
+space checks still close to round-off and the instantaneous entropy check prints the same. `box_steady.py` and `cost` were not repeated. The others:
+
+```
+12 x 12 x 12 cells of 667 m; W/m2 and kg/m2 not accounted for over 200 s; step in s
+dry     hydrostatic      energy at 0.8, 0.4, 0.2 s: -5.79e-04 -6.41e-05 +3.18e-06  mass -2e-12 water +0e+00  rain 0 mm/day  largest w 0.0, wind 2.4 m/s  limit 1.16 s
+dry     non-hydrostatic  energy at 0.8, 0.4, 0.2 s: -3.48e-04 -2.27e-05 +9.09e-06  mass -3e-12 water +0e+00  rain 0 mm/day  largest w 2.8, wind 1.5 m/s  limit 0.95 s
+dilute  hydrostatic      energy at 0.8, 0.4, 0.2 s: -6.02e-03 -1.10e-03 -2.39e-04  mass -4e-12 water +0e+00  rain 1 mm/day  largest w 0.0, wind 9.4 m/s  limit 1.13 s
+dilute  non-hydrostatic  energy at 0.8, 0.4, 0.2 s: +2.23e-02 +1.14e-02 +5.73e-03  mass +6e-12 water +6e-14  rain 209 mm/day  largest w 21.9, wind 12.4 m/s  limit 0.89 s
+full    hydrostatic      energy at 0.8, 0.4, 0.2 s: +2.24e-02 +1.14e-02 +5.75e-03  mass -3e-12 water -1e-13  rain 441 mm/day  largest w 0.0, wind 5.9 m/s  limit 1.16 s
+full    non-hydrostatic  energy at 0.8, 0.4, 0.2 s: +8.02e-02 +4.05e-02 +2.03e-02  mass +5e-12 water -9e-14  rain 795 mm/day  largest w 16.8, wind 12.2 m/s  limit 0.90 s
+```
+
+```
+dry   dt 0.8: change   173.2364 mW/m2/K, sizes of terms 1167.7; gap with every 1: -0.0022, every 10: -0.3165, every 40: -0.3608
+dry   dt 0.4: change   173.2204 mW/m2/K, sizes of terms 1167.7; gap with every 1: -0.0011, every 10: -0.1584, every 40: -0.3487
+   production friction 0.07, radiation 0.00, scheme: mixing 0.00, scheme: returned heat 7.90, sensible heat 7.76
+full  dt 0.8: change 18564.3614 mW/m2/K, sizes of terms 19641.5; gap with every 1: -4.5148, every 10: -83.5656, every 40: -87.1225
+full  dt 0.4: change 18562.3279 mW/m2/K, sizes of terms 19637.2; gap with every 1: -2.2521, every 10: -41.7537, every 40: -86.7532
+   production condensation 139.30, evaporation 394.83, falling rain 3048.94, friction 4.75, radiation 0.00, re-evaporation 4044.20, scheme: mixing 1857.89, scheme: returned heat 1123.99, sensible heat 11.18
+```
+
+```
+full Ra 10000 24^2 contrast 0.2: depth 3070 m, 14231 steps of 0.167 s, Nu 2.3053 (a quarter of the run earlier 2.3052)
+full Ra 10000 24^2 contrast 0.1: depth 1535 m, 27406 steps of 0.087 s, Nu 2.3132 (a quarter of the run earlier 2.3131)
+```
+
+```
+hydrostatic Ra 2000 24^2 contrast 0.2: depth 3070 m, 14942 steps of 0.238 s, Nu 1.6759 (a quarter of the run earlier 1.6759)
+hydrostatic Ra 2000 24^2 contrast 0.1: depth 1535 m, 28923 steps of 0.123 s, Nu 1.6583 (a quarter of the run earlier 1.6583)
+```
