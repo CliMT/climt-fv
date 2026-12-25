@@ -612,6 +612,10 @@ What departs from the plan or the design:
 Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
 times longer steps. The Rayleigh–Bénard box can start on this box.
 
+*Prototype of the acoustic sub-steps, 2026-12-25* (`docs/acoustic_substeps.md`). Off-centring 0.1 in the vertical solve is needed; damping of the divergence is not. The heat that the exchange between layers returns belongs in the
+sub-steps. With 4 sub-steps the step is 6 s per km of cell width, on the box's benchmarks and on climt's 28 layers. Open, for the maintainer: off-centring removes energy (0.35 W/m² in the density current at 400 m), to be accepted or returned as heat.
+Next: the plan for the package.
+
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
