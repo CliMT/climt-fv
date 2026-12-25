@@ -43,3 +43,20 @@ def test_the_guard_of_a_jax_run_names_the_fall_speed():
     config, column, state = start("full", (6, 4, 4), 1e4, hydrostatic=True, depth=200., humidity=1.4, noise=0.)
     with pytest.raises(FloatingPointError, match="step 1.*fall speed"):
         box.run(on_jax(state), config, PARAMS, column, 8., 3, check_every=1)
+
+
+@pytest.mark.slow
+def test_the_gradient_of_a_run_that_starts_without_rain_is_its_finite_difference():
+    """No air is near saturation, so no rain ever forms. Slow only to compile."""
+    config, column, state = start("full", (4, 4, 4), wind=2.)
+    start_ = on_jax(state)
+
+    def measure(value):
+        after = box.run(start_, config, PARAMS._replace(exchange=value), column, .5, 10).state
+        return after.ledger.evaporation + after.ledger.rain
+
+    value = PARAMS.exchange
+    h = 1e-5 * value
+    difference = float(measure(value + h) - measure(value - h)) / (2 * h)
+    assert abs(value * difference) > 1e-4         # about what evaporates in the 5 s
+    assert jax.grad(measure)(value) == pytest.approx(difference, rel=1e-7)

@@ -237,3 +237,13 @@ def test_radiation_can_be_switched_off(kind):
         warnings.simplefilter("error")
         out, _ = in_air(state, kind, config, PARAMS._replace(tau_rad=np.inf))
     assert np.all(out["radiation"].energy == 0.)
+
+
+@pytest.mark.jax
+def test_the_gradient_of_evaporation_where_there_is_no_rain_is_finite():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    slope = jax.vmap(jax.grad(lambda content: evaporation_rate(content, 1., 280., 9e4, 1000., 461.5)))
+    content = jax.numpy.asarray([0., -1e-6, 1e-3])
+    assert np.all(np.isfinite(slope(content)))
+    assert np.all(slope(content)[:2] == 0.) and slope(content)[2] > 0.

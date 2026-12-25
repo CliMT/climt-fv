@@ -130,7 +130,11 @@ def evaporation_rate(content, density, T, p, e_s, r_vap):
                    / (p / FULLER_PRESSURE * volumes**2))
     F_k = (DROP_LATENT_HEAT / (r_vap * T) - 1) * DROP_LATENT_HEAT / (DROP_CONDUCTIVITY * T)
     F_d = r_vap * T / (diffusivity * e_s)
-    return EVAPORATION * xp.maximum(content, 0.)**EVAPORATION_CONTENT * density**EVAPORATION_DENSITY / (F_k + F_d)
+    # 0 without rain. The power has no finite slope at 0, and jax.grad takes that of both branches of a where: it is
+    # never taken of 0.
+    none = content <= 0
+    power = xp.where(none, 0., xp.where(none, 1., content)**EVAPORATION_CONTENT)
+    return EVAPORATION * power * density**EVAPORATION_DENSITY / (F_k + F_d)
 
 
 def _layers(state, kind, params):
