@@ -88,6 +88,11 @@ Unreleased
 * **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box`` and ``rainy``,
   two-dimensional moist convection, and ``REFERENCES``, growth rates, critical
   Rayleigh numbers and Nusselt numbers, each a ``Reference`` with its source.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` runs the
+  compressible box of ``cases.pauluis_held`` for days of model time, in blocks
+  after which it keeps the whole state, so that a run can stop and go on. Each
+  block gives a line with the heat fluxes, the entropy budget and the gaps, and
+  ``--table`` prints their means.
 * **Added** — ``scripts/experiments/benard_stress_test.py`` runs dry or rainy
   convection with a scheme, hydrostatic or not, and prints a table of the
   kinetic energy that each scheme takes out (in z, and in x and y), the winds,
