@@ -14,8 +14,13 @@ class Grid(Protocol):
     cell_measure: object
     """Length (1-D), area (2-D) or volume (3-D); broadcasts to cell arrays."""
 
-    def pad(self, q, axis: int):
-        """``q`` with ``HALO`` ghost cells added on both sides of ``axis``."""
+    def pad(self, q, axis: int, *, extrapolate: bool = False):
+        """``q`` with ``HALO`` ghost cells added on both sides of ``axis``.
+
+        Beyond a wall they repeat the last cell or, with ``extrapolate``, lie
+        on the straight line through the last two. A grid raises ValueError
+        for ``extrapolate`` on an axis that ends in something else, as a
+        pole."""
 
     def open_cells(self, axis: int) -> OpenCells:
         """Open-cell counts along ``axis``."""

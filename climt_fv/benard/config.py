@@ -9,6 +9,7 @@ from climt_fv.reconstruct import SCHEMES
 
 _LIMITERS = (None, "monotone", "positive")
 _LOWER = ("plate", "bulk")
+_FIELDS = ("b", "q", "winds")
 
 
 @dataclass(frozen=True)
@@ -20,7 +21,13 @@ class BoussinesqConfig:
     is one of ``climt_fv.limiters`` and acts on b and q, not on the winds; "positive" acts on q only, because b has no
     sign and would become first order wherever it is negative, so without ``moist`` "positive" limits nothing.
     ``moist`` adds vapour and rain. ``lower`` is "plate" (b and q diffuse from the lower plate) or "bulk" (a bulk
-    formula gives their fluxes there), and ``slip`` says whether the (lower, upper) plate is free-slip."""
+    formula gives their fluxes there), and ``slip`` says whether the (lower, upper) plate is free-slip.
+
+    ``extrapolate`` names the fields, of "b", "q" and "winds", whose face values next to the plates come from values
+    extrapolated beyond them (``walls="extrapolate"`` of ``climt_fv.face_value``). The others drop to first order where
+    an upwind-biased scheme carries air out of the cell at a plate. For b that gives the air an excess of buoyancy which
+    can keep up a weak flow below the onset of convection; ("b",) removes it. For q the limiter then no longer keeps
+    the face values within bounds next to the plates."""
 
     shape: tuple
     size: tuple = (1.0, 1.0)
@@ -31,9 +38,10 @@ class BoussinesqConfig:
     moist: bool = False
     lower: str = "plate"
     slip: tuple = (False, False)
+    extrapolate: tuple = ()
 
     def __post_init__(self):
-        for name in ("shape", "size", "slip"):
+        for name in ("shape", "size", "slip", "extrapolate"):
             try:
                 object.__setattr__(self, name, tuple(getattr(self, name)))
             except TypeError:
@@ -44,6 +52,8 @@ class BoussinesqConfig:
             raise ValueError(f"size must be two lengths > 0 (x, y), got {self.size!r}")
         if len(self.slip) != 2 or not all(isinstance(free, (bool, np.bool_)) for free in self.slip):
             raise ValueError(f"slip must be two booleans (lower, upper), got {self.slip!r}")
+        if not all(field in _FIELDS for field in self.extrapolate):
+            raise ValueError(f"extrapolate must hold names out of {_FIELDS}, got {self.extrapolate!r}")
         for name in ("hydrostatic", "moist"):
             if not isinstance(getattr(self, name), (bool, np.bool_)):
                 raise ValueError(f"{name} must be True or False, got {getattr(self, name)!r}")

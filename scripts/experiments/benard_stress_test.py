@@ -70,6 +70,8 @@ def loss_by_direction(state, config):
     cells = CartesianGrid(config.shape, config.spacing, periodic)
     winds = [wind / d for wind, d in zip((state.w, state.v, state.u), config.spacing)]          # along z, y and x
 
+    walls = "extrapolate" if "winds" in config.extrapolate else "lower_order"
+
     def between_levels(c):
         end = xp.zeros_like(c[..., :1, :, :])
         return xp.concatenate([end, (c[..., :-1, :, :] + c[..., 1:, :, :]) / 2, end], axis=-3)
@@ -83,7 +85,7 @@ def loss_by_direction(state, config):
 
     def loss(axis):
         def rate(c, grid, wind, scheme):
-            return mol_tendency(c, 1.0, [wind], grid, axes=[axis], scheme=scheme)[0]
+            return mol_tendency(c, 1.0, [wind], grid, axes=[axis], scheme=scheme, walls=walls)[0]
 
         return sum(xp.sum(c * (rate(c, grid, across[axis], "centred2")
                                - rate(c, grid, across[axis], config.momentum_scheme)), axis=(-3, -2, -1))
@@ -138,20 +140,20 @@ def measure(config, params, state, steps, spin_up, average, last):
     }
 
 
-def stress(rung, scheme, limiter=None, hydrostatic=False, cells=24, start=0, quick=False):
+def stress(rung, scheme, limiter=None, hydrostatic=False, cells=24, start=0, quick=False, extrapolate=()):
     """One run as a dict: the line of the results. ``start`` numbers the initial states of a rung."""
     started = time.time()
     case, *times = RUNGS[rung]
     if quick:
         cells, times = 8, (1, 2)
     config, params, state = case(cells, scheme, hydrostatic)
-    config = replace(config, limiter=limiter)
+    config = replace(config, limiter=limiter, extrapolate=extrapolate)
     if start:
         # The noise in b is independent from column to column, so that another order of them is another draw.
         state = state._replace(b=state.b[..., np.random.default_rng(start).permutation(config.shape[-1])])
     steps = math.ceil(1 / max_stable_dt(config, params))
     line = {"rung": rung, "scheme": scheme, "limiter": limiter, "hydrostatic": hydrostatic, "cells": cells,
-            "start": start, "quick": quick}
+            "start": start, "quick": quick, "extrapolate": list(config.extrapolate)}
     for restarts in range(RESTARTS + 1):
         line.update(dt=1 / steps, restarts=restarts)
         try:
@@ -194,9 +196,14 @@ COLUMNS = {
 
 def table(lines):
     """The lines as a Markdown table: a dash for what a rung does not have, the message for a run that failed."""
+    def faces(line):
+        fields = line.get("extrapolate")                         # lines older than this option do not have it
+        return " ".join(filter(None, (line["scheme"], line["limiter"]))) + (
+            f", extrapolated {' '.join(fields)}" if fields else "")
+
     def key(line):
         return (list(RUNGS).index(line["rung"]), line["hydrostatic"], line["scheme"], line["limiter"] or "",
-                line["cells"], line["start"])
+                line.get("extrapolate", []), line["cells"], line["start"])
 
     head = ["rung", "model", "scheme", "cells", "start", *COLUMNS, "dt", "restarts", "seconds"]
     rows = [head, ["---"] * len(head)]
@@ -206,7 +213,7 @@ def table(lines):
         else:
             measured = [content(line) for content in COLUMNS.values()]
         rows.append([line["rung"].removeprefix("boussinesq-"), "hydrostatic" if line["hydrostatic"] else "full",
-                     " ".join(filter(None, (line["scheme"], line["limiter"]))), str(line["cells"]), str(line["start"]),
+                     faces(line), str(line["cells"]), str(line["start"]),
                      *measured,
                      f"{line['dt']:.4f}", str(line["restarts"]), f"{line['seconds']:.0f}"])
     return "\n".join("| " + " | ".join(row) + " |" for row in rows)
@@ -217,6 +224,8 @@ def main(arguments=None):
     parser.add_argument("--rung", choices=RUNGS)
     parser.add_argument("--scheme", help="of climt_fv.reconstruct, for the winds and the scalars")
     parser.add_argument("--limiter", choices=["monotone"], help="acts on b and q, not on the winds")
+    parser.add_argument("--extrapolate", nargs="+", choices=["b", "q", "winds"], default=[], help="fields whose values "
+                        "are extrapolated beyond the plates (default: none)")
     parser.add_argument("--hydrostatic", action="store_true")
     parser.add_argument("--cells", type=int, default=24, help="levels between the plates (default: 24)")
     parser.add_argument("--start", type=int, default=0, help="another number is another draw of the initial noise")
@@ -232,7 +241,7 @@ def main(arguments=None):
     if not (options.rung and options.scheme):
         parser.error("give --rung and --scheme, or --table")
     line = stress(options.rung, options.scheme, options.limiter, options.hydrostatic, options.cells, options.start,
-                  options.quick)
+                  options.quick, tuple(options.extrapolate))
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("a") as file:
         file.write(json.dumps(line) + "\n")

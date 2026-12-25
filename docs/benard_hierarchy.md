@@ -215,7 +215,26 @@ it.
 
 The shape of the box does not matter within these ranges. In the same cube climt-fv loses 2.5 and 1.2 points more than the prototype. Both solve
 the same equations from the same initial state; they differ in the faces next to the plates and in the time step (0.010 against 0.015 and
-0.0077). That the faces make the difference is a *conjecture*: they were not exchanged alone, and the prototype's values have no range.
+0.0077).
+
+**The faces next to the plates explain a part at most.** *Measured* in the full cube, with the values of b, of the winds or of both extrapolated
+beyond the plates (`extrapolate` of the configuration, section 5). With `upwind3` that makes the first face next to a plate centred when the flow
+leaves the plate (*identity*), as in the prototype. Shares in %, with those of the halves in brackets:
+
+| extrapolated | start 0 | its part in z | start 1 | its part in z |
+|---|---|---|---|---|
+| nothing | 10.1 (9.5 to 10.9) | 4.7 | 8.8 (8.5 to 9.1) | 4.1 |
+| b | 10.0 (9.9 to 10.1) | 4.8 | | |
+| winds | 9.1 (8.9 to 9.3) | 3.9 | | |
+| b and winds | 9.1 (8.8 to 9.3) | 3.6 | 8.3 (8.2 to 8.3) | 3.4 |
+
+The faces of the winds matter and those of b do not. They take away 1.0 point from one start and 0.5 from the other, out of the 2.5 between the
+two codes, and all of it from the part in z. Another start of the same model changes the share by 1.3. So one run of each does not show that the
+two codes differ by more than their starts do. In the hydrostatic cube the share goes from 27.1 to 26.8, its part in z from 1.1 to 0.6.
+
+The heat flux changes more. With b and the winds extrapolated, Nu at the lower plate falls from 12.3 to 11.6 and from 14.0 to 12.0 in the two
+starts, and from 16.6 to 15.3 in the hydrostatic cube; with b alone from 12.3 to 11.1. That air leaves the plates with too much buoyancy
+on the default faces would do this (*conjecture*). Which value is nearer to a resolved one was not tested.
 
 ## 5. What a closed budget does not show: weak flow below onset
 
@@ -229,10 +248,32 @@ the lower plate, where the air rises, and too cold at the upper one, where it si
 drop of b over half a cell. It appears only when air leaves the plate, it always points along w, and it does not get smaller with w. The monotone
 limiter gives centred faces the same jump: it makes b uniform in the cell next to the plate, so that the air leaves with the value of the centre.
 
-**What it does** (*conjecture*, tested in part). A force along the motion that does not weaken with it can hold up a flow against friction,
+**What it does** (*mechanism*, tested by exchange). A force along the motion that does not weaken with it can hold up a flow against friction,
 however weak that flow is. *Measured* on 16 levels: with `centred2` for b and `upwind3` for the winds the flow dies out as with `centred2` for
 both; with `upwind3` for b and `centred2` for the winds it reaches the same energy as with `upwind3` for both. So the faces of b keep it alive.
-That it is the two faces next to the plates was not tested by exchanging them alone.
+And of these it is the two next to the plates. Exchanged alone, for b alone, in the same rolls at t = 150:
+
+| scheme | b on the two faces, where the air leaves the plate | kinetic energy |
+|---|---|---|
+| upwind3 | value of the cell (the default) | 3.6×10⁻⁶, growing |
+| upwind3 | mean of the two neighbours | 7×10⁻²⁰, dying out |
+| centred2 | mean of the two neighbours (the default) | 4×10⁻²⁰, dying out |
+| centred2 | value of the cell | 2.9×10⁻⁶, growing |
+
+**What removes it.** `BoussinesqConfig(extrapolate=("b",))` extrapolates b linearly beyond the plates and leaves the stencil as it is
+(`walls="extrapolate"` of `climt_fv.face_value`). The values on these faces are then exact for a straight line, with the monotone limiter too.
+*Measured* growth rates at Ra = 10⁴ on 32 levels, of a wave of 10⁻⁶ in b:
+
+| | full | hydrostatic |
+|---|---|---|
+| linear theory | 0.338 | 1.187 |
+| centred2 | 0.339 | 1.191 |
+| upwind3, b extrapolated | 0.340 | 1.193 |
+| upwind3 | 0.364 | none (−0.4): the weak flow has taken over |
+
+**What it costs.** Next to the plates the limiter no longer holds its bounds, because a minimum there goes on beyond the plate and is not seen as one.
+For b that is the price of the right buoyancy. For vapour, which must not become negative, keep the default. So the choice is made field by field, and
+the default extrapolates nothing.
 
 The largest acceleration of w, for a roll of a given speed in the conducting state:
 
@@ -240,9 +281,9 @@ The largest acceleration of w, for a roll of a given speed in the conducting sta
 from dataclasses import replace
 
 
-def acceleration(scheme, limiter, speed):
+def acceleration(scheme, limiter, speed, extrapolate=()):
     config, params, state = cases.rolls(1600, wavenumber=3.117, levels=16, scheme=scheme)
-    config = replace(config, limiter=limiter)
+    config = replace(config, limiter=limiter, extrapolate=extrapolate)
     moving = run(state, config, params, 0.01, 1).state
     factor = speed / np.max(moving.w)
     straight = state.b.mean(axis=-1, keepdims=True) + 0 * state.b
@@ -254,6 +295,7 @@ assert acceleration("centred2", None, 1e-8) < 1.1e-4 * acceleration("centred2", 
 for scheme, limiter in (("upwind3", None), ("upwind5", None), ("weno5z", None), ("centred2", "monotone")):
     for speed in (1e-4, 1e-8):
         assert 0.006 < acceleration(scheme, limiter, speed) < 0.008  # does not
+    assert acceleration(scheme, limiter, 1e-8, ("b",)) < 1.1e-4 * acceleration(scheme, limiter, 1e-4, ("b",))  # does again
 ```
 
 *Measured* kinetic energy, from a wave of 10⁻⁸ in b in the same rolls (too long to run here):
@@ -266,7 +308,7 @@ for scheme, limiter in (("upwind3", None), ("upwind5", None), ("weno5z", None), 
 With the monotone limiter on 16 levels, `centred2` reaches 2.9×10⁻⁶ at t = 150 and `centred4` 3.6×10⁻⁶, both growing.
 
 The flow is weak and, with `upwind3`, shrinks fast with the spacing. But the onset of convection is not defined at small amplitude with upwind faces
-or with the monotone limiter: compare with linear theory on centred faces without a limiter.
+or with the monotone limiter, unless b is extrapolated: compare with linear theory on such faces, or on centred ones without a limiter.
 
 ## 6. Every run
 
@@ -283,13 +325,15 @@ Made at commit `83e2dcf`. One line of the table is one call. A dry run took 4 to
 was busy with other work:
 
 ```bash
-PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --rung RUNG --scheme SCHEME [--limiter monotone] [--hydrostatic] [--start N]
+PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --rung RUNG --scheme SCHEME [--limiter monotone] \
+    [--hydrostatic] [--start N] [--extrapolate b winds]
 PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --table
 ```
 
 RUNG is `boussinesq-dry` or `boussinesq-dilute`. The numbers are kept in `debug_data/benard/results.jsonl`, which is not in the repository. The
 cubes of sections 3 and 4 are `measure(*cases.box(ra, aspect=1), 65, 40, 40, 5)` with the script's `measure`, and with `hydrostatic=True` in
-`box` and 130 steps per time unit for the hydrostatic one. The prototype's is `python boussinesq_runs.py cube full upwind 1e6 .01`, and `cube
+`box` and 130 steps per time unit for the hydrostatic one. Those with extrapolated values have `extrapolate` replaced in the configuration, and
+start 1 is `seed=1` of `box`. The prototype's is `python boussinesq_runs.py cube full upwind 1e6 .01`, and `cube
 hydrostatic`. The differences between neighbours are those of u and v in the snapshots of one more such run, and the loss from u and v alone is
 `loss_by_direction` of them with `hydrostatic=True` in the configuration; their friction is that in the ledger of `tendency`, configured in the same
 way. The rolls of section 5 ran with 29 and 104 steps per time unit on 16

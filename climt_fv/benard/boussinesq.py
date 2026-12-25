@@ -147,9 +147,11 @@ def _outflow(fluxes, grid):
                for flux, axis, d in zip(fluxes, _AXES, grid.spacing))
 
 
-def _advection(c, winds, grid, scheme, limiter=None):
+def _advection(c, winds, grid, scheme, limiter=None, extrapolate=False):
     """(tendency of ``c`` in flux form, its face values in z); ``winds`` are those along z, y and x on the faces."""
-    values = [face_value(c, wind, grid, axis=axis, scheme=scheme, limiter=limiter) for wind, axis in zip(winds, _AXES)]
+    walls = "extrapolate" if extrapolate else "lower_order"
+    values = [face_value(c, wind, grid, axis=axis, scheme=scheme, limiter=limiter, walls=walls)
+              for wind, axis in zip(winds, _AXES)]
     return -_outflow([wind * value for wind, value in zip(winds, values)], grid), values[0]
 
 
@@ -206,7 +208,8 @@ def tendency(state, config, params):
     The face value of an upwind scheme jumps where w changes sign, and the buoyancy force with it, by an amount that
     shrinks with dz but not with w. So does that of a centred scheme with the limiter "monotone", which makes b uniform
     in the cells next to the plates. With such faces a disturbance below the onset of convection need not die out: a
-    weak flow can remain. Compare with linear theory on centred faces without a limiter.
+    weak flow can remain. ``config.extrapolate = ("b",)`` removes that jump where b is a straight line in z, for all but
+    "upwind1". Compare with linear theory on faces of that kind, or on centred ones without a limiter.
 
     Nothing keeps q from falling below 0: a limiter bounds its face values only.
 
@@ -221,11 +224,13 @@ def tendency(state, config, params):
     # A positive limiter would make b, which has no sign, first order wherever it is negative.
     b_limiter = None if config.limiter == "positive" else config.limiter
     transfer = params.exchange / kappa if config.lower == "bulk" else None
-    b_advected, b_face = _advection(b, (w, v, u), cells, config.scalar_scheme, b_limiter)
+    b_advected, b_face = _advection(b, (w, v, u), cells, config.scalar_scheme, b_limiter,
+                                    "b" in config.extrapolate)
     b_diffused, heat = _diffusion(b, cells, params.b_lower, params.b_upper, transfer)
     b_source, heat = kappa * b_diffused, kappa * heat            # b_source: all but advection
     if config.moist:
-        q_advected = _advection(q, (w, v, u), cells, config.scalar_scheme, config.limiter)[0]
+        q_advected = _advection(q, (w, v, u), cells, config.scalar_scheme, config.limiter,
+                                "q" in config.extrapolate)[0]
         q_diffused, vapour = _diffusion(q, cells, params.q_lower, params.q_upper, transfer)
         rain = xp.maximum(q - saturation(b, config, params), 0.0) / params.tau
         b_source = b_source + params.gamma * rain
@@ -236,10 +241,11 @@ def tendency(state, config, params):
     # Each wind component is advected on its own cells, by the winds averaged to their faces. Averaged fluxes have no
     # divergence either, which is why centred faces lose no energy.
     plates = [None if free else 0.0 for free in config.slip]
+    wind_walls = "winds" in config.extrapolate
     advected, diffused = [], []
     for c, axis in ((u, -1), (v, -2)):
         winds = [_between(wind, axis) for wind in (w, v, u)]
-        advected.append(_advection(c, winds, cells, config.momentum_scheme)[0])
+        advected.append(_advection(c, winds, cells, config.momentum_scheme, extrapolate=wind_walls)[0])
         diffused.append(nu * _diffusion(c, cells, *plates)[0])
     if config.hydrostatic:
         force = _hydrostatic_force(b_face, config)
@@ -247,7 +253,7 @@ def tendency(state, config, params):
         # The cells of w are centred on the levels. Those on the plates only supply w = 0 to their neighbours.
         levels = CartesianGrid((nz + 1, ny, nx), config.spacing, periodic)
         winds = [_between_levels(wind) for wind in (w, v, u)]
-        advected.append(_advection(w, winds, levels, config.momentum_scheme)[0])
+        advected.append(_advection(w, winds, levels, config.momentum_scheme, extrapolate=wind_walls)[0])
         diffused.append(nu * _diffusion(w, levels)[0])
         force = (0.0, 0.0, b_face)
     rates = [a + d + f for a, d, f in zip(advected, diffused, force)]
