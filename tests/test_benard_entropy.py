@@ -8,7 +8,7 @@ import pytest
 
 from climt_fv.benard import box, entropy
 from climt_fv.benard.physics import air_planet, physics, saturation_pressure, slab_at, slab_temperature
-from climt_fv.dycore import ahead, balanced_heights, energy, sources, tendency, thermo
+from climt_fv.dycore import ahead, balanced_heights, behind, energy, sources, tendency, thermo
 from tests.benard_box_helpers import KINDS, LATTICES, PARAMS, diagnostics, make, start
 
 # Plates need a viscosity and the lid's temperature; the others do not read them.
@@ -63,6 +63,7 @@ def humidity(state, params):
 @pytest.mark.parametrize("lattice", LATTICES)
 @pytest.mark.parametrize("kind,surface", CASES)
 def test_exchange_and_production_make_up_the_change(kind, surface, lattice, hydrostatic):
+    """An identity by construction: a check of the bookkeeping, not of the physics."""
     state, config, column = rough(kind, lattice, hydrostatic, surface)
     air = state.air
     if kind == "full":                      # the states hold condensing and evaporating layers
@@ -165,13 +166,31 @@ def test_each_process_against_its_formula(process, lattice, surface):
         assert got.exchange[process] == 0.
 
 
-def test_the_plates_exchange_heat_at_their_temperatures():
-    state, config, column = rough("dry", surface="plates", rest=True)
-    _, ground = physics(state.air, state.slab, 1., "dry", "plates", config.dycore, ROUGH)
+@pytest.mark.parametrize("lattice", LATTICES)
+def test_conduction_produces_flux_times_the_difference_of_one_over_t(lattice):
+    """Over all faces, between the layers, between the columns and at both plates, between 300 K and 230 K."""
+    state, config, column = rough("dry", lattice, surface="plates", rest=True)
+    air = state.air
+    grid = config.dycore.geometry
+    depth = air.z[:-1] - air.z[1:]
+    T = energy.slopes(air, config.dycore, ROUGH.planet, column).entropy
+    k = ROUGH.viscosity * ROUGH.planet.cp_dry / ROUGH.prandtl
+
+    def produced(flux, T_from, T_to):
+        """By ``flux`` (W/m2 of the box's area) from T_from to T_to."""
+        return flux * (1 / T_to - 1 / T_from)
+
+    up = k * (T[1:] - T[:-1]) / (.5 * (depth[1:] + depth[:-1]))             # from the lower layer to the upper
+    want = np.sum(produced(up, T[1:], T[:-1]), axis=0)
+    want = want + produced(2 * k * (T[0] - 230.) / depth[0], T[0], 230.)    # out through the lid
+    want = want + produced(2 * k * (300. - T[-1]) / depth[-1], 300., T[-1])  # in from the ground
+    for shift in grid.shifts:
+        flux = k * .5 * (depth + behind(depth, shift)) * (behind(T, shift) - T) / config.dycore.spacing
+        want = want + grid.per_area * np.sum(produced(flux, behind(T, shift), T), axis=0)
+
     got = entropy.terms(state, config, ROUGH, column, 1.)
-    expected = np.mean(-ground.energy) / 300. + np.mean(ground.lid_heat) / 230.
-    np.testing.assert_allclose(got.exchange["sensible heat"], expected, rtol=1e-13)
-    assert got.production["sensible heat"] > 0.         # conduction goes from hot to cold
+    assert np.mean(want) > 0.                                               # conduction goes from hot to cold
+    np.testing.assert_allclose(got.production["sensible heat"], np.mean(want), rtol=1e-9)
 
 
 def test_friction_takes_wind_into_heat():
@@ -310,7 +329,8 @@ def test_a_step_adds_the_terms_at_its_start():
 
 @pytest.mark.parametrize("kind", ("dry", "full"))
 def test_the_entropy_not_accounted_for_is_small_and_shrinks_with_the_step(kind):
-    """First order in dt, as the sources are held over a step: a term missing from the budget would not shrink."""
+    """First order in dt, as the sources are held over a step: a process missing from the budget would not shrink. A
+    wrong exchange would cancel, as the production is the change less it: the tests by formula are for that."""
     config, column, state = start(kind, params=STRONG, wind=5., rain=2e-3, humidity=1.)
     state = box.run(state, config, STRONG, column, .5, 100).state
     assert "entropy" not in box.budget(state, state, config, STRONG, column, 1.)

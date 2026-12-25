@@ -253,7 +253,8 @@ def budget(before, after, config, params, column, time):
     ``time``: the error of the time step. A dilute vapour counts ``latent_ref`` per kg of it in the energy, and dilute
     water has no weight, so none in ``mass``. ``mass`` and ``water`` are round-off. ``entropy`` is the change of the
     entropy of the air (``entropy.total``) less all exchange and production in the ledger, over ``time``: the error of
-    the time step.
+    the time step. The production is the change less the exchange, so a wrong exchange cancels: a small ``entropy``
+    checks the time integration and that no process is missing, not how the change splits into the two.
     """
     _check(before, config)
     _check(after, config)
