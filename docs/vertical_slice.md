@@ -254,6 +254,17 @@ This does not make C symmetric. It lowers the asymmetry below the threshold, so 
 A wider scan had 22 grids, 8 of them with random thicknesses, and cells of 250 m, 1 km and 4 km. Before, 9 grids grew in isothermal air and 3 below a warm stratosphere; now 1 does, in both. Weights by ln p instead of height, or by mass, left growth on several grids.
 Damping w is no way out: it has to act everywhere with a time scale of about an hour.
 
+*Runs* from noise of 10⁻³ m/s in u, cells of 1 km, isothermal; largest |w| at the end:
+
+| layers | scheme | evenly shared | now |
+|---|---|---|---|
+| 10 of equal mass, lid at 10 hPa, 24 h | `centred2` | 2.4×10⁻² m/s, rising | 8×10⁻⁴ |
+| the same, top layer split into 4, 12 h | `centred2` | – | 9×10⁻⁴ |
+| 28 of `climt.get_grid`, 12 h | `centred2` | 9×10⁻⁴ | 1.3×10⁻³ |
+| the same | `upwind3` | – | 1.8×10⁻³ |
+
+With climt's layers 12 h, 2.5 e-foldings of the old growth, are too short to show the difference.
+
 **Known limitation: extremely uneven layers.** The grid that still grows has 14 random layers and the lid at 2 hPa; one layer of 127 hPa lies on one of 11 hPa. The wave is another one, faster than gravity waves. In isothermal air it grew only in
 cells of 1 km and only with a length of three cells, by 0.4 per hour; below a warm stratosphere at several lengths in cells of 2 km or less, by up to 7.6 (35 before). Its cause was not looked for.
 
