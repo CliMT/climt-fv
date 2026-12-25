@@ -2,9 +2,9 @@
 
 from .._xp import namespace
 from ..planet import Planet
-from . import cases, sources, thermo
+from . import cases, energy, sources, thermo
 from .budgets import totals
-from .config import DycoreConfig
+from .config import DycoreConfig, ahead, behind
 from .energy import balanced_heights
 from .model import max_stable_dt, run, step, tendency
 from .sources import Sources
@@ -12,4 +12,4 @@ from .state import Column, DycoreState
 
 __experimental__ = True
 __all__ = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
-           "totals", "balanced_heights", "namespace", "sources", "thermo", "cases"]
+           "totals", "balanced_heights", "namespace", "ahead", "behind", "energy", "sources", "thermo", "cases"]

@@ -189,6 +189,13 @@ Unreleased
   ``DROP_LATENT_HEAT``, ``DROP_CONDUCTIVITY``, ``FULLER``,
   ``FULLER_EXPONENT``, ``FULLER_VOLUMES``, ``FULLER_MOLAR_MASSES`` and
   ``FULLER_PRESSURE``.
+* **Added** — the ground below ``climt_fv.benard.physics``: ``Slab`` with
+  ``slab_at`` and ``slab_temperature``, and ``physics``, which adds sensible
+  heat, friction and evaporation over a slab, a fixed ground or (dry air only)
+  plates to the processes in the air, and returns ``Ground``, what crosses the
+  ground and the lid.
+* **Added** — ``climt_fv.dycore`` exports ``ahead``, ``behind`` and the module
+  ``energy``.
 
 0.2.0
 -----
