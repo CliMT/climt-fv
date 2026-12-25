@@ -40,8 +40,9 @@ def test_the_step_can_be_traced():
     assert new.z.shape == (5, 3, 5) and returned.shape == ()
 
 
-@pytest.mark.slow  # XLA compiles the step
-@pytest.mark.parametrize("shape, lattice", [((4, 1, 6), "squares"), ((4, 4, 5), "squares"), ((4, 4, 5), "hexagons")])
+@pytest.mark.parametrize("shape, lattice", [((4, 1, 6), "squares"),      # the fast suite compares numbers once
+                                            pytest.param((4, 4, 5), "squares", marks=pytest.mark.slow),
+                                            pytest.param((4, 4, 5), "hexagons", marks=pytest.mark.slow)])
 def test_numpy_and_jax_agree(shape, lattice):
     config, want, column, dt = _setting(shape, lattice)
     source = held_source(want)

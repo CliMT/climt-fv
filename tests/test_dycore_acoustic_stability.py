@@ -1,8 +1,9 @@
 """The split step, with sub-steps for sound, should let no disturbance grow to speak of, at rest or in a uniform wind.
 
-The largest amplification of any Fourier mode by one whole step (tests/dycore_modes.py), in e-foldings per hour,
-for dry air of 288 K over flat ground in 12 cells: upwind3, 4 sub-steps, a step of 6 s per km of cell width. Between
-extremely uneven layers a mode still grows: a known limitation, held by an expected failure."""
+The largest amplification by one whole step of any Fourier mode that varies along the box (tests/dycore_modes.py), in
+e-foldings per hour, for dry air of 288 K over flat ground in 12 cells: upwind3, 4 sub-steps, a step of 6 s per km of
+cell width. The horizontally uniform mode is not among them; the runs from noise in tests/test_dycore_acoustic_jax.py
+contain it. Between extremely uneven layers a mode still grows: a known limitation, held by an expected failure."""
 
 import numpy as np
 import pytest
