@@ -16,8 +16,8 @@ from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
 # Each kind of air and the waters it has.
 _WATERS = {"dry": (), "dilute": ("vapour",), "full": ("vapour", "rain")}
-# Rate x dt of viscosity on the fastest mode must not exceed this.
-_DECAY_LIMIT = 2.5
+# Rate x dt of the fastest mode of conduction or viscosity, held over a step, must not exceed this.
+_DECAY_LIMIT = 2.
 
 
 @dataclass(frozen=True)
@@ -133,6 +133,10 @@ def _limits(air, config, params):
     if config.surface == "plates":
         depth = air.z[:-1] - air.z[1:]
         nu = params.viscosity / xp.min(air.mass / depth)
+        # Heat diffuses c / prandtl times as fast as momentum.
+        planet = params.planet
+        c = 1. if config.dycore.hydrostatic else planet.cp_dry / (planet.cp_dry - planet.r_dry)
+        nu = nu * xp.maximum(1., c / params.prandtl)
         lattice = config.dycore.geometry
         # A quarter of the largest eigenvalue of the lattice's Laplacian, as in dycore.max_stable_dt.
         horizontal = lattice.per_area / lattice.distance * {1: 4., 2: 8., 3: 9.}[len(lattice.shifts)] / 4
@@ -147,13 +151,13 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
     - that of sound, ``dycore.max_stable_dt``;
     - with water, the condensation time ``tau``;
     - with rain that falls ("full"), the time it takes to fall through a layer;
-    - between plates, 2.5 / (4 nu (sum 1/dx2 + 1/dz2)) of viscosity, nu the largest ``viscosity`` over density.
+    - between plates, 2 / (4 nu max(1, c/prandtl) (sum 1/dx2 + 1/dz2)) of conduction and viscosity, nu the largest
+      ``viscosity`` over density and c = cp/cv of dry air without hydrostatic balance, 1 with it.
 
     A hydrostatic run is taken at balanced heights. An estimate, not a guarantee. Under JAX the result may be a tracer.
 
-    The viscous limit is too long where it is the smallest: conduction and viscosity are held over a step, and without
-    hydrostatic balance heat diffuses 1.4/prandtl times as fast as momentum. Runs between plates with prandtl 0.7 to 1
-    blew up at 0.5 to 0.9 of it; take ``safety`` below 0.5 prandtl there.
+    The 2 is the limit of a forward Euler step, not that of RK3, because conduction and viscosity are held over the
+    step; c is there because heat from a source warms air of fixed volume (cp/cv as fast) without hydrostatic balance.
     """
     _check(state, config)
     air = _balanced(state.air, config, air_planet(config.kind, params.planet), column)

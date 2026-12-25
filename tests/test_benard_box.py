@@ -205,12 +205,25 @@ def test_the_viscous_limit_of_plates(lattice, squares):
     params = PARAMS._replace(viscosity=1e5, t_lid=230.)
     depth = state.air.z[:-1] - state.air.z[1:]
     nu = 1e5 / np.min(state.air.mass / depth)
-    limit = 2.5 / (4 * nu * (squares + 1 / np.min(depth)**2))
+    heat = PARAMS.planet.cp_dry / (PARAMS.planet.cp_dry - PARAMS.planet.r_dry)      # cp/cv, at prandtl 1
+    limit = 2. / (4 * nu * heat * (squares + 1 / np.min(depth)**2))
     assert box.max_stable_dt(state, config, params, column, safety=1.) == pytest.approx(limit, rel=1e-14)
     with pytest.raises(ValueError, match="viscosity"):
         box.run(state, config, params, column, 1.01 * limit, 1)
     slab = box.BoxConfig(config.dycore)                 # the viscosity is not used there
     assert box.max_stable_dt(state, slab, params, column, safety=1.) > limit
+
+
+@pytest.mark.parametrize("prandtl", (1., .7, 2.))
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_a_run_between_plates_at_the_viscous_limit_stays_finite(hydrostatic, prandtl):
+    params = PARAMS._replace(viscosity=1e6, prandtl=prandtl, t_lid=230., tau_rad=np.inf)
+    config, column, state = start("dry", surface="plates", hydrostatic=hydrostatic, wind=1., params=params)
+    dt = box.max_stable_dt(state, config, params, column)
+    sound = max_stable_dt(state.air, config.dycore, params.planet)
+    assert dt < .5 * sound                  # viscosity, not sound, sets the step
+    after = box.run(state, config, params, column, dt, 600, check_every=10).state
+    assert np.all(np.isfinite(after.air.entropy))
 
 
 def test_run_refuses_a_step_that_is_too_long_for_sound_or_not_positive():
