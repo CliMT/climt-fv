@@ -1,0 +1,246 @@
+"""The step with acoustic sub-steps: sound at rest, budgets and the agreement with the explicit step."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from climt_fv._xp import tree_map
+from climt_fv.dycore import acoustic
+from climt_fv.dycore.budgets import totals
+from climt_fv.dycore.cases.slice import hill
+from climt_fv.dycore.config import DycoreConfig, face_mean
+from climt_fv.dycore.energy import balanced_heights
+from climt_fv.dycore.model import max_stable_dt, step, tendency
+from climt_fv.dycore.motion import divergence
+from climt_fv.dycore.thermo import mixture, pressure_temperature, sigma
+from climt_fv.integrate import ws_rk3
+from climt_fv.planet import Planet
+from tests.dycore_helpers import held_source, rough_state
+from tests.dycore_modes import Modes, climts_layers, stage_terms
+
+PLANET = Planet.earth()
+EQUAL = np.linspace(1e3, 1e5, 11)       # 10 layers of equal mass
+SIX_CELLS = 2 * np.pi / 6               # a wave 6 cells long
+
+on_all_lattices = pytest.mark.parametrize("shape, lattice", [((4, 1, 6), "squares"), ((4, 4, 5), "squares"),
+                                                             ((4, 4, 5), "hexagons")])
+layers_of = pytest.mark.parametrize("layers", (EQUAL, climts_layers()), ids=("equal", "climt"))
+
+
+def fields(state):
+    return [*state.wind, state.mass, state.entropy, *state.water, state.z, state.w]
+
+
+def explicit_limit(state, config, safety=.8):
+    return max_stable_dt(state, replace(config, n_acoustic=None), PLANET, safety=safety)
+
+
+def advance(state, config, column, dt, steps, sources=None):
+    for _ in range(steps):
+        state, _ = step(state, config, PLANET, column, dt, sources)
+    return state
+
+
+# ------------------------------------------------------------------ small disturbances to air at rest
+
+
+@layers_of
+def test_the_sub_steps_hold_all_of_sound_at_rest(layers):
+    """No term is slow at rest: a short sub-step moves as the whole rate says, and the stage's state has no weight."""
+    modes = Modes(layers, 1e3, off_centring=0.)
+    rate, one = modes.rate(SIX_CELLS), np.eye(5 * modes.nz)
+    errors = []
+    for dtau in (1e-2, 1e-3):
+        own, from_stage = modes.sub_step(SIX_CELLS, dtau)
+        errors.append(np.abs((own - one) / dtau - rate).max() / np.abs(rate).max())
+        weight = np.abs(from_stage).max() / np.abs(own - one).max()
+        print(f"dtau {dtau}: error of the rate {errors[-1]:.2e}, weight of the stage {weight:.2e}")
+        assert weight < 1e-6
+    assert errors[1] < errors[0] / 5
+    assert errors[1] < 1e-2
+
+
+@layers_of
+def test_a_step_at_rest_is_its_sub_steps(layers):
+    modes = Modes(layers, 1e3)
+    whole = modes.step(SIX_CELLS, 6., 4)
+    four = np.linalg.matrix_power(modes.sub_step(SIX_CELLS, 1.5)[0], 4)
+    error = np.abs(whole - four).max() / np.abs(four).max()
+    print(f"a step less its sub-steps: {error:.2e}")
+    assert error < 1e-5
+
+
+def test_without_the_heat_of_the_exchange_sound_grows(monkeypatch):
+    """Negative control: the heat of the departures is left out of the sub-steps, so that all heat is held over a
+    stage."""
+    modes = Modes(EQUAL, 1e3)
+    quiet = modes.growth(6., 4)
+    monkeypatch.setattr(acoustic, "_returned_heat", lambda frozen, fluxes, lattice: 0 * frozen.state.mass)
+    loud = modes.growth(6., 4)
+    print(f"growth per hour, cells, rad/s: with the heat {quiet}, without {loud}")
+    assert quiet[0] < 1e-5
+    assert loud[0] > 1.
+
+
+# ------------------------------------------------------------------ one sub-step
+
+
+@on_all_lattices
+@pytest.mark.parametrize("in_balance", (True, False))
+def test_the_sub_steps_hold_the_whole_rate_of_still_air(shape, lattice, in_balance):
+    """Over hills and with water: a short sub-step moves departures from still air as the derivative of the whole
+    tendency says, by central differences. The horizontal pressures do not balance. Two things are held over the stage
+    on purpose: the face mass under the pressure force and, if the columns are out of balance, the heat of the lift."""
+    config = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", momentum_scheme="centred2", n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    other, _ = rough_state(config, PLANET, 2, hills=100., seed=5)
+    if in_balance:
+        state = state._replace(z=balanced_heights(state.mass, state.entropy, state.water, state.z[-1], PLANET, column))
+    state = state._replace(wind=tuple(0 * u for u in state.wind), w=0 * state.w)
+    departure = tree_map(lambda a, b: a - b, other, state)
+    size, dtau = 1e-4, 1e-5
+
+    def rates(sign):
+        s = tree_map(lambda a, b: a + sign * size * b, state, departure)
+        rate, _ = tendency(s, config, PLANET, column)
+        return rate._replace(wind=tuple(face_mean(s.mass, shift) * a
+                                        for a, shift in zip(rate.wind, config.geometry.shifts)))
+
+    want = tree_map(lambda a, b: (a - b) / (2 * size), rates(1), rates(-1))
+    slow, frozen = stage_terms(state, config, PLANET, column)
+    moved, _ = acoustic.sub_step(other, slow, frozen, dtau, config, PLANET, column)
+    got = tree_map(lambda new, old, held: (new - old) / dtau - held, moved, other, slow)
+    got = got._replace(wind=tuple(m * a for m, a in zip(frozen.parts.fluxes.face_mass, got.wind)))
+    errors = tree_map(lambda a, b: np.abs(a - b).max() / np.abs(b).max(), got, want)
+    print("errors", errors)
+    if not in_balance:
+        errors = errors._replace(entropy=0.)
+    assert max(fields(errors)) < 1e-4
+
+
+@on_all_lattices
+def test_a_sub_step_has_the_fluxes_and_the_heat_of_its_wind(shape, lattice):
+    """With face values that do not depend on the wind, the fluxes and their heat are linear in it. So a sub-step that
+    finds another wind than the stage's must return what the whole tendency has at that wind. The column is in balance:
+    only the heat of a lift is held over the stage."""
+    config = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", momentum_scheme="centred2", n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    state = state._replace(z=balanced_heights(state.mass, state.entropy, state.water, state.z[-1], PLANET, column))
+    other = state._replace(wind=rough_state(config, PLANET, 2, seed=5)[0].wind)
+    slow, frozen = stage_terms(state, config, PLANET, column)
+    _, moved = acoustic.sub_step(other, slow, frozen, 0., config, PLANET, column)
+    _, heat = tendency(other, config, PLANET, column)
+    _, of_other = stage_terms(other, config, PLANET, column)
+    for got, want, before in [(moved.heat, heat, frozen.heat),
+                              *zip(moved.across, of_other.parts.fluxes.across, frozen.parts.fluxes.across)]:
+        assert np.abs(want - before).max() > .1 * np.abs(want).max()
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-11 * np.abs(want).max())
+
+
+@on_all_lattices
+def test_the_pressure_of_the_departures_pushes_no_net_momentum(shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2)          # flat ground
+    other, _ = rough_state(config, PLANET, 2, seed=5)
+    _, frozen = stage_terms(state, config, PLANET, column)
+    departure = tree_map(lambda a, b: a - b, other, state)
+    p = [pressure_temperature(s.mass, s.entropy, s.water, s.z[:-1] - s.z[1:], PLANET)[0] for s in (other, state)]
+    pushes = acoustic.wind_departure(frozen, departure, p[0] - p[1], config, PLANET, column)
+    for push, face_mass in zip(pushes, frozen.parts.fluxes.face_mass, strict=True):
+        force = face_mass * push
+        assert np.abs(force).max() > 0
+        assert abs(force.sum()) < 1e-13 * np.abs(force).sum()
+
+
+# ------------------------------------------------------------------ the step
+
+
+@on_all_lattices
+def test_short_split_steps_approach_explicit_ones(shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    dt = explicit_limit(state, config, safety=1.) / 4
+    differences = []
+    for h in (dt, dt / 2):
+        split, explicit = [step(state, c, PLANET, column, h)[0] for c in (config, replace(config, n_acoustic=None))]
+        differences.append([np.abs(a - b).max() for a, b in zip(fields(split), fields(explicit), strict=True)])
+    ratios = np.divide(*differences)
+    print("differences fall by", ratios.round(2))
+    assert ratios.min() > 3.5
+
+
+@on_all_lattices
+def test_mass_and_water_are_exact(shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    source = held_source(state)
+    dt = 2 * explicit_limit(state, config)
+    end = advance(state, config, column, dt, 50, source)
+    before, after = totals(state, config, PLANET, column), totals(end, config, PLANET, column)
+    for name, got, was, rate in [("mass", after.mass, before.mass, source.mass),
+                                 *zip(("vapour", "condensate"), after.water, before.water, source.water)]:
+        brought = 50 * dt * np.mean(np.sum(rate, axis=0))
+        print(f"{name}: relative error {abs(got - was - brought) / was:.1e}")
+        assert abs(brought) > 1e-6 * was, name
+        assert abs(got - was - brought) < 1e-13 * was, name
+
+
+@on_all_lattices
+def test_uniform_water_stays_uniform(shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
+    dry, column = rough_state(config, PLANET, 0, hills=100.)
+    p, T = pressure_temperature(dry.mass, dry.entropy, (), dry.z[:-1] - dry.z[1:], PLANET)
+    water = (.3 * dry.mass,)
+    # as warm as it takes to have the pressure of the dry air at the same heights
+    T = T * PLANET.r_dry / mixture(dry.mass, water, PLANET)[0]
+    state = dry._replace(entropy=dry.mass * sigma(T, p, dry.mass, water, PLANET), water=water)
+    end = advance(state, config, column, 2 * explicit_limit(state, config), 20)
+    assert np.abs(end.mass / state.mass - 1).max() > 1e-3
+    print(f"largest error {np.abs(end.water[0] / (.3 * end.mass) - 1).max():.1e}")
+    np.testing.assert_allclose(end.water[0], .3 * end.mass, rtol=1e-13)
+
+
+@on_all_lattices
+def test_the_returned_flux_moves_the_mass(shape, lattice):
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    dt = 2 * explicit_limit(state, config)
+    new, moved = ws_rk3(state, lambda stage: stage_terms(stage, config, PLANET, column), dt, n_substeps=4,
+                        fast_step=lambda *given: acoustic.sub_step(*given, config, PLANET, column))
+    stepped, returned = step(state, config, PLANET, column, dt)
+    for a, b in zip(fields(new), fields(stepped), strict=True):
+        np.testing.assert_array_equal(a, b)
+    assert returned == pytest.approx(moved.heat.sum(axis=0).mean(), rel=1e-13)
+    change = (new.mass - state.mass).sum(axis=0)
+    brought = -dt * divergence(moved.across, config.geometry).sum(axis=0)
+    terms = state.mass.sum(axis=0).max()
+    print(f"error {np.abs(change - brought).max() / terms:.1e} of the terms, {np.abs(change).max() / terms:.1e} moved")
+    assert np.abs(change).max() > 1e-4 * terms
+    np.testing.assert_allclose(change, brought, rtol=0, atol=1e-13 * terms)
+
+
+def test_x_and_y_are_alike():
+    config = DycoreConfig((4, 4, 5), 2e3, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+
+    def turned(s):
+        s = tree_map(lambda c: np.swapaxes(c, 1, 2), s)
+        return s._replace(wind=s.wind[::-1])
+
+    dt = 2 * explicit_limit(state, config)
+    want = turned(advance(state, config, column, dt, 10))
+    got = advance(turned(state), replace(config, shape=(4, 5, 4)), column, dt, 10)
+    for a, b in zip(fields(got), fields(want), strict=True):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-10 * np.abs(b).max())
+
+
+def test_rest_over_a_hill_stays():
+    config, planet, column, state = hill(10)
+    config = replace(config, n_acoustic=4)
+    largest = 0.
+    for _ in range(20):
+        state, _ = step(state, config, planet, column, 6.)
+        largest = max(largest, np.abs(state.wind[0]).max())
+    print(f"largest wind {largest:.3f} m/s")
+    assert largest < .70        # the bar of the explicit step, tests/test_dycore_gates.py

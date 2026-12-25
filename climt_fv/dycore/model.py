@@ -12,8 +12,9 @@ import numpy as np
 from .. import driver
 from .._xp import namespace, tree_map
 from ..integrate import ws_rk3
+from .acoustic import frozen, sub_step
 from .energy import balanced_heights, slopes
-from .motion import motion
+from .motion import motion, motion_and_parts
 from .sources import source_rates
 from .thermo import mixture, pressure_temperature
 
@@ -78,6 +79,10 @@ def step(state, config, planet, column, dt, sources=None):
     ``sources`` and the entropy they give are evaluated once, at the start of the step, and held through the stages.
     ``returned`` (W/m2) is the box mean of the column sum of the last stage's heat. Mass and water change by
     ``dt`` times the sources; energy is not exact over a time step. Shapes are checked as in :func:`tendency`.
+
+    With ``config.n_acoustic`` sound moves in sub-steps (:mod:`climt_fv.dycore.acoustic`), that many in the last
+    stage, and ``returned`` takes the mean of the heat over them. Off-centring removes energy of the motion, and
+    this is not returned as heat.
     """
     _check_shapes(state, config, column)
     state = _balanced(state, config, planet, column)
@@ -92,7 +97,19 @@ def step(state, config, planet, column, dt, sources=None):
         rates, heat = motion(stage, slopes(stage, config, planet, column), mass_source, config, planet, column)
         return _add(rates, held), heat
 
-    new, heat = ws_rk3(state, rhs, dt)
+    def split_rhs(stage):
+        slope = slopes(stage, config, planet, column)
+        rates, heat, parts = motion_and_parts(stage, slope, mass_source, config, planet, column)
+        return _add(rates, held), frozen(stage, parts, heat, slope, planet)
+
+    def fast_step(y, slow, at_stage, dtau):
+        return sub_step(y, slow, at_stage, dtau, config, planet, column)
+
+    if config.n_acoustic is None:
+        new, heat = ws_rk3(state, rhs, dt)
+    else:
+        new, moved = ws_rk3(state, split_rhs, dt, fast_step=fast_step, n_substeps=config.n_acoustic)
+        heat = moved.heat
     xp = namespace(heat)
     return _balanced(new, config, planet, column), xp.mean(xp.sum(heat, axis=0))
 
