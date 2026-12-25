@@ -7,3 +7,5 @@ test 6 after 14 days: energy, winds' angular momentum, enstrophy, short waves, s
   vi energy       64 rows  -2.8e-06  -8.8e-05  -4.6e-04  4.9e-07  1.0000
   vi enstrophy    32 rows  -1.6e-03  -8.7e-03  -4.8e-05  4.5e-05  1.0000
   vi enstrophy    64 rows  -4.7e-04  -1.4e-03  -4.7e-05  3.6e-06  1.0000
+  am upwind wind   32 rows  -1.6e-01  -8.3e-15  -5.1e-02  5.1e-06  1.0000
+  am upwind wind   64 rows  -2.6e-02  +6.2e-15  -1.0e-02  1.1e-08  1.0000

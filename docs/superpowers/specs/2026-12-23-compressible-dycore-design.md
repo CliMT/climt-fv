@@ -612,7 +612,9 @@ What departs from the plan or the design:
 Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
 times longer steps. The Rayleigh–Bénard box can start on this box.
 
-**Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
+**Phase 3: shallow water on the sphere (S–M).** *Replaced 2026-12-25 by [`2026-12-25-shallow-water-sphere-design.md`](2026-12-25-shallow-water-sphere-design.md), approved: the angular-momentum form
+instead of the vector-invariant one, and its own gates. The rest of this paragraph is the earlier text; its notes on corners and on q concern the vector-invariant form.*
+`shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
 - *Thickness at corners.* Average h to corners by cell area, not plainly as the Cartesian model does. With the plain mean, thin layers under

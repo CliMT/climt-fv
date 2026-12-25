@@ -273,10 +273,76 @@ is the share of the variance of u in zonal waves shorter than three cells (`gate
   does not have it either.
 - The enstrophy scheme controls the noise, and pays with 8–9 % of the energy and 1–2 % of the angular momentum.
 - Third-order upwind faces remove the noise and leave angular momentum exact. The upwind part acts on the angular velocity u/R, so it leaves rigid rotation
-  alone. A quarter of it is enough here.
+  about the axis alone, but it is wrong next to the poles (below). A quarter of it is enough here.
 - With the filter on the flux, shallow water *gained* 25 % in energy. That is the withheld work of section 3 with nowhere to go. It must not be used undamped.
 
 These flows are chaotic, so the last digit of an undamped run means nothing.
+
+### Next to the poles, upwind faces need another difference
+
+*Found on 2026-12-25, after the tables above, which use the old term.* The upwind part of the flux of angular momentum between rows acted on the angular velocity u/R, so that
+rigid rotation is not damped. But air that crosses the pole at speed W has u = −W sin λ in every row near it, and u/R = −W sin λ/R has no limit at the pole. Its third
+difference is not small there. With rows at the distances (j + ½) a Δφ from the axis, j = 0, 1, …, the flux at the second edge (the first has centred faces) pushes on row 1 with
+
+```python
+third = lambda q: q[3] - q[0] - 3 * (q[2] - q[1])
+x = [sy.Rational(2 * j + 1, 2) for j in range(5)]                    # distances of the rows from the axis, over a dphi
+flux = x[1] * x[2] * third([1 / q for q in x]) / 12                  # over (mass of the edge) v x a dphi W sin(lambda)
+push = -flux * (x[1] + x[2]) / 2 / x[1] / x[1]                       # mass of the edge over that of the row, over R
+assert push == sy.Rational(16, 63)                                   # du/dt = 16/63 W^2 |cos| sin / (a dphi); |cos| sin <= 1/2
+```
+
+**The largest false ∂u/∂t is (8/63) W²/(a Δφ): it doubles whenever the spacing is halved.** At 1° and 30 m/s over the pole it is 90 m/s per day. The other three upwind parts, along the
+rows and for v, do nothing here.
+
+**The cure is a difference that leaves alone what should be left alone.** That is rigid rotation about *any* axis. Between rows its u varies as cos φ, sin φ or not at all, and for all three
+
+```python
+phi, d = sy.symbols("phi Delta")
+difference = lambda q: (q(phi + 3 * d / 2) - q(phi - 3 * d / 2) - (1 + 2 * sy.cos(d)) * (q(phi + d / 2) - q(phi - d / 2)))
+assert all(sy.simplify(sy.expand_trig(difference(q))) == 0 for q in (sy.sin, sy.cos, lambda q: sy.Integer(1)))
+```
+
+For small Δφ it is the usual third difference. It acts on u and is multiplied by the mean R of the two rows: `across="wind"` in `sphere.py`. It is still a flux, so angular momentum stays exact.
+On random grid-scale winds it removes as much energy as the old one. Largest ∂u/∂t of steady flow over the poles, whose exact value is 0, in U²/a:
+
+| rows | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|
+| centred faces | 0.044 | 0.022 | 0.011 | 0.006 |
+| upwind, u/R | 1.27 | 2.58 | 5.17 | 10.3 |
+| (8/63)/Δφ | 1.29 | 2.59 | 5.17 | 10.3 |
+| upwind, the new difference | 0.045 | 0.022 | 0.011 | 0.006 |
+
+```python
+def polar_push(rows, across):
+    return gate.pole_errors(rows, None, upwind=1., across=across)[0]
+
+
+assert abs(polar_push(32, "spin") * np.pi / 32 * 63 / 8 - 1) < .05
+assert polar_push(32, "wind") < .06 and polar_push(64, "wind") < .6 * polar_push(32, "wind")
+model, y = gate.rough("am", filtered="wind", upwind=1., across="wind")
+assert abs(sphere.rate(model.angular_momentum, y, model.tendency(y))) < 1e-13
+```
+
+In runs, with the filter on the wind (`cases.py` in [`evidence/2026-12-25-shallow-water-sphere`](superpowers/specs/evidence/2026-12-25-shallow-water-sphere/cases.py), and `gate.py noise 1 am wind 1 wind`):
+
+| | centred | upwind, u/R | upwind, the new difference |
+|---|---|---|---|
+| flow over the poles, 5 days: rms error of h, 32 → 64 rows (10⁻⁵) | 6.7 → 1.6 | 30 → 14 | 6.7 → 1.6 |
+| the same, largest error (10⁻⁴) | 2.0 → 1.1 | 29 → 32 | 1.8 → 0.55 |
+| Galewsky's jet, 64 rows, 6 days: largest vorticity (10⁻⁵ s⁻¹) | 26.8 | 13.0 | 13.4 |
+| the same, energy over the kinetic | −2×10⁻⁵ | −4.1 % | −4.1 % |
+| mountain, 64 rows, 15 days: energy | −3×10⁻⁵ | −1.1 % | −1.1 % |
+| Rossby–Haurwitz wave, 14 days: energy, 32 → 64 rows | −10⁻⁵ → −3×10⁻⁶ | −15 → −2.6 % | −16 → −2.6 % |
+| the noise test above, 100 days: energy; short waves | −0.9 %; 0.16 | −25 %; 0.000 | −30 %; 0.000 |
+
+**The new difference takes more energy because the old one gave some back at the poles.** On the same winds, eddies on 30 m/s of superrotation at 32 rows, mean of 8 states, the upwind part
+of the u-equation changes the kinetic energy by (% per day; `cases.py loss`)
+
+| | wavenumber 4 | wavenumber 8 | poleward of 60°: wavenumber 4 | wavenumber 8 |
+|---|---|---|---|---|
+| u/R | +0.22 | −0.93 | +0.30 | +0.10 |
+| the new difference | −0.13 | −1.28 | −0.02 | −0.14 |
 
 **The hot-Jupiter failure.** `horizontal_grids.md` (section 6) reports that with eddies of 1500 m/s on HD 209458b the layer empties on every latitude–longitude run,
 and suspects the filter. The same five initial states, 36 rows, 10 days (`gate.py hot_jupiter flux 1 1`, and so on):
@@ -287,9 +353,10 @@ and suspects the filter. The same five initial states, 36 rows, 10 days (`gate.p
 | wind | centred | 338 | 0 of 5 |
 | flux | centred | 338, 85 | 1 of 5 |
 | wind | upwind | 338, 85 | 3 of 5 |
+| wind | upwind, the new difference | 338, 85 | 3 of 5 |
 | **flux** | **upwind** | 338, 85 | **5 of 5** |
 
-The runs without a filter fail too, so the filter is not the cause: undamped transonic flow is. But the filter's form matters once there is damping. The five
+The runs without a filter fail too, so the filter is not the cause: undamped transonic flow is. Nor is the false push of the old upwind part at the poles: as many fail without it. But the filter's form matters once there is damping. The five
 surviving runs lose 3–5 % of their kinetic energy, and one of them 20 %.
 
 ## 5. Thin layers under a jet

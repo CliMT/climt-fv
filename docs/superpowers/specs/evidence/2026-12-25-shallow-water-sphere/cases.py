@@ -1,7 +1,8 @@
 """Williamson et al. (1992) tests 2, 5 and 6 and the jet of Galewsky et al. (2004), run with the two forms of
 ../2026-12-23-sphere-gate/sphere.py. Evidence for the design of shallow water on the sphere, not model code.
 
-    python cases.py steady | over_the_pole | mountain | wave | jet    [rows ...]
+    python cases.py steady | over_the_pole | mountain | wave | jet    [rows ...] [form, all of FORMS if none]
+    python cases.py loss
 """
 
 import pathlib
@@ -14,6 +15,7 @@ import sphere  # noqa: E402
 
 A, OMEGA, G, DAY = 6.37122e6, 7.292e-5, 9.80616, 86400.
 FORMS = {"am centred": {"form": "am"}, "am upwind": {"form": "am", "upwind": 1.},
+         "am upwind wind": {"form": "am", "upwind": 1., "across": "wind"},
          "vi energy": {"form": "energy"}, "vi enstrophy": {"form": "enstrophy"}}
 
 
@@ -102,9 +104,9 @@ def mountain(rows, days=15):
         finest[form] = ends[-1]
         for model, top in ends[:-1]:
             print(f"    {model.n} rows against {ends[-1][0].n}: l2 {norms(model, top, coarse(ends[-1][1], model.n))[1]:.2e}")
-    ref = finest["vi energy"][1]
-    for form, (model, top) in finest.items():
-        print(f"  finest {form} against vi energy: l2 {norms(model, top, ref)[1]:.2e}")
+    if "vi energy" in finest:
+        for form, (model, top) in finest.items():
+            print(f"  finest {form} against vi energy: l2 {norms(model, top, finest['vi energy'][1])[1]:.2e}")
 
 
 def coarse(q, n):
@@ -189,8 +191,30 @@ def jet(rows, days=6, bump=120.):
                   f"{short(u_end):.1e}  {1e5 * float(zeta[1:-1].min()):+.1f} {1e5 * float(zeta[1:-1].max()):+.1f}", flush=True)
 
 
+def loss(n=32, U=30., eddy=30.):
+    """Kinetic energy that the upwind part of the u-equation adds per day, for the two choices of ``across`` on the same
+    winds: the globe, and poleward of 60 degrees."""
+    print("upwind part of u, change of kinetic energy per day: globe with spin, wind; poleward of 60 with spin, wind")
+    for wavenumber in (4., 8.):
+        rows = []
+        for seed in range(8):
+            work = []
+            for upwind, across in ((0., "spin"), (1., "spin"), (1., "wind")):
+                model = sphere.Sphere(n, 6.371e6, OMEGA, 9.81, "am", "wind", upwind=upwind, across=across)
+                y = sphere.sample(model, lambda x: U * np.cross([0., 0., 1.], x) + eddy * sphere.eddies(x, seed, wavenumber),
+                                  lambda x: 9174. + 0 * x[..., 0])
+                u = np.asarray(model.unpack(y)[1])
+                work.append((np.asarray(model.tendency(y)[1]) * u / model.R).sum(1) * DAY / float(model.energy(y)[0]))
+            old, new, cap = work[1] - work[0], work[2] - work[0], abs(model.rows) > np.pi / 3
+            rows.append([old.sum(), new.sum(), old[cap].sum(), new[cap].sum()])
+        print(f"  wavenumber {wavenumber:.0f}: " + "  ".join(f"{q:+.4f}" for q in np.mean(rows, 0)), flush=True)
+
+
 if __name__ == "__main__":
-    rows = [int(q) for q in sys.argv[2:]] or [32, 64]
+    if sys.argv[1] == "loss":
+        sys.exit(loss())
+    rows = [int(q) for q in sys.argv[2:] if q.isdigit()] or [32, 64]
+    FORMS = {q: FORMS[q] for q in sys.argv[2:] if not q.isdigit()} or FORMS
     if sys.argv[1] == "over_the_pole":
         steady(rows, omega=0., tilt=np.pi / 2)
     else:

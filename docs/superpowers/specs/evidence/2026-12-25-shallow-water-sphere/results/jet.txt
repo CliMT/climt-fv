@@ -7,3 +7,5 @@ jet: l2 of h after 5 days without the bump; with it after 6 days energy, angular
   vi energy       64 rows  3.32e-04   -2.2e-05  -4.4e-06  +1.5e-02  1.3e-03  -17.5 +26.4
   vi enstrophy    32 rows  1.47e-03   -1.0e-04  +8.6e-06  +2.7e-06  2.9e-10  -9.3 +10.3
   vi enstrophy    64 rows  3.32e-04   -4.5e-03  -5.2e-04  -1.0e-05  1.5e-04  -14.5 +16.1
+  am upwind wind   32 rows  1.61e-03   -4.6e-02  -2.2e-13  -9.9e-03  2.7e-06  -8.3 +9.6
+  am upwind wind   64 rows  3.59e-04   -4.1e-02  -4.7e-13  -1.2e-02  2.2e-06  -10.7 +13.4

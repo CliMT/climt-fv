@@ -7,3 +7,5 @@ test 2, tilt 90, omega 0.0: l1, l2, linf of h after 5 days
   vi energy       64 rows  7.43e-06  9.14e-06  2.42e-05  order 1.99
   vi enstrophy    32 rows  5.48e-05  6.44e-05  1.34e-04
   vi enstrophy    64 rows  1.37e-05  1.61e-05  3.21e-05  order 2.01
+  am upwind wind   32 rows  5.59e-05  6.68e-05  1.80e-04
+  am upwind wind   64 rows  1.37e-05  1.64e-05  5.50e-05  order 2.02
