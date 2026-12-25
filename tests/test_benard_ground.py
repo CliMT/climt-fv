@@ -198,6 +198,23 @@ def test_a_nearly_dry_slab_never_goes_negative(kind):
     assert np.all(free.evaporation > water / dt)
 
 
+@pytest.mark.parametrize("dt", (10., 49.))
+@pytest.mark.parametrize("kind", MOIST)
+def test_a_slab_that_stays_dry_never_goes_negative(kind, dt):
+    params = PARAMS._replace(exchange=1.)
+    state, _, config = make(kind, params=params)
+    vapour = 1e-4 * state.mass
+    state = state._replace(water=(vapour, 0 * vapour)[:SPECIES[kind]])
+    water = np.random.default_rng(2).uniform(0., 1e-3, state.mass.shape[1:])
+    for step in range(40):      # what is left of the water becomes subnormal after some 20 steps
+        _, ground = physics(state, rough_slab(state, kind, water, params), dt, kind, "slab", config, params)
+        water = water + dt * ground.water
+        assert np.all(water >= 0), step
+    # Water that is slightly negative from elsewhere is not evaporated, nor made up from the air.
+    _, ground = physics(state, rough_slab(state, kind, water - 1e-18, params), dt, kind, "slab", config, params)
+    assert np.all(ground.evaporation[water < 1e-18] == 0.) and np.any(water < 1e-18)
+
+
 @pytest.mark.parametrize("kind", MOIST)
 def test_dew_settles_on_a_cold_dry_slab(kind):
     state, _, config = make(kind)

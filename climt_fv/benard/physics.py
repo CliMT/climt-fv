@@ -293,8 +293,11 @@ def physics(air, slab, dt, kind, surface, config, params):
     deficit = saturation_pressure(T_s, kind, params) - layers.e[-1]
     evaporation = params.exchange * deficit / (params.planet.r_vap * T)
     if surface == "slab":
-        # Short of water/dt by a few units of round-off, so that dt * evaporation never exceeds the water.
-        evaporation = xp.minimum(evaporation, slab.water / dt * (1 - 2 * np.finfo(float).eps))
+        # Short of water/dt by a few units of round-off, so that dt * evaporation never exceeds the water. Below the
+        # normal numbers round-off is no longer relative to the value: there, and below 0, nothing evaporates.
+        rate = slab.water / dt
+        limit = xp.where(rate > np.finfo(float).tiny, rate * (1 - 2 * np.finfo(float).eps), 0.)
+        evaporation = xp.minimum(evaporation, limit)
     if kind == "dilute":
         out["evaporation"] = none._replace(water=(lowest(evaporation),))
         energy = -heat - params.planet.latent_ref * evaporation
