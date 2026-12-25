@@ -156,7 +156,7 @@ def in_air(state, kind, config, params):
 
 def _in_air(state, kind, config, params, layers):
     """``in_air`` with the :class:`_Layers` of ``state``."""
-    xp = namespace(state.mass, *state.water, *params, *params.planet)
+    xp = namespace(state.mass, state.entropy, *state.water, state.z, *params, *params.planet)
     planet = air_planet(kind, params.planet)
     mass = state.mass
     depth, p, T, cp, e = layers
@@ -235,7 +235,7 @@ def _plates(air, layers, config, params):
 
     Friction states no energy: the dycore finds the heat of the lost wind energy itself.
     """
-    xp = namespace(air.mass, *air.wind, air.w, *params, *params.planet)
+    xp = namespace(air.mass, air.entropy, *air.wind, air.z, air.w, *params, *params.planet)
     mu, depth = params.viscosity, layers.depth
     conductivity = mu * params.planet.cp_dry / params.prandtl
     heat, lid_heat, ground_heat = _between_plates(layers.T, conductivity, depth, params.t_lid, params.t_ground, config)
@@ -267,7 +267,7 @@ def physics(air, slab, dt, kind, surface, config, params):
         raise ValueError(f"surface must be one of {_SURFACES}, got {surface!r}")
     if surface == "plates" and kind != "dry":
         raise ValueError(f'surface="plates" is for dry air only, got kind={kind!r}; use "slab" or "fixed"')
-    xp = namespace(air.mass, *air.water, *slab, dt, *params, *params.planet)
+    xp = namespace(air.mass, air.entropy, *air.water, air.z, *slab, dt, *params, *params.planet)
     planet = air_planet(kind, params.planet)
     layers = _layers(air, kind, params)
     out, fallen = _in_air(air, kind, config, params, layers)

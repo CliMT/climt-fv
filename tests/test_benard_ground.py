@@ -341,3 +341,20 @@ def test_traced_parameters_with_a_numpy_state_over_the_ground(kind, surface):
     for one, other in zip(jax.tree.leaves(jax.jit(run)(PARAMS)), jax.tree.leaves(run(PARAMS))):
         # Conduction and viscosity are small differences of large fluxes: compare with the size of the field.
         np.testing.assert_allclose(one, other, rtol=0, atol=1e-11 * np.max(np.abs(other)))
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("name", ("entropy", "z"))
+@pytest.mark.parametrize("kind,surface", CASES)
+def test_one_traced_field_of_a_numpy_state(kind, surface, name):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    state, _, config = make(kind)
+    slab = rough_slab(state, kind)
+
+    def run(field):
+        return physics(state._replace(**{name: field}), slab, 1., kind, surface, config, PARAMS)
+
+    field = getattr(state, name)
+    for one, other in zip(jax.tree.leaves(jax.jit(run)(field)), jax.tree.leaves(run(field))):
+        np.testing.assert_allclose(one, other, rtol=0, atol=1e-11 * np.max(np.abs(other)))
