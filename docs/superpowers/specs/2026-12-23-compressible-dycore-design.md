@@ -642,7 +642,9 @@ What departs from the plan:
 
 **Open, for the maintainer:** the energy that off-centring removes is stated and bounded by tests, not returned as heat: 0.35 W/m² in the density current at 400 m, 0.004 W/m², as a mean over the first day, on climt's layers with cells of 10 km and noise of 1 m/s. Not built: sub-steps in the hydrostatic model, with rotation or on the sphere.
 
-**Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
+**Phase 3: shallow water on the sphere (S–M).** *Replaced 2026-12-25 by [`2026-12-25-shallow-water-sphere-design.md`](2026-12-25-shallow-water-sphere-design.md), approved: the angular-momentum form
+instead of the vector-invariant one, and its own gates. The rest of this paragraph is the earlier text; its notes on corners and on q concern the vector-invariant form.*
+`shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
 - *Thickness at corners.* Average h to corners by cell area, not plainly as the Cartesian model does. With the plain mean, thin layers under

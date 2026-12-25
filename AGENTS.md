@@ -9,7 +9,7 @@ yet; the rule says where the code goes when it is. The climt adapter follows
 
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
-models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   filters (polar)   planet
+models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
 core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity
 ```
 
@@ -25,6 +25,7 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 |---|---|
 | Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` |
 | C-grid operators, taking metric arrays from the grid | `climt_fv.cgrid` |
+| Advection of mass and momentum on the sphere with exact angular momentum | `climt_fv.angular_momentum` |
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |
 | Planet constants, passed in, never imported as literals | `climt_fv.planet` |

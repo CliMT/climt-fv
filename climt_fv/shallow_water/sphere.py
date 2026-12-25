@@ -1,0 +1,277 @@
+"""Shallow water on a rotating sphere with ground, in the form that conserves angular momentum.
+
+    dh/dt     = -div(h u)
+    d(h a)/dt = -div(h a u) - g h d(h + b)/dlambda,   a = R (u + Omega R),   R = r cos(phi)
+    dv/dt     = -u.grad(v) - u^2 tan(phi)/r - 2 Omega u sin(phi) - (g/r) d(h + b)/dphi
+
+h is the depth, b the height of the ground, r the planet's radius. The operators are those of
+:mod:`climt_fv.angular_momentum`, with the depth times the area of a cell as its mass. The planet turns about the axis
+of the grid.
+
+In space the volume, the angular momentum (but for the push of the ground) and the energy with the reported loss of the
+upwind part close to round-off, with the polar filter on. Over a time step volume and angular momentum still do; the
+energy changes at the third order of RK3. The energy that the upwind part removes is lost: shallow water has no heat.
+
+Integrals over the globe are per unit density: energies in m5/s2, angular momenta in m5/s.
+"""
+
+import functools
+from dataclasses import dataclass
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from climt_fv import angular_momentum as am
+from climt_fv import cgrid, driver
+from climt_fv._xp import namespace
+from climt_fv.grids import LatLonGrid
+from climt_fv.integrate import ws_rk3
+
+
+@functools.lru_cache(maxsize=32)
+def _grid(rows, columns):
+    """The grid of radius 1. One object per shape: the polar filter keeps its response by the grid's identity."""
+    lat = -np.pi / 2 + (np.arange(rows) + .5) * np.pi / rows
+    return LatLonGrid.from_latitudes(np.degrees(lat), columns, radius=1.)
+
+
+@functools.lru_cache(maxsize=32)
+def _metrics(grid):
+    return cgrid.CGridMetrics.latlon(grid)
+
+
+@dataclass(frozen=True)
+class SphereConfig:
+    """Shape and scheme choices of a run; hashable, so static under ``jit``.
+
+    ``rows`` of equal width lie between the poles, the first one in the south; ``columns`` is 2 ``rows`` if None.
+    ``upwind``, from 0 (centred) to 1 (third order), scales the part of the face values that damps grid-scale waves;
+    centred runs fill with noise. ``lat_cut`` (radians) is where the polar filter starts."""
+
+    rows: int
+    columns: int = None
+    upwind: float = 1.
+    lat_cut: float = np.pi / 4
+
+    def __post_init__(self):
+        if self.columns is None:
+            object.__setattr__(self, "columns", 2 * self.rows)
+        for name in ("rows", "columns"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or value != int(value) or value < 4:
+                raise ValueError(f"{name} must be an integer of at least 4, got {value!r}")
+            object.__setattr__(self, name, int(value))
+        if not 0 <= self.upwind <= 1:
+            raise ValueError(f"upwind must lie between 0 (centred) and 1 (third-order upwind), got {self.upwind!r}")
+        if not 0 < self.lat_cut <= np.pi / 2:
+            raise ValueError(f"lat_cut must lie in (0, pi/2] radians, got {self.lat_cut!r}")
+        object.__setattr__(self, "upwind", float(self.upwind))
+        object.__setattr__(self, "lat_cut", float(self.lat_cut))
+
+    @property
+    def grid(self):
+        """The ``LatLonGrid`` of radius 1."""
+        return _grid(self.rows, self.columns)
+
+    @property
+    def latitudes(self):
+        """Latitudes of the centres of the cells, where h and u are, radians."""
+        return self.grid.lat
+
+    @property
+    def latitude_edges(self):
+        """Latitudes of the row edges between the poles, where v is, radians."""
+        return self.grid.lat_edges[1:-1]
+
+    @property
+    def longitudes(self):
+        """Longitudes of the centres, where h and v are, radians. u is half a cell further west."""
+        return self.grid.lon
+
+
+class SphereState(NamedTuple):
+    """The state; traced under JAX. ``from_winds`` makes it, ``winds`` gives the winds back."""
+
+    h: Any                  # depth of the cells, (rows, columns), m
+    angular_momentum: Any   # depth of a u-cell times its angular momentum per unit mass, on the west faces, m3/s
+    v: Any                  # northward wind on the row edges between the poles, (rows - 1, columns), m/s
+
+
+class StepFlux(NamedTuple):
+    """What crossed the faces and what was lost."""
+
+    x: Any          # eastward through the west faces, (rows, columns), m3/s
+    y: Any          # northward through all row edges, 0 at the poles, (rows + 1, columns), m3/s
+    removed: Any    # kinetic energy that the upwind part removed, per cell and unit density, m5/s3
+
+
+# ------------------------------------------------------------------ state
+
+
+def _rows(config, planet):
+    return am.Rows.of(config.grid, planet.radius, config.lat_cut)
+
+
+def _check_shapes(config, **fields):
+    """Refuse fields whose shapes are not those of ``config``. Reads shapes only, so tracers pass."""
+    for name, field in fields.items():
+        wanted = (config.rows - (name == "v"), config.columns)
+        if np.shape(field) != wanted and not (name == "ground" and np.shape(field) == ()):
+            raise ValueError(f"{name} has shape {np.shape(field)}, but a config of {config.rows} rows and "
+                             f"{config.columns} columns needs {wanted}")
+
+
+def _check_state(state, config):
+    _check_shapes(config, h=state.h, angular_momentum=state.angular_momentum, v=state.v)
+
+
+def from_winds(h, u, v, config, planet):
+    """The state for a depth h at the centres, u on the west faces and v on the row edges between the poles."""
+    xp = namespace(h, u, v, planet.radius, planet.omega)
+    h, u, v = (xp.asarray(q, dtype=xp.float64) for q in (h, u, v))
+    _check_shapes(config, h=h, u=u, v=v)
+    R = _rows(config, planet).R
+    return SphereState(h, am.u_mass(h) * R * (u + planet.omega * R), v)
+
+
+def winds(state, config, planet):
+    """(u, v) in m/s, on the west faces and on the row edges between the poles."""
+    _check_state(state, config)
+    R = _rows(config, planet).R
+    return state.angular_momentum / (am.u_mass(state.h) * R) - planet.omega * R, state.v
+
+
+# ------------------------------------------------------------------ time
+
+
+def tendency(state, config, planet, ground=0.):
+    """(rates, flux): the rates of change, a ``SphereState`` per second, and the :class:`StepFlux` of the state.
+
+    ``ground`` is the height of the ground in m, a scalar or one value per cell."""
+    _check_shapes(config, ground=ground)
+    u, v = winds(state, config, planet)
+    rows = _rows(config, planet)
+    mass = state.h * rows.area
+    F, G = am.mass_fluxes(mass, u, v, rows)
+    flow = am.advect(mass, u, v, F, G, planet.omega, rows, config.upwind)
+    torque, force = am.push(mass, planet.g0 * (state.h + ground), rows)
+    rates = SphereState(-am.outflow(F, G) / rows.area,
+                        (flow.angular_momentum + rows.smooth(torque)) / rows.area,
+                        (flow.v_momentum + rows.smooth(flow.turning + force)) / am.v_mass(mass))
+    return rates, StepFlux(F, G, flow.removed)
+
+
+def step(state, config, planet, dt, ground=0.):
+    """(state, flux) after one Wicker-Skamarock RK3 step of ``dt`` seconds.
+
+    ``flux`` is that of the last stage, so the depth changes by -dt times the net outflow of ``flux`` over the area of a
+    cell, r^2 cos(phi) dphi dlambda, to round-off."""
+    return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground), dt)
+
+
+def max_stable_dt(state, config, planet, *, safety=.8):
+    """``safety`` times an estimate of the longest stable RK3 step for ``state``, s.
+
+    The limit is sqrt(3) over the largest sum, over the cells, of the frequencies of the wind, |u|/dx + |v|/dy, and of
+    gravity waves, 2 sqrt(g h (1/dx^2 + 1/dy^2)). The polar filter holds the waves to their dx at ``lat_cut``. It lets
+    the broad flow over a pole pass, so u, filtered, counts with the dx of its own row: with a wind W over a pole the
+    step falls as the square of the spacing, to r dphi dlambda sqrt(3) / (2 W). An estimate, not a guarantee."""
+    u, v = winds(state, config, planet)
+    xp = namespace(state.h, *planet)
+    rows = _rows(config, planet)
+    dx_cut = planet.radius * np.cos(config.lat_cut) * rows.dlam
+    speed_v = am.with_zeros(abs(v)) / rows.dy
+    wind = abs(rows.smooth(u)) / rows.dx + xp.maximum(speed_v[1:], speed_v[:-1])
+    wave = 2 * xp.sqrt(planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
+    return safety * 3**.5 / (xp.max(wind) + wave)
+
+
+def _step(state, t, dt, traced, static):
+    planet, ground = traced
+    return step(state, *static, planet, dt, ground)
+
+
+def _health(xp, state):
+    healthy = xp.all(state.h > 0)
+    for field in state:
+        healthy = healthy & xp.all(xp.isfinite(field))
+    return (healthy,)
+
+
+def _guard(n, dt, healthy):
+    if bool(healthy):
+        return
+    if n == 0:
+        raise FloatingPointError("step 0: the initial state has a field that is not finite or a cell without water; "
+                                 "correct the state (does the ground reach above the surface?)")
+    raise FloatingPointError(f"step {n}: a field is no longer finite or a cell ran dry (t = {n * dt:.6g} s). The run "
+                             "became unstable: reduce dt, or raise upwind if it is below 1.")
+
+
+def _text(x):
+    """``x`` for a message; a tracer has no float."""
+    try:
+        return f"{float(x):.6g}"
+    except Exception:  # a JAX tracer
+        return str(x)
+
+
+def run(state, config, planet, dt, nsteps, *, ground=0., save_every=None, check_every=200, snapshot=None):
+    """Advance ``state`` by ``nsteps`` steps of ``dt`` seconds; returns ``climt_fv.driver.RunResult``.
+
+    A NumPy state runs a Python loop, a JAX state a jitted scan with ``config`` static and ``planet`` and ``ground``
+    traced. Snapshots are the states after steps save_every, 2 save_every, ..., passed through ``snapshot``. The
+    result's ``flux`` is the :class:`StepFlux` of the last step.
+
+    Raises ValueError before stepping if a shape is not that of ``config`` or if ``dt`` exceeds
+    ``max_stable_dt(..., safety=1)`` of the initial state, and FloatingPointError("step n: ...") if a check, at step 0
+    and at least every ``check_every`` steps, finds a field that is not finite or a cell without water."""
+    driver.check_schedule(nsteps, save_every, check_every)
+    _check_state(state, config)
+    _check_shapes(config, ground=ground)
+    _guard(0, dt, *_health(namespace(*state), state))
+    if not dt > 0:
+        raise ValueError(f"dt must be > 0, got {_text(dt)}")
+    limit = max_stable_dt(state, config, planet, safety=1.)
+    if dt > limit:
+        raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, "
+                         f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
+    return driver.run(_step, SphereState(*state), dt, nsteps, health=_health, guard=_guard, traced=(planet, ground),
+                      static=(config,), save_every=save_every, check_every=check_every, snapshot=snapshot)
+
+
+# ------------------------------------------------------------------ diagnostics
+
+
+def energy(state, config, planet, ground=0.):
+    """(kinetic, potential) energy of the globe per unit density, m5/s2."""
+    u, v = winds(state, config, planet)
+    _check_shapes(config, ground=ground)
+    mass = state.h * _rows(config, planet).area
+    xp = namespace(*state, ground, *planet)
+    kinetic = .5 * (xp.sum(am.u_mass(mass) * u**2) + xp.sum(am.v_mass(mass) * v**2))
+    return kinetic, planet.g0 * xp.sum(mass * (.5 * state.h + ground))
+
+
+def total_angular_momentum(state, config, planet):
+    """(of the winds, of the planet's rotation) of the globe per unit density, m5/s."""
+    u, _ = winds(state, config, planet)
+    rows = _rows(config, planet)
+    xp, mass = namespace(*state, *planet), am.u_mass(state.h * rows.area)
+    return xp.sum(mass * rows.R * u), planet.omega * xp.sum(mass * rows.R**2)
+
+
+def vorticity(state, config, planet):
+    """Relative vorticity at the corners, (rows + 1, columns), 1/s: the first and last rows are the poles."""
+    u, v = winds(state, config, planet)
+    return cgrid.corner_vorticity(u, am.with_zeros(v), _metrics(config.grid)) / planet.radius
+
+
+def potential_enstrophy(state, config, planet):
+    """Potential enstrophy of the globe per unit density, m/s2. h goes to the corners by area."""
+    m, h_u = _metrics(config.grid), am.u_mass(state.h)
+    xp = namespace(*state, *planet)
+    share = m.area * h_u
+    h_corner = xp.concatenate([h_u[:1], (share[1:] + share[:-1]) / (m.area[1:] + m.area[:-1]), h_u[-1:]])
+    absolute = vorticity(state, config, planet) + 2 * planet.omega * np.sin(config.grid.lat_edges)[:, None]
+    return .5 * planet.radius**2 * xp.sum(m.corner_area * absolute**2 / h_corner)
