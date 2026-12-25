@@ -258,8 +258,35 @@ def test_the_limiter_keeps_a_dry_layer_nearly_dry(end):      # lowest q with "mo
 - [ ] **Step 4: run** the whole suite in parallel parts, slow tests included, and flake8. Expected: pass. Measure and write down the cost of a split step against an explicit one on the density current at 200 m (prototype: 1.3 to 1.6 times).
 - [ ] **Step 5: commit** `docs(dycore): long steps with acoustic sub-steps`
 
+## Tests still to run
+
+*Added 2026-12-25.* The whole suite ran on 18c845e, before the last small fixes, which ran their own tests only, and before `main` was merged in (2541 passed; one failure that also occurs without this branch, in
+`tests/test_dycore_schemes_script.py`). The run on the merged tree (e99c05e, with shallow water on the sphere) was stopped part way by the maintainer. Start nothing here without the maintainer's word.
+
+- [ ] **On the merged tree**, on the efficiency cores, at most 6 files at a time. 100 files of `tests/test_<name>.py` had not started:
+
+`benard_moist`, `benard_pressure`, `benard_runs`, `benard_stress_script`, `benard_walls`, `sphere_gates`,
+`sphere_model`, `sphere_model_jax`, `sphere_operators`, `sphere_transport`, `sw_damping`, `sw_gyres`, `sw_model`,
+`sw_model_jax`, `sw_nonlinear`, `sw_operators`, `sw_params`, `sw_phys`, `sw_phys_jax`, `sw_sponge`, `sw_waves`,
+`sw_wind`, `sw_wind_jax`, `cgrid`, `cgrid_jax`, `departure`, `departure_jax`, `docs`, `driver`, `driver_jax`,
+`dycore_acoustic`, `dycore_acoustic_stability`, `dycore_api`, `dycore_cases`, `dycore_energy`, `dycore_energy_jax`,
+`dycore_equations`, `dycore_lattice`, `dycore_lattice_jax`, `dycore_model`, `dycore_motion`, `dycore_motion_jax`,
+`dycore_page_jax`, `dycore_pieces`, `dycore_pieces_jax`, `dycore_schemes_script`, `dycore_sources`,
+`dycore_sources_jax`, `dycore_stability`, `dycore_thermo`, `dycore_thermo_jax`, `examples`, `face_values`,
+`face_values_jax`, `fast_step`, `fast_step_jax`, `ffsl_courant`, `ffsl_courant_jax`, `ffsl_mass`, `ffsl_mass_jax`,
+`filters`, `filters_jax`, `golden`, `grid_cartesian`, `grid_cartesian_jax`, `grid_latlon`, `grid_latlon_deep`,
+`grid_latlon_jax`, `import_hygiene`, `layers`, `lcs_domain`, `lcs_driver`, `lcs_driver_jax`, `lcs_equatorial_gates`,
+`lcs_wave_gates`, `lcs_waves`, `limiter_per_tracer`, `limiter_per_tracer_jax`, `limiters`, `limiters_jax`, `mol`,
+`mol_jax`, `order_reduction`, `order_reduction_jax`, `positivity_mol`, `positivity_mol_jax`, `reconstruct_linear`,
+`reconstruct_linear_jax`, `reconstruct_weno`, `reconstruct_weno_jax`, `split_sweeps`, `split_sweeps_jax`, `stencil`,
+`tridiagonal`, `tridiagonal_jax`, `vertical`, `vertical_jax`, `walls`, `xp`, `xp_jax`
+
+- [ ] **Files that had started** when the run was stopped, and were left to finish: `dycore_model_jax`, `dycore_acoustic_gates`, `dycore_acoustic_jax`, `dycore_gates`, `benard_gates`, `benard_jax`. Run again those
+  without a result. `benard_dry` and `tests/validation` passed.
+
 ## After this plan
 
 - Returning the energy that off-centring removes as heat, layer by layer, if the maintainer wants the budget closed. Prototype first.
 - The violent start with nearly pure vapour, whose energy error the Rayleigh–Bénard design suspects to be sound: run it with the sub-steps.
 - Sub-steps with rotation on the sphere. Without damping a resting rotating sphere already showed growth at long steps (design, §12), so damping has to be looked at again there.
+- The momentum that the sub-steps leave behind: the term, its evidence and the tests it needs are in https://github.com/CliMT/climt-fv/issues/20.
