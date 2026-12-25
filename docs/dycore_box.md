@@ -3,6 +3,7 @@
 `climt_fv.dycore` (experimental) solves the compressible equations for moist air in a box with periodic sides, on flat ground or over hills, under a lid
 of constant pressure. It runs on NumPy or JAX, on squares, hexagons or a slice in x and height, hydrostatic or not. **The box does not rotate:** `Planet` has a rotation rate `omega`, but nothing here reads it.
 **Layers may be uneven, but keep neighbours within about ten times each other's thickness:** beyond that, air at rest can start to move by itself in the non-hydrostatic model ([known limitation](#known-limitation-extremely-uneven-layers)).
+Thin layers force the explicit step to be short; [acoustic sub-steps](#how-long-a-step-may-be) lift this limit.
 
 **The idea.** One function gives the energy of the air, `energy.total_energy`. The pressure force, the hydrostatic balance and the budgets are differences
 and derivatives of that one function. A process (rain, radiation, drag) does not state a heating. It states what it brings to each layer, mass, water, momentum and
@@ -138,6 +139,19 @@ eightfold at each halving of the step, which is third order (the Runge–Kutta s
 sources it is **first order**, because `step` holds the sources, and the entropy they give, over the whole step: the remainder above halves with the step. The same is
 scored for a prescribed rate of condensation in `tests/test_dycore_gates.py`.
 
+**Energy that the acoustic sub-steps remove.** With `n_acoustic` ([below](#how-long-a-step-may-be)) the off-centred vertical solve damps some of the motion, and the model does not return this as heat, as it does for the losses of the advection. *Measured*, the energy that changes without
+anything stating it, with 4 sub-steps:
+
+| case | step | change | as a rate | explicit step |
+|---|---|---|---|---|
+| density current, 400 m, 900 s | 2.4 s | −315 J/m² | −0.35 W/m² | −0.013 W/m² |
+| density current, 200 m, 900 s | 1.2 s | −179 J/m² | −0.20 W/m² | −0.003 W/m² |
+| bubble with prescribed rain, 250 m, 600 s | 1.5 s | −137 J/m² | −0.23 W/m² | −0.003 W/m² |
+| climt's 28 layers, noise of 1 m/s in the wind, cells of 10 km, one day | 60 s | −356 J/m² | −0.004 W/m² | not run |
+
+In the dry density current nearly all of it is off-centring: the prototype lost 1.4 J/m² without it, at 400 m. With rain more than half (81 of 137 J/m² in the prototype) stays without off-centring, probably because the sources are held over a longer step; that is a conjecture. The loss with rain halves at half the step.
+**Whether to accept this loss or to return it as heat is not decided.** Mass and water stay exact, and so does the horizontal momentum over flat ground.
+
 **Entropy.** The motion returns to each layer, as heat, the work that the discrete transport and forces fail to account for, and the face values mix σ. So the
 column sum of mass × σ changes even without a process. *Measured* for the same bubble:
 
@@ -185,21 +199,72 @@ rises 6.7×10⁻⁴ above that, a lowest layer 7.5×10⁻⁴; a step in the midd
 `limiter=("colella_sekora", "monotone")` gives entropy and water a limiter each, in this order. `colella_sekora` spares smooth peaks, which suits entropy; it lets a tracer become
 slightly negative, so water keeps `monotone`. The default is no limiter for either.
 
-## The limit of explicit sound
+## How long a step may be
 
-The step is explicit, so sound limits it, in the vertical as well as along. `max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself:
+**The picture.** The explicit step moves sound together with everything else, so sound may cross neither a cell nor a layer in one step. The thinnest layer sets the step. The lowest of climt's 28 layers is 46 m deep, which allows 0.09 s however wide the cells are.
+With `n_acoustic=4` in the configuration, sound moves apart from the rest: implicitly in the vertical, and in four short sub-steps in the horizontal. Then the width of the cells sets the step, and thin layers do not.
+
+`max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. With sub-steps, hand it the column too:
 
 ```python
 import dataclasses
 
-config, planet, column, state = cases.density_current(400.)
-wide = dataclasses.replace(config, spacing=1e5)
-print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s with cells of 400 m, "
-      f"{max_stable_dt(state, wide, planet, safety=1.):.2f} s with cells of 100 km")
+from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet, balanced_heights
+
+# the 28 layers of climt.get_grid: pressures of the interfaces in Pa, with the lid at 20 Pa
+below_lid = np.cumsum(np.sin(np.linspace(.1, np.pi - .1, 28)))
+interfaces = (20. + (1e5 - 20.) * np.concatenate([[0.], below_lid / below_lid[-1]]))[:, None, None]
+planet, column = Planet.earth(), Column(20., np.diff(interfaces, axis=0) / (1e5 - 20.))
+
+for name, ny in (("a slice", 1), ("three dimensions", 8)):
+    for spacing in (1e3, 1e4):
+        explicit = DycoreConfig((28, ny, 8), spacing)
+        split = dataclasses.replace(explicit, n_acoustic=4)
+        mass = np.diff(interfaces, axis=0) / planet.g0 + np.zeros(explicit.shape)
+        entropy = mass * thermo.sigma(288., .5 * (interfaces[1:] + interfaces[:-1]), mass, (), planet)
+        z = balanced_heights(mass, entropy, (), 0., planet, column)
+        wind = tuple(20. + 0 * mass for _ in explicit.geometry.shifts)      # 20 m/s along x, and along y if there is one
+        state = DycoreState(wind, mass, entropy, (), z, 0 * mass)
+        short, long = (max_stable_dt(state, c, planet, column=column) for c in (explicit, split))
+        print(f"{name}, cells of {spacing / 1e3:.0f} km: {short:.3f} s explicit, {long:.1f} s with 4 sub-steps")
+        assert long > 40 * short
 ```
 
-So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
-hydrostatic model (`hydrostatic=True`) has no vertical limit.
+So a step can be about 6 s per km of cell width in a slice and 4.4 s per km in three dimensions. To use the sub-steps, hand `split` to `run` or `step` in place of `explicit`; nothing else changes. Without `n_acoustic` the step is the explicit one.
+
+**When to use them.** When the layers are much thinner than the cells are wide. A split step costs two to three explicit ones, and in a slice on climt's layers it is 70 times longer with cells of 1 km and 700 times with cells of 10 km.
+Where layers are as deep as the cells are wide there is less to gain. *Measured* for the density current at 200 m under JAX: 750 split steps took 17.0 s and 3283 explicit ones 25.3 s, so a split step cost 2.9 explicit ones and the run was 1.5 times faster. (Each is the fastest of three
+runs with nothing else of ours running. An earlier pair, on a busier machine, gave 2.3 times faster.) In return the split step loses more energy ([above](#what-is-not-conserved)).
+
+**When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
+
+**The limit** with `n` sub-steps is
+
+    1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n, 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
+
+The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
+along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.2 times the limit all three blow up. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
+
+**More than 4 sub-steps gain nothing.** They shorten only the steps of sound. The advection is still held over a whole stage, and in a wind the longest step is then 2.8 in the units above, however many the sub-steps (*measured* in a model of one layer, [section 3](acoustic_substeps.md#3-the-longest-step) of the page on the
+sub-steps). *Conjecture* for the reason: near this step the shortest wave of sound goes round once per step, so the held advection pushes it in step with itself.
+
+**The longest stable step is not always the accurate one. On fine grids, try half of it.** The vertical solve gives the new values a little more weight than the old ones: (1 + `off_centring`)/2 = 0.55 with the default `off_centring=0.1`. This is needed. Without it sound on climt's layers with cells of 1 km grows by 25 e-foldings per
+hour in a wind of 60 m/s. But it makes the error first order in time. When cells, layers and step are halved together, this error halves, while the error in space falls to about a quarter. So it shows on the finest grid first. *Measured* for the waves of the scores below, with 40 layers and cells of 250 m, as rms error over rms value. There the limit is 2.1 s and `max_stable_dt` gives 1.7 s, so both split steps are stable:
+
+| step | T′ | u | w |
+|---|---|---|---|
+| explicit, 0.37 s | 0.0072 | 0.0134 | 0.0380 |
+| 4 sub-steps, 1.5 s | 0.0081 | 0.0148 | 0.0441 |
+| 4 sub-steps, 0.75 s | 0.0071 | 0.0137 | 0.0371 |
+
+With 10 and 20 layers the split step has no larger errors than the explicit one, at four times its length. **The margin with 40 layers is thin, and this is not settled:** the test asks for an error of u below 0.01375, and the split step gives 0.01374 at 0.75 s.
+
+The sources of a process are held over the whole step, so a longer step makes their error larger too. A process that acts faster than the step needs a shorter one.
+
+**Water.** With `limiter="monotone"` water stays at 0 or above with the sub-steps too, in the one case tried: a dry layer next to the lid or the ground beside vapour of 0.01, in an overturning wind, 40 steps at the longest step. Without a limiter it falls to −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground. The limiter
+acts on the face values, and the sub-steps then change the fluxes, so this is a measurement and not a guarantee.
+
+How the sub-steps work, and what was measured before they were built, is in [the page on the sub-steps](acoustic_substeps.md).
 
 ## Known limitation: extremely uneven layers
 
@@ -207,22 +272,40 @@ The model should leave air at rest alone. *Measured* with a linear calculation o
 middle or at the lid. Of 22 grids, 8 of them random, in isothermal air, a troposphere, and a troposphere below a warm stratosphere, one fails: 14 random layers with the lid at 2 hPa, in which one of 127 hPa lies on one of 11 hPa. There noise grows by 0.4 to 8
 e-foldings per hour in the non-hydrostatic model. Two other random grids have neighbours that differ 10 times in thickness and are quiet, so this is no sharp limit.
 
-The numbers and the reason are in [the vertical slice](vertical_slice.md), section 3; a strict expected failure in `tests/test_dycore_stability.py` holds the case that fails.
+The acoustic sub-steps do not cure it: at rest, with cells of 1 km and steps of 6 s, a mode still grows by 0.10 e-foldings per hour on these 14 layers.
+
+The numbers and the reason are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` and `tests/test_dycore_acoustic_stability.py` hold the case that fails.
 
 ## Scores
 
-Measured, and held by `tests/test_dycore_gates.py`; the tables, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4.
+Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets.
 
-- **Waves** under the lid, against a linear solution: the error of T′ falls 3.4 to 4.0 times per halving of the grid. Most of it with 10 layers is that the waves travel too slowly, by about (m Δz)²/12 for a vertical wavenumber m.
-- **Air at rest over a 1000 m hill** with 10 layers: the largest false wind after 1 and 3 hours is 0.82 and 0.65 m/s hydrostatic, 0.50 and 0.54 m/s not.
-- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 406 m at 400 m spacing and 15 474 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
-- **Energy with prescribed condensation**: what no process stated is −1.75 J/m² of 3.7×10⁶ with rain, and falls 4.5 times at half the step. The sources are held over a step, so at short steps it halves with the step.
+| case | score | explicit | 4 sub-steps |
+|---|---|---|---|
+| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.084, 0.122, 0.258 (6 s) |
+| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.024, 0.047, 0.123 (3 s) |
+| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0071, 0.0137, 0.0371 (0.75 s) |
+| air at rest over a 1000 m hill, 10 layers | largest false wind after 1 and 3 hours | 0.50, 0.54 m/s (1.3 s) | 0.50, 0.53 m/s (6 s) |
+| density current, 400 m | front after 900 s | 15 406 m (0.55 s) | 15 420 m (2.4 s) |
+| density current, 200 m | | 15 474 m (0.27 s) | 15 475 m (1.2 s) |
+| warm bubble, 250 m | largest w after 300 s | 8.738 m/s (0.35 s) | 8.743 m/s (1.5 s) |
+| bubble with prescribed rain, 250 m | largest w after 600 s | 21.82 m/s (0.35 s) | 21.81 m/s (1.5 s) |
+
+- **Waves** under the lid are scored against a linear solution. With the explicit step the error of T′ falls 3.4 to 4.0 times per halving of the grid. Most of it with 10 layers is that the waves travel too slowly, by about (m Δz)²/12 for a vertical wavenumber m.
+- **Air at rest over the hill** moves more in the hydrostatic model: 0.82 and 0.65 m/s after 1 and 3 hours.
+- **Density current** (Straka et al. 1993): the published models put the front between 14 533 and 17 070 m, as quoted by later papers.
+- **Energy with prescribed condensation**, explicit: what no process stated is −1.75 J/m² of 3.7×10⁶ with rain, and falls 4.5 times at half the step. The sources are held over a step, so at short steps it halves with the step. With the sub-steps see [above](#what-is-not-conserved).
 
 ## Gradients
 
-`jax.grad` through `run` works and agrees with a finite difference (`tests/test_dycore_model_jax.py`), but the backward pass compiles much more slowly than the forward
-run. The cause has not been looked for.
+`jax.grad` through `run` works with the explicit step and agrees with a finite difference (`tests/test_dycore_model_jax.py`), but the backward pass compiles much more slowly than the forward run: that test takes about 20 minutes, nearly all of it compiling.
+
+**With `n_acoustic`, differentiate a loop over `step`, not `run`.** `run` compiles its loop, and `jax.grad` of a compiled run of 2 steps had not finished compiling after 15 minutes of processor time. Without `jax.jit` the gradient of 2 steps of a small box took about 90 s and agreed with a finite difference to 5×10⁻¹¹
+(`tests/test_dycore_acoustic_jax.py`). The cause of the slow compilation has not been looked for in either case. The forward step compiles in well under a minute.
 
 ## Running the example
 
     python examples/density_current.py --spacing 200 --plot
+    python examples/density_current.py --spacing 200 --substeps 4 --plot
+
+The second runs the same current with four acoustic sub-steps, in steps between four and five times longer.

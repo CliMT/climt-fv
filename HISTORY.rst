@@ -16,6 +16,9 @@ Unreleased
   limits sound; it still enters through the exchange of mass between layers,
   which limits the step more where they are thin. Without ``n_acoustic``
   nothing changes.
+* **Added** — ``--substeps N`` of ``examples/density_current.py``, a run with
+  acoustic sub-steps. ``docs/dycore_box.md`` says how long a step may be, when
+  to use the sub-steps, and what they cost in accuracy and energy.
 * **Added** — ``climt_fv.dycore``: ``DycoreConfig.n_acoustic`` (the number of
   acoustic sub-steps in the last stage; ``None``, the default, is the explicit
   step) and ``DycoreConfig.off_centring``, the weight of the new values in

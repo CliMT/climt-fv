@@ -1,8 +1,9 @@
 # Acoustic sub-steps: a prototype for the non-hydrostatic box
 
-*2026-12-25. A prototype, not part of the package. Code: `docs/superpowers/specs/evidence/2026-12-25-acoustic-substeps/`.*
+*2026-12-25. **The scheme is now in the package:** `DycoreConfig(..., n_acoustic=4)`, with the sub-step in `climt_fv.dycore.acoustic`. [The page on the box](dycore_box.md#how-long-a-step-may-be) says when to use it, how long a step may be and what it costs.
+This page explains the scheme and keeps the measurements of the prototype from which it was built (`docs/superpowers/specs/evidence/2026-12-25-acoustic-substeps/`). **Its numbers are the prototype's, except where the text says "in the package".***
 
-**The problem.** The box steps explicitly, so sound may not cross a layer in one step. The lowest of the 28 layers of `climt.get_grid` is 46 m deep, which limits the step to 0.09 s, however wide the cells.
+**The problem.** The explicit step moves sound with everything else, so sound may not cross a layer in one step. The lowest of the 28 layers of `climt.get_grid` is 46 m deep, which limits the step to 0.09 s, however wide the cells.
 
 **The answer.** Sound is stepped apart from the rest: implicitly in the vertical, and with short forward–backward sub-steps along. With 4 sub-steps the whole step can then be 6 s per km of cell width in a slice. *Measured* on climt's layers:
 6 s with cells of 1 km (64 times the explicit step) and 60 s with cells of 10 km (680 times). **In three dimensions the limit is lower,** about 4.5 s per km with the package's margin of 0.8, and more sub-steps do not raise it (section 3). Two choices were open in the design:
@@ -24,7 +25,7 @@ L holds, for the departures from y* (written with ″):
 1. *Wind:* the pressure force of p″, z″ and m″, in the package's flux form, so that over flat ground it sums to zero.
    p″ is the linearised equation of state, with ∂p/∂(depth) = −(c_p/c_v) p/depth.
 2. *Mass, entropy, water:* the fluxes (face mass)* · (u − u*), with the face values that F used, and the exchange between layers that these fluxes need.
-3. *Heat:* what those fluxes and that exchange return to the entropy.
+3. *Heat:* what those fluxes and that exchange return to the entropy. One part is still held over the stage: the work of the lift when the exchange moves the heights. It is 0 in a balanced column.
 4. *Heights:* w − w*, and what the fluxes do to z.
 5. *w:* −[Δp″ + (g₀ − lift*) m″]/m, Δp″ being p″ above the interface minus p″ below.
 
@@ -89,6 +90,9 @@ The columns are (off-centring, damping). At 100 km only damping without off-cent
 - *Centred advection.* With `centred2` in wind (10 equal layers, 1 km), gravity waves grow by 0.02 per hour at 20 m/s and 0.1 at 60 m/s with off-centring 0.1, and by 0.6 with 0.3. More off-centring is worse there. `upwind3`, the default, damps them.
 - *The extremely uneven grid* still fails, by 0.3 per hour at 250 m whatever the choice. The sub-steps do not cure it.
 
+**In the package** the same scan of whole steps gives the prototype's growth to three digits, at 0, 20 and 60 m/s (`tests/test_dycore_acoustic_stability.py`): at most 1.6×10⁻⁵ per hour on climt's layers, and nothing above round-off on 10 equal layers or with the top or the lowest of them split into 4.
+On the extremely uneven grid, at rest and with cells of 1 km, a whole step of 6 s grows by 0.10 per hour. The 0.19 of the first table is for sub-steps alone, at other lengths.
+
 ## 3. The longest step
 
 Everything above is a slice with steps of 6 s per km, that is c Δt/Δx = 2.0. How much longer may the step be? `sound_limit.py` keeps only sound and `upwind3` advection in one layer, with no vertical. *Measured* there, the largest
@@ -107,7 +111,20 @@ c Δt/Δx at which no wave grows, for winds of 5, 20 and 60 m/s:
 - *So more than 4 sub-steps gain little,* and the step must obey c Δt √(Σ 1/Δx²) < 2.8, the sum over the directions.
 - *Damping raises the limit,* most with many sub-steps and weak wind. At 60 m/s with 4 sub-steps it gains nothing on squares.
 
-The vertical is missing here, and nothing in the full model has been run in three dimensions.
+The vertical is missing here, and the prototype ran no more than slices.
+
+**In the package** the limit has been tried in the full model and in three dimensions (`tests/test_dycore_acoustic_jax.py`). The air has 10 layers of equal mass at 288 K under a lid at 10 hPa, cells of 1 km, a wind of 20 m/s along x and, outside the slice, along y (on hexagons along two of the three directions), and noise of 10⁻⁶ m/s in it. The limit is
+(c + wind) Δt √(Σ 1/Δx²) = 2.8. *Measured,* the noise at the end over that at the start:
+
+| step | steps | slice | squares | hexagons |
+|---|---|---|---|---|
+| the limit | 400 | 0.38 | 0.32 | 0.35 |
+| the limit | 2400 | 0.30 | 0.12 | 0.18 |
+| 1.1 × the limit | 1000 | 9.7 | 28 | 0.38 |
+| 1.2 × the limit | 1000 | blows up | blows up | blows up |
+| 1.5 × the limit | 50 | 430 | 3.1×10⁴ | 2.0×10³ |
+
+So the bound from one layer holds in the full model, with less than a tenth to spare: at 1.1 times the limit the noise already grows in the slice and on squares. The rows with 400 and 50 steps are tests; the others were run once. `max_stable_dt` takes 0.8 of the limit and adds a term for the exchange of mass between layers, which is 0 here.
 
 ## 4. The box's benchmarks
 
@@ -128,6 +145,12 @@ show it. Do not take them as steps to use. "Energy lost" is not accounted for by
 | bubble with rain | 1.5 s | 4.2 × | largest w 21.82 → 21.81 m/s | 0.003 → 0.23 |
 
 Mass changes by round-off where there is no rain. A split step with 4 sub-steps costs 1.3 to 1.6 times an explicit one in the larger cases (hill, density current at 200 m).
+
+**In the package** the rows with 4 sub-steps come out the same, to one unit of the last digit shown (`tests/test_dycore_acoustic_gates.py`), but a split step costs more: 2.9 explicit ones for the density current at 200 m (23 against 7.7 ms, the fastest of three runs of each with nothing else of ours running), and 1.9 to 2.8 in earlier runs on a
+busier machine. Why it is more than in the prototype was not looked into. That run is then 1.5 times faster in all; the gain is large only where layers are much thinner than the cells are wide.
+
+**In the package, waves with 40 layers** and cells of 250 m, which the prototype's table lacks, show the price of a long step. At 1.5 s the errors of T′, u and w are 0.0081, 0.0148 and 0.0441, against 0.0072, 0.0134 and 0.0380 with the explicit step, and T′ falls by only 2.9 from 20 layers. Off-centring makes the error first order in time.
+When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0064, 0.0136 and 0.0373, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0071, 0.0137 and 0.0371. The test uses this step. Its bar for u is 0.01375 and the error 0.01374, so it passes with no margin, and this is not settled.
 
 **climt's 28 layers,** 16 cells, `upwind3`, from random noise in the wind:
 
@@ -154,20 +177,25 @@ With rain 81 of the 137 J/m² are lost without any off-centring. Probably the so
 
 Returning the loss as heat looks possible: the trapezoidal rule conserves the quadratic energy of the linear system, so the loss of a sub-step is a sum of squares per layer. Not tried.
 
+**In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. It does not return them as heat, and whether it should is not decided.
+
 ## 6. Not tested
 
-- Water in the linear scans; hills there; three dimensions and hexagons under the split step (their limit is that of section 3, without the vertical).
-- A limiter on water with the split step. The prototype takes the package's limited face values, but the sub-steps change the mass and the fluxes after those values are fixed, so the bounds need their own test.
+- Water and hills in the linear scans.
+- The limit of section 3 in the full model with other winds than 20 m/s, with water, over hills, or with other schemes than `upwind3`.
+- The limiter on water beyond one case. The sub-steps change the mass and the fluxes after the limited face values are fixed, so nothing guarantees the bounds. In the one case tried in the package (`limiter="monotone"`, a dry layer at the lid or the ground beside vapour of 0.01, overturning wind, 40 steps at the longest step) the lowest mass
+  fraction was 0, against −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground without a limiter.
 - Wind with shear. The violent start with nearly pure vapour, whose energy error the handover of 2026-12-24 suspects to be sound.
-- Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve.
-- The limit of section 3 in the full model.
+- Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
 
 ## 7. For the package
+
+What the prototype asked for. Points 1 to 4 are built, with the step of the waves with 40 layers shortened (section 4). Point 5 is open.
 
 1. Off-centring 0.1 as the default, a field of the configuration; no divergence damping; 4 sub-steps; the step limited by section 3 and not by the length of a sub-step.
 2. The returned heat in the sub-steps, with the test that a step at rest equals its sub-steps.
 3. The scans of section 2 as a test on climt's layers, on a split top layer and on a split lowest layer, and the benchmarks at the explicit step's bars.
-4. `ws_rk3(..., fast_step=...)` fits: `aux` is the prototype's `Frozen`; `flux` must be the whole mass flux, where the prototype returns the departure alone. A tridiagonal solver is still to be written.
+4. `ws_rk3(..., fast_step=...)` fits: `aux` is the prototype's `Frozen`; `flux` must be the whole mass flux, where the prototype returns the departure alone. The tridiagonal solver is `climt_fv.tridiagonal.solve`.
 5. A decision on the energy of section 5: accept it, or return it as heat.
 
 ## Running it
