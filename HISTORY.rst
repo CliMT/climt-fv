@@ -102,6 +102,10 @@ Unreleased
   onset of convection, with upwind faces and with the limiter "monotone", and
   the growth rates then match linear theory. ``--extrapolate`` of
   ``benard_stress_test.py`` does the same.
+* **Added** — ``scripts/experiments/benard_heat_flux.py``, the heat flux of
+  dry two-dimensional convection against the number of levels. On 24 levels
+  the default face values next to the plates make it about 3 too large out of
+  8; with "b" and "winds" extrapolated it is within 0.4.
 * **Added** — ``climt_fv.face_value`` and ``climt_fv.upwind_value``, the values
   on the faces that the method-of-lines fluxes advect: the mass flux times the
   value is the flux of ``mol_tendency``. Where the mass flux is 0 the value is

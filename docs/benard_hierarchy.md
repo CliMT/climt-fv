@@ -118,7 +118,7 @@ runs `centred4`, which has no damping part, and `upwind5` put in about the same,
 
 **Closed budgets do not say which run is right.** In the full dry model Nu is 9.7 with both centred schemes and 11.1 to 11.4 with the others; in
 the hydrostatic one 17.7 against 16.7 to 17.4. In each run the plate and the work of buoyancy give the same Nu to 0.1. Which value is nearer the
-truth needs a resolved run, which is not here.
+truth needs a resolved run, which is not here. Section 4 has a series of finer grids in two dimensions.
 
 ## 3. Wind speed and pattern
 
@@ -234,7 +234,23 @@ two codes differ by more than their starts do. In the hydrostatic cube the share
 
 The heat flux changes more. With b and the winds extrapolated, Nu at the lower plate falls from 12.3 to 11.6 and from 14.0 to 12.0 in the two
 starts, and from 16.6 to 15.3 in the hydrostatic cube; with b alone from 12.3 to 11.1. That air leaves the plates with too much buoyancy
-on the default faces would do this (*conjecture*). Which value is nearer to a resolved one was not tested.
+on the default faces would do this (*conjecture*).
+
+**On a coarse grid the default faces make the heat flux too large, in two dimensions.** On fine grids all face values must give the same Nu, so
+refining tells which is nearer on a coarse one. *Measured* at Ra = 10⁶ and Pr = 1 in a box twice as long as deep, Nu at the lower plate over 60 time
+units after 60 of spin-up, with the range of its quarters:
+
+| scheme, extrapolated | 24 levels | 48 levels | 96 levels |
+|---|---|---|---|
+| centred2, nothing | 7.9 (7.7 to 8.1) | 7.7 (7.5 to 7.8) | 8.3 (8.0 to 8.5) |
+| upwind3, nothing | 11.0 (10.7 to 11.1) | 8.1 (8.1 to 8.2) | 7.9 (7.6 to 8.1) |
+| upwind3, b | 8.7 (8.0 to 9.5) | 8.6 (8.5 to 8.7) | 7.8 (7.6 to 8.1) |
+| upwind3, b and winds | 8.2 (7.6 to 8.9) | 7.8 (7.6 to 8.0) | 7.9 (7.6 to 8.1) |
+
+On 96 levels the three choices with `upwind3` agree. On 24 the default is about 3 above that, and with b and the winds extrapolated `upwind3` is
+within 0.4. This is one run each, and on 96 levels Nu still falls from the first quarter to the last, so a difference of about 0.5, such as that of
+`centred2` on 96 levels, means nothing here. In three dimensions there is no such series. That the 11.1 of `upwind3` in section 2 is too large as
+well is a *conjecture*.
 
 ## 5. What a closed budget does not show: weak flow below onset
 
@@ -305,7 +321,8 @@ for scheme, limiter in (("upwind3", None), ("upwind5", None), ("weno5z", None), 
 | 16 | 4×10⁻²⁰, dying out | 3.6×10⁻⁶, growing | 4.95×10⁻⁶ at t = 600, levelling off |
 | 32 | 9×10⁻²¹, dying out | 7.9×10⁻⁹, growing | 8.98×10⁻⁹ at t = 400, levelling off |
 
-With the monotone limiter on 16 levels, `centred2` reaches 2.9×10⁻⁶ at t = 150 and `centred4` 3.6×10⁻⁶, both growing.
+On 16 levels `upwind5` and `weno5z` reach 3.6×10⁻⁶ at t = 150 too. With the monotone limiter `centred2` reaches 2.9×10⁻⁶ at t = 150
+and `centred4` 3.6×10⁻⁶, both growing.
 
 The flow is weak and, with `upwind3`, shrinks fast with the spacing. But the onset of convection is not defined at small amplitude with upwind faces
 or with the monotone limiter, unless b is extrapolated: compare with linear theory on such faces, or on centred ones without a limiter.
@@ -336,7 +353,8 @@ cubes of sections 3 and 4 are `measure(*cases.box(ra, aspect=1), 65, 40, 40, 5)`
 start 1 is `seed=1` of `box`. The prototype's is `python boussinesq_runs.py cube full upwind 1e6 .01`, and `cube
 hydrostatic`. The differences between neighbours are those of u and v in the snapshots of one more such run, and the loss from u and v alone is
 `loss_by_direction` of them with `hydrostatic=True` in the configuration; their friction is that in the ledger of `tendency`, configured in the same
-way. The rolls of section 5 ran with 29 and 104 steps per time unit on 16
+way. The series of finer grids in section 4 is
+`scripts/experiments/benard_heat_flux.py LEVELS SCHEME [--extrapolate b winds]`. The rolls of section 5 ran with 29 and 104 steps per time unit on 16
 and 32 levels.
 
 | rung | model | scheme | cells | start | scheme/friction | its halves | Nu lower | Nu work | Nu friction | its parts in z, in x and y | rms u, v, w | kinetic energy, halves | energy error/friction at dt, dt/2 | heat error | water error | smallest q | dt | restarts | seconds |
