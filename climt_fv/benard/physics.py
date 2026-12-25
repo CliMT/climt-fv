@@ -37,6 +37,8 @@ FULLER_VOLUMES = (13.1, 19.7)           # diffusion volumes of vapour and air
 FULLER_MOLAR_MASSES = (18.015, 28.97)   # of vapour and air, g/mol
 FULLER_PRESSURE = 101325.   # Pa in the fit's unit of pressure, one atmosphere
 _SURFACES = ("slab", "fixed", "plates")
+# Each kind of air and the waters it has.
+_WATERS = {"dry": (), "dilute": ("vapour",), "full": ("vapour", "rain")}
 
 
 class BoxParams(NamedTuple):
@@ -85,6 +87,14 @@ class _Layers(NamedTuple):
 def air_planet(kind, planet):
     """The constants the dycore gets. The saturation pressure needs those of real vapour, so it never gets these."""
     return planet.diluted() if kind == "dilute" else planet
+
+
+def _check_waters(air, kind):
+    """Raise ValueError unless ``air`` has the waters of ``kind``. Reads their number only, so tracers pass."""
+    waters = _WATERS[kind]
+    if len(air.water) != len(waters):
+        raise ValueError(f'kind="{kind}" needs {len(waters)} waters in state.air.water '
+                         f"({', '.join(waters) or 'none'}), but the state has {len(air.water)}")
 
 
 def _balanced(air, config, planet, column):

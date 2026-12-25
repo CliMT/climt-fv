@@ -15,11 +15,10 @@ from climt_fv import driver, dycore
 from climt_fv._xp import tree_map
 from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
 from climt_fv.benard.entropy import total as total_entropy
-from climt_fv.benard.physics import _SURFACES, Slab, _balanced, air_planet, fall_speed, physics
+from climt_fv.benard.physics import (_SURFACES, _WATERS, Slab, _balanced, _check_waters, air_planet, fall_speed,
+                                     physics)
 from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
-# Each kind of air and the waters it has.
-_WATERS = {"dry": (), "dilute": ("vapour",), "full": ("vapour", "rain")}
 # Rate x dt of the fastest mode of conduction or viscosity, held over a step, must not exceed this.
 _DECAY_LIMIT = 2.
 
@@ -90,10 +89,7 @@ def _check(state, config):
     """Raise ValueError unless ``state`` has the waters of ``config.kind``, the shapes of ``config.dycore`` and a
     ledger of ``config``. Reads shapes and structure only, so tracers pass."""
     air, slab = state.air, state.slab
-    waters = _WATERS[config.kind]
-    if len(air.water) != len(waters):
-        raise ValueError(f'kind="{config.kind}" needs {len(waters)} waters in state.air.water '
-                         f"({', '.join(waters) or 'none'}), but the state has {len(air.water)}")
+    _check_waters(air, config.kind)
     nz, ny, nx = config.dycore.shape
     winds = len(config.dycore.geometry.shifts)
     if len(air.wind) != winds:

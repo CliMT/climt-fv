@@ -9,7 +9,7 @@ import pytest
 from climt_fv.benard import box, entropy
 from climt_fv.benard.physics import air_planet, physics, saturation_pressure, slab_at, slab_temperature
 from climt_fv.dycore import ahead, balanced_heights, energy, sources, tendency, thermo
-from tests.benard_box_helpers import LATTICES, PARAMS, diagnostics, make, start
+from tests.benard_box_helpers import KINDS, LATTICES, PARAMS, diagnostics, make, start
 
 # Plates need a viscosity and the lid's temperature; the others do not read them.
 ROUGH = PARAMS._replace(viscosity=10., prandtl=.7, t_lid=230.)
@@ -207,6 +207,50 @@ def test_dilute_is_refused():
         entropy.total(state.air, PARAMS)
     with pytest.raises(ValueError, match="dilute"):
         box.BoxConfig(config.dycore, kind="dilute", entropy=True)
+
+
+@pytest.mark.parametrize("kind,other", [(a, b) for a in KINDS for b in KINDS if a != b])
+def test_terms_refuses_air_that_is_not_of_the_kind(kind, other):
+    config, column, _ = start(kind)
+    with pytest.raises(ValueError, match="dilute" if kind == "dilute" else f'kind="{kind}" needs .* waters'):
+        entropy.terms(start(other)[2], config, PARAMS, column, 1.)
+
+
+def one_rainy_layer(scale):
+    """``rough("full")`` with rain in layer 3 alone, and the vapour of that layer times ``scale``."""
+    state, config, column = rough("full", rest=True)
+    vapour, rain = (w.copy() for w in state.air.water)
+    vapour[3] *= scale
+    rain[:3] = 0.
+    rain[4:] = 0.
+    return state._replace(air=state.air._replace(water=(vapour, rain))), config, column
+
+
+def test_rain_evaporating_into_air_with_little_or_no_vapour_produces():
+    """Transport leaves cells with no vapour, or less than none."""
+    got = []
+    for scale in (1e-2, 1e-6, 1e-12, 0., -1e-6):
+        state, config, column = one_rainy_layer(scale)
+        got.append(entropy.terms(state, config, ROUGH, column, 1.).production["rain evaporating"])
+    assert all(value > 0 for value in got), got
+    # From no vapour downwards it stays, but for what the vapour does to the layer's R and T (1e-8 of them here).
+    assert all(after >= (1 - 1e-6) * before for before, after in zip(got, got[1:])), got
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("scale", (1e-12, 0., -1e-6))
+def test_the_gradient_of_the_production_is_finite_without_vapour(scale):
+    jax = pytest.importorskip("jax")
+    from tests.benard_helpers import on_jax
+
+    state, config, column = one_rainy_layer(scale)
+    state, column = on_jax((state, column))
+
+    def production(air):
+        return entropy.terms(state._replace(air=air), config, ROUGH, column, 1.).production["rain evaporating"]
+
+    gradient = jax.grad(production)(state.air)
+    assert all(np.all(np.isfinite(g)) for g in (gradient.mass, gradient.entropy, *gradient.water))
 
 
 @pytest.mark.parametrize("vapour", (0., -1e-6))

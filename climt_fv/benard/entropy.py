@@ -10,17 +10,22 @@ productions: "scheme: returned heat", the heat that the dycore returns over T, a
 change, of either sign. Design, section 6.1.
 
 For dry and "full" air: the budget of dilute air is not closed (design, choice 9). Arrays are (level, y, x), level 0 at
-the top. No function divides by the vapour, which transport can leave slightly negative.
+the top. No function divides by the vapour, which transport can leave slightly negative; its logarithm is that of
+_SHARE_FLOOR there.
 """
 
 from typing import Any, NamedTuple
 
 from climt_fv import dycore
-from climt_fv.benard.physics import _balanced, physics, saturation_pressure, slab_temperature
+from climt_fv.benard.physics import _balanced, _check_waters, physics, saturation_pressure, slab_temperature
 from climt_fv.dycore import namespace
 
 _SCHEME = ("scheme: returned heat", "scheme: mixing")
 _DILUTE = 'the entropy budget of dilute air is not closed (design, choice 9): use kind="dry" or "full"'
+# The smallest share of the molecules whose logarithm is taken. It is far below the round-off of a share (1e-16), so a
+# vapour that the run carries is not changed by it, and only none or less is: there the air counts as very dry, and what
+# evaporates into it produces, as the second law needs.
+_SHARE_FLOOR = 1e-20
 
 
 class Entropy(NamedTuple):
@@ -39,9 +44,9 @@ def _zeros(kind):
 
 
 def _log(share):
-    """ln of a share of the molecules, 0 where there is none or less; with a finite gradient under JAX."""
+    """ln of a share of the molecules, at least _SHARE_FLOOR; with a finite gradient under JAX."""
     xp = namespace(share)
-    return xp.log(xp.where(share > 0, share, 1.))
+    return xp.log(xp.maximum(share, _SHARE_FLOOR))
 
 
 def _slopes(air, params):
@@ -123,9 +128,11 @@ def _from_sources(air, slab, out, ground, config, params, column):
 
 def terms(state, config, params, column, dt):
     """The :class:`Entropy` (W/m2/K) of the processes and the motion at ``state``, a ``BoxState`` of the ``BoxConfig``
-    ``config``; ``dt`` is the step that the processes are taken for. Raises ValueError for dilute air."""
+    ``config``; ``dt`` is the step that the processes are taken for. Raises ValueError for dilute air and for air
+    without the waters of ``config.kind``."""
     if config.kind == "dilute":
         raise ValueError(_DILUTE)
+    _check_waters(state.air, config.kind)
     air = _balanced(state.air, config.dycore, params.planet, column)
     out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params)
     return _from_sources(air, state.slab, out, ground, config, params, column)
