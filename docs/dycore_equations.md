@@ -204,6 +204,9 @@ of 3 and 10 scale heights the lowest eigenvalue of the matrix is 0.36–1.08 g/H
 
 ## 6. A discrete model can conserve both
 
+The principle is Simmons and Burridge's (1981, §3d–e): choose the pressure force so that angular momentum is conserved, then the thermodynamic equation so that energy is. They did it for the vertical differences of
+the shallow hydrostatic equations, with temperature as the variable. Here it covers the horizontal too, and the deep and non-hydrostatic equations, with entropy as the variable.
+
 Dubos and co-workers obtain energy conservation on a grid this way, and say that the discrete angular-momentum budget still has to be
 checked. This section adds that budget. Each statement below is about the discrete model in space, with time continuous.
 
@@ -268,6 +271,9 @@ Earth and Titan, with centred and with upwind fluxes:
 | energy tendency | below 10⁻¹⁶ |
 | angular momentum tendency minus mountain torque | below 10⁻¹⁶ |
 | energy tendency if the returned heat is left out | up to 10⁻² |
+
+**A correction (2026-12-24).** Over hills that prototype takes a wrong pressure at the ground, which counts the pressure of the lowest layer twice. The budgets in the table close for any pressure there, so they stand, but the force on the air over a slope was wrong
+([The vertical slice](vertical_slice.md), section 2). The runs below are over flat ground and are not affected.
 
 **In time.** M × A is what the model steps, and every tendency is a difference of fluxes. A Runge–Kutta step is a linear combination of such
 tendencies, so it conserves the sum exactly at any time step. Energy is not linear, so it drifts at the order of the scheme. Over
@@ -533,51 +539,195 @@ These are linear results for an isothermal atmosphere at rest. The statement abo
 
 ## 8. The energy variable
 
-The model carries σ = c_p(q) ln(T/T₀) − R_g(q) ln(p/p₀), where q is the condensible's mass fraction and c_p and R_g are mass-weighted
-means of the dry and vapour values. At fixed composition it plays the part of entropy, and it gives pressure without iteration:
+The air is dry air, vapour (mass fraction q) and condensate (mass fraction r_c). The condensate is part of the mass, has a heat capacity and no
+volume. The model carries
+
+$$\sigma = c_p\ln\frac{T}{T_0} - R\ln\frac{p}{p_0},\qquad c_p = (1-q-r_c)\,c_{pd} + q\,c_{pv} + r_c\,c_c,\qquad R = (1-q-r_c)R_d + q R_v$$
+
+At fixed composition σ plays the part of entropy, and it gives pressure without iteration. Both hold with condensate as without:
 
 ```python
-T0, p0, cpd, cpv, Rd, Rv, T, P, q = sp.symbols("T0 p0 c_pd c_pv R_d R_v T P q", positive=True)
+T0, p0, cpd, cpv, cc, Rd, Rv, L0, T, P, q, rc = sp.symbols(
+    "T0 p0 c_pd c_pv c_c R_d R_v L_0 T P q r_c", positive=True)
 
 
-def cp(q):
-    return (1 - q) * cpd + q * cpv
+def cp(q, rc=0):
+    return (1 - q - rc) * cpd + q * cpv + rc * cc
 
 
-def Rg(q):
-    return (1 - q) * Rd + q * Rv
+def Rg(q, rc=0):
+    return (1 - q - rc) * Rd + q * Rv
 
 
-def sigma(T, P, q):
-    return cp(q) * sp.log(T / T0) - Rg(q) * sp.log(P / p0)
+def sigma(T, P, q, rc=0):
+    return cp(q, rc) * sp.log(T / T0) - Rg(q, rc) * sp.log(P / p0)
 
 
-energy, volume = (cp(q) - Rg(q)) * T, Rg(q) * T / P
+internal, volume = (cp(q, rc) - Rg(q, rc)) * T, Rg(q, rc) * T / P
 for y in (T, P):                                             # de = T d(sigma) - p d(alpha)
-    assert sp.simplify(D(energy, y) - T * D(sigma(T, P, q), y) + P * D(volume, y)) == 0
+    assert sp.simplify(D(internal, y) - T * D(sigma(T, P, q, rc), y) + P * D(volume, y)) == 0
 
-log_p = (sigma(T, P, q) + cp(q) * sp.log(Rg(q) * T0 / (p0 * volume))) / (cp(q) - Rg(q))
+log_p = (sigma(T, P, q, rc) + cp(q, rc) * sp.log(Rg(q, rc) * T0 / (p0 * volume))) / (cp(q, rc) - Rg(q, rc))
 assert sp.simplify(sp.expand_log(log_p - sp.log(P / p0), force=True)) == 0
 ```
 
-## 9. Condensation removes mass
+## 9. What a process brings, and what heats the layer
 
-Condensation removes vapour at the rate C and releases latent heat L. The vapour takes its own share of σ with it,
-σ_v = c_pv ln(T/T₀) − R_v ln(p/p₀). The air that stays then warms by the latent heat and by compression, and by nothing else:
+Rain falls, vapour rises from the ground, vapour condenses. Each brings mass to a layer or takes it away, and the question is always how much the layer
+warms. Writing a heating for each process by hand is where energy gets lost. There is a shorter way.
 
-$$c_p\frac{DT}{Dt} = L\,C + \alpha\frac{Dp}{Dt}$$
+**Step 1: the species.** Each has an enthalpy and a share of σ. The latent heat is the difference of two enthalpies, so its variation with temperature is
+fixed by the heat capacities:
+
+$$h_d = c_{pd}T,\quad h_v = c_{pv}T,\quad h_c = h_v - L(T),\qquad L(T) = L_0 + (c_{pv}-c_c)(T-T_0),\qquad
+\sigma_i = c_i\ln\frac{T}{T_0} - R_i\ln\frac{p}{p_0}$$
 
 ```python
-C_, L = sp.symbols("C_ L", positive=True)
-T_, P_, q_ = [sp.Function(name, positive=True)(t) for name in ("T", "P", "q")]
-q_t = -C_ * (1 - q_)                                         # C is per unit mass of air, not of vapour
-sigma_v = cpv * sp.log(T_ / T0) - Rv * sp.log(P_ / p0)
-sigma_t = L * C_ / T_ - C_ * sigma_v + C_ * sigma(T_, P_, q_)
-T_t = sp.solve(sp.expand(D(sigma(T_, P_, q_), t)).subs(D(q_, t), q_t) - sigma_t, D(T_, t))[0]
-assert sp.simplify(cp(q_) * T_t - L * C_ - Rg(q_) * T_ / P_ * D(P_, t)) == 0
+def species(T, P):
+    """Enthalpy and share of sigma of dry air, vapour and condensate, and the latent heat."""
+    latent = L0 + (cpv - cc) * (T - T0)
+    share = [ci * sp.log(T / T0) - Ri * sp.log(P / p0) for ci, Ri in ((cpd, Rd), (cpv, Rv), (cc, 0))]
+    return (cpd * T, cpv * T, cpv * T - latent), share, latent
+
+
+def weighted(x, q, rc):
+    return (1 - q - rc) * x[0] + q * x[1] + rc * x[2]
+
+
+assert sp.expand(weighted(species(T, P)[1], q, rc) - sigma(T, P, q, rc)) == 0
 ```
 
-The mass that leaves takes its angular momentum with it, C M A per cell, so the budget of section 6 gains that one term.
+**Step 2: the energy of a cell.** A cell of fixed volume W holds the mass M, of which Q is vapour and N condensate, and S = Mσ. Its internal energy changes
+by
+
+$$dE = T\,dS + g_d\,dM + (g_v-g_d)\,dQ + (g_c-g_d)\,dN,\qquad g_i = h_i - T\sigma_i$$
+
+In words: each kilogram of species i adds g_i at fixed S. The four derivatives are checked here at one state, to 24 digits:
+
+```python
+M_, S_, Q_, N_, W_ = sp.symbols("M S Q N W", positive=True)
+c_mix, R_mix = cp(Q_ / M_, N_ / M_), Rg(Q_ / M_, N_ / M_)
+pressure = p0 * sp.exp((S_ / M_ + c_mix * sp.log(R_mix * T0 * M_ / (p0 * W_))) / (c_mix - R_mix))
+temperature = pressure * W_ / (M_ * R_mix)
+cell = M_ * (c_mix - R_mix) * temperature - N_ * (L0 - (cpv - cc) * T0)              # h_c = c_c T - (L0 - (c_pv - c_c) T0)
+
+h, share, latent = species(T, P)
+gibbs = [hi - T * si for hi, si in zip(h, share)]
+at_T_P = {S_: M_ * sigma(T, P, Q_ / M_, N_ / M_), W_: M_ * R_mix * T / P}
+numbers = {T0: 273, p0: 10**5, cpd: 1004, cpv: 1860, cc: 4186, Rd: 287, Rv: 461, L0: 2500000, M_: 1000, Q_: 130, N_: 40,
+           T: 291, P: 83000}
+for y, expected in ((S_, T), (M_, gibbs[0]), (Q_, gibbs[1] - gibbs[0]), (N_, gibbs[2] - gibbs[0])):
+    difference = D(cell, y).subs(at_T_P, simultaneous=True) - expected
+    assert abs(difference.subs(numbers).evalf(30)) < 1e-24 * abs(expected.subs(numbers).evalf(30))
+```
+
+**Step 3: the rule.** Let a process bring the masses Ṁ_i and the energy Ė to a layer at rest. For the layer's energy to change by exactly Ė, S has to change by
+
+$$T\,\dot S = \dot E - \sum_i \dot M_i\,(h_i - T\sigma_i)$$
+
+That is an identity. What it says about temperature is the useful part. The σ_i cancel, and
+
+$$M c_p\frac{DT}{Dt} = \dot E - \sum_i \dot M_i h_i + M\alpha\frac{Dp}{Dt}$$
+
+**The layer warms by the energy brought, less the energy that mass would have at the layer's own temperature.** Mass that arrives as the layer already is
+changes no temperature.
+
+```python
+M_t, T_t, P_t, q_t, r_t = [sp.Function(name, positive=True)(t) for name in ("M", "T", "P", "q", "r_c")]
+Edot, M_d, M_v, M_c = sp.symbols("Edot Mdot_d Mdot_v Mdot_c")
+brought, total = (M_d, M_v, M_c), M_d + M_v + M_c
+h_t, share_t, latent_t = species(T_t, P_t)
+S_dot = (Edot - sum(x * (hi - T_t * si) for x, hi, si in zip(brought, h_t, share_t))) / T_t
+rates = {D(M_t, t): total, D(q_t, t): (M_v - q_t * total) / M_t, D(r_t, t): (M_c - r_t * total) / M_t}
+S_now = M_t * weighted(share_t, q_t, r_t)
+T_rate = sp.solve(sp.expand(D(S_now, t)).subs(rates) - S_dot, D(T_t, t))[0]
+heating = sp.simplify(M_t * cp(q_t, r_t) * T_rate - M_t * Rg(q_t, r_t) * T_t / P_t * D(P_t, t))
+assert sp.simplify(heating - Edot + sum(x * hi for x, hi in zip(brought, h_t))) == 0
+```
+
+**Step 4: the processes.** Each now needs only its masses and its energy.
+
+| Process, at the rate G per unit area | Ṁ_v | Ṁ_c | Ė | the layer warms by |
+|---|---|---|---|---|
+| condensation, condensate stays | −G | +G | 0 | L G |
+| condensation, condensate leaves at once | −G | 0 | −G h_c | L G |
+| evaporation from the ground at T_s | +G | 0 | G c_pv T_s | G c_pv (T_s − T) |
+
+```python
+G, T_s = sp.symbols("G T_s", positive=True)
+for masses, energy_in, warming in (((0, -G, G), 0, G * latent_t),
+                                   ((0, -G, 0), -G * h_t[2], G * latent_t),
+                                   ((0, G, 0), G * cpv * T_s, G * cpv * (T_s - T_t))):
+    case = dict(zip(brought, masses)) | {Edot: energy_in}
+    assert sp.simplify(heating.subs(case, simultaneous=True) - warming) == 0
+```
+
+So nothing is counted twice when the condensate leaves: the air that stays warms by L G in both cases. In the second one the rule for S is the mass
+sink of the earlier drafts, T Ṡ = G (L − T σ_v):
+
+```python
+S_sink = (-G * h_t[2] + G * (h_t[1] - T_t * share_t[1])) / T_t
+assert sp.simplify(S_sink - G * latent_t / T_t + G * share_t[1]) == 0
+```
+
+**Step 5: falling rain.** Rain crosses the top of a layer at the rate J₁, coming from a layer at T_up, and leaves through the bottom at the rate J₂. It brings
+its enthalpy and the geopotential of the interface it crosses. With heights measured from the bottom of the layer, the middle being at Φ_mid
+and the top at Φ_top, the layer warms by
+
+$$J_1 c_c (T_{up} - T) + J_1(\Phi_{top} - \Phi_{mid}) + J_2\,\Phi_{mid}$$
+
+The first term is the rain's own heat. The other two are the heat of its drag, g J for every metre it falls. Nobody had to write
+that term down: it is what the rule leaves over.
+
+```python
+J1, J2, T_up, Phi_top, Phi_mid = sp.symbols("J_1 J_2 T_up Phi_top Phi_mid", positive=True)
+energy_in = J1 * (h_t[2].subs(T_t, T_up) + Phi_top) - J2 * h_t[2]
+case = {M_d: 0, M_v: 0, M_c: J1 - J2, Edot: energy_in - (J1 - J2) * Phi_mid}              # less Phi of what stays
+warming = J1 * cc * (T_up - T_t) + J1 * (Phi_top - Phi_mid) + J2 * Phi_mid
+assert sp.simplify(heating.subs(case, simultaneous=True) - warming) == 0
+```
+
+**Step 6: moving air.** The mass also brings momentum. At a fixed radius the kinetic energy K depends on A and B with the derivatives
+
+$$\frac{\partial K}{\partial A} = \frac{u}{r\cos\varphi} = \dot\lambda,\qquad \frac{\partial K}{\partial B} = \frac{v}{r} = \dot\varphi$$
+
+so a process that brings Ȧ and Ḃ changes the kinetic energy of the layer by Ṁ K + λ̇(Ȧ − ṀA) + φ̇(Ḃ − ṀB). With Φ, which each kilogram also adds, the rule becomes
+
+$$T\,\dot S = \dot E - \sum_i\dot M_i\,(h_i - T\sigma_i + K + \Phi) - \dot\lambda\,(\dot A - \dot M A) - \dot\varphi\,(\dot B - \dot M B)$$
+
+```python
+A_, B_, r_ = sp.symbols("A B r", positive=True)
+K_AB = (A_ / (r_ * c) - Om * r_ * c)**2 / 2 + (B_ / r_)**2 / 2
+assert zero(D(K_AB, A_) - (A_ / (r_ * c) - Om * r_ * c) / (r_ * c))
+assert zero(D(K_AB, B_) - B_ / r_**2)
+```
+
+Mass that leaves takes its angular momentum with it, and vapour that leaves the ground at rest brings Ω r_s² cos²φ, because the ground turns. The budget of
+section 6 gains these terms.
+
+## 10. The pressure force with vapour and condensate
+
+Section 6 takes the pressure force from the derivatives of the energy, with the same face value of entropy that the transport uses. Vapour and
+condensate change the energy too, so their face values must enter in the same way. Along a level
+
+$$\nabla\Phi + \alpha\nabla p = \nabla(\Phi + g_d) + \sigma\nabla T + q\,\nabla(g_v - g_d) + r_c\nabla(g_c - g_d)$$
+
+where σ, q and r_c, standing outside the gradients, are the face values. Without the last two terms the right side is not the pressure force at all:
+
+```python
+x = sp.Symbol("x", real=True)
+T_x, P_x, q_x, r_x = [sp.Function(name, positive=True)(x) for name in ("T", "P", "q", "r_c")]
+h_x, share_x, _ = species(T_x, P_x)
+g_d, g_v, g_c = [hi - T_x * si for hi, si in zip(h_x, share_x)]
+entropy_only = D(g_d, x) + weighted(share_x, q_x, r_x) * D(T_x, x)
+whole = entropy_only + q_x * D(g_v - g_d, x) + r_x * D(g_c - g_d, x)
+alpha_grad_p = Rg(q_x, r_x) * T_x / P_x * D(P_x, x)
+assert sp.simplify(sp.expand(whole - alpha_grad_p)) == 0
+assert sp.simplify(sp.expand(entropy_only - alpha_grad_p)) != 0
+```
+
+So vapour and condensate have to be transported together with σ, and hand their face values to the force. A tracer that enters neither R nor c_p has no such term
+and can be moved separately.
 
 ## References
 
@@ -589,4 +739,6 @@ and energy. Its curl form conserves energy exactly, and angular momentum for axi
 
 Quoted from the passages that concern angular momentum only: Toniazzo et al. (2020), Lora et al. (2015), Christie et al. (2024).
 
-Not read, known from its abstract and from Dubos et al. (2015): Dubos and Tort (2014), *Mon. Weather Rev.* 142. Morinishi (2010), *J. Comput. Phys.*, known by title.
+Dubos and Tort (2014), *Mon. Weather Rev.* 142, 3860–3880 (§§5, 7 and the appendices). Simmons and Burridge (1981), *Mon. Weather Rev.* 109, 758–766 (§§1–3).
+
+Not read: Morinishi (2010), *J. Comput. Phys.*, known by title.

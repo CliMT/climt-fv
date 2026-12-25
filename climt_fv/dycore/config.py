@@ -1,0 +1,172 @@
+"""The dycore's configuration, its square and hexagonal lattices and the values on their faces.
+
+Arrays are (level, y, x), level 0 at the top, periodic in y and x. A neighbour lies in one of the lattice's
+directions, each a shift of the last two axes. A face value at index i belongs to the face between cell i and the
+cell behind it in that direction; a positive flux goes from the cell behind into cell i.
+"""
+
+import math
+from dataclasses import dataclass
+from typing import NamedTuple
+
+from .._xp import namespace
+from ..limiters import apply_limiter
+from ..reconstruct import HALO, SCHEMES, edge_pairs
+
+_LATTICES = ("squares", "hexagons")
+_SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")  # weno5js needs an eps, which the configuration lacks
+_LIMITERS = (None, "monotone")  # "positive" would not suit the entropy, which has either sign
+
+
+class Lattice(NamedTuple):
+    """A uniform periodic lattice of cells, of side or centre distance ``distance`` in m."""
+
+    shifts: tuple  # (y, x) index steps to the neighbour ahead, one per direction
+    normals: tuple  # unit (x, y) vectors towards that neighbour
+    per_area: float  # length of a face over area of a cell, 1/m
+    distance: float  # between cell centres, m
+    weight: float  # share of a face in the kinetic energy of the cells beside it
+
+
+def _squares(d):
+    return Lattice(((0, 1), (1, 0)), ((1., 0.), (0., 1.)), 1 / d, d, 1.)
+
+
+def _slice(d):
+    """Squares with one row: the x direction only."""
+    return Lattice(((0, 1),), ((1., 0.),), 1 / d, d, 1.)
+
+
+def _hexagons(d):
+    """The periodic domain is a rhombus with an angle of 60 degrees."""
+    h = 3**.5 / 2
+    return Lattice(((0, 1), (1, 0), (1, -1)), ((1., 0.), (.5, h), (-.5, h)), 2 / (3 * d), d, 2 / 3)
+
+
+@dataclass(frozen=True)
+class DycoreConfig:
+    """Shapes and scheme choices of a dycore run; hashable, so static under ``jit``.
+
+    ``shape`` is (nz, ny, nx) and ``spacing`` the distance between cell centres in m. ``lattice`` is "squares"
+    (with ny = 1 a slice in x and height) or "hexagons". The schemes are those of ``reconstruct.SCHEMES`` except
+    "weno5js". ``limiter`` is None or "monotone", and acts on entropy and water only, not on momentum.
+    It does not hold bounds in the layers next to the lid and the ground: the values beyond the ends are extrapolated
+    linearly, so an extremum there is not seen as one, and a dry end layer beside moist air can become negative.
+    """
+
+    shape: tuple
+    spacing: float
+    lattice: str = "squares"
+    hydrostatic: bool = False
+    scalar_scheme: str = "upwind3"
+    momentum_scheme: str = "upwind3"
+    limiter: str = None
+
+    def __post_init__(self):
+        shape = tuple(self.shape)
+        if len(shape) != 3 or not all(n >= 1 and n == int(n) for n in shape):
+            raise ValueError(f"shape must be three positive integers (nz, ny, nx), got {self.shape!r}")
+        object.__setattr__(self, "shape", tuple(int(n) for n in shape))
+        if self.shape[0] < 3:
+            raise ValueError(f"shape needs nz >= 3, got nz = {self.shape[0]}")
+        if not (self.spacing > 0 and math.isfinite(self.spacing)):
+            raise ValueError(f"spacing must be a positive distance in m, got {self.spacing!r}")
+        object.__setattr__(self, "spacing", float(self.spacing))
+        if self.lattice not in _LATTICES:
+            raise ValueError(f"lattice must be one of {_LATTICES}, got {self.lattice!r}")
+        if self.lattice == "hexagons" and self.shape[1] == 1:
+            raise ValueError("shape needs ny > 1 on hexagons; use lattice='squares' for a slice")
+        if not isinstance(self.hydrostatic, bool):
+            raise ValueError(f"hydrostatic must be True or False, got {self.hydrostatic!r}")
+        for field in ("scalar_scheme", "momentum_scheme"):
+            scheme = getattr(self, field)
+            if scheme == "weno5js":
+                raise ValueError(f"{field}: weno5js needs an eps, which DycoreConfig does not have; use weno5z")
+            if scheme not in _SCHEMES:
+                raise ValueError(f"{field} must be one of {_SCHEMES}, got {scheme!r}")
+        if self.limiter not in _LIMITERS:
+            raise ValueError(f"limiter must be one of {_LIMITERS}, got {self.limiter!r}")
+
+    @property
+    def geometry(self):
+        """The ``Lattice`` of this configuration."""
+        if self.lattice == "hexagons":
+            return _hexagons(self.spacing)
+        return (_slice if self.shape[1] == 1 else _squares)(self.spacing)
+
+
+def ahead(c, shift):
+    """c of the neighbour ahead in the direction ``shift``."""
+    return namespace(c).roll(c, (-shift[0], -shift[1]), (-2, -1))
+
+
+def behind(c, shift):
+    """c of the neighbour behind in the direction ``shift``."""
+    return namespace(c).roll(c, shift, (-2, -1))
+
+
+def _edges(padded, scheme, limiter):
+    """(Limited) edge pairs of ``padded``, padded by ``HALO`` along the last axis."""
+    qL, qR = edge_pairs(padded, scheme)
+    return apply_limiter(padded, qL, qR, limiter)
+
+
+def _upwind(below, above, flux):
+    """``below`` where the flux is positive, ``above`` where negative, their mean where it is 0."""
+    xp = namespace(below, above, flux)
+    return xp.where(flux > 0, below, xp.where(flux < 0, above, 0.5 * (below + above)))
+
+
+def face_value(c, flux, shift, scheme, limiter=None):
+    """c on the faces of the direction ``shift``, upwinded by the sign of ``flux``.
+
+    On squares these are the values of ``transport.face_value``."""
+    xp = namespace(c, flux)
+    stencil = xp.stack([ahead(c, (k * shift[0], k * shift[1])) for k in range(-HALO, HALO + 1)], axis=-1)
+    qL, qR = _edges(stencil, scheme, limiter)
+    return _upwind(behind(qR[..., 0], shift), qL[..., 0], flux)
+
+
+def level_value(c, flux, scheme, limiter=None):
+    """c on the n - 1 interior interfaces of its n >= 3 levels, upwinded by ``flux``, positive downward.
+
+    Three layers beyond each end are extrapolated linearly, which keeps the values next to the lid and the
+    ground second order."""
+    xp = namespace(c, flux)
+    q = xp.moveaxis(c, 0, -1)
+    top, bottom = q[..., :1], q[..., -1:]
+    top_step, bottom_step = top - q[..., 1:2], bottom - q[..., -2:-1]
+    padded = xp.concatenate([top + m * top_step for m in range(HALO, 0, -1)] + [q]
+                            + [bottom + m * bottom_step for m in range(1, HALO + 1)], axis=-1)
+    qL, qR = _edges(padded, scheme, limiter)
+    return _upwind(xp.moveaxis(qR[..., :-1], -1, 0), xp.moveaxis(qL[..., 1:], -1, 0), flux)
+
+
+def with_ends(c):
+    """c on the interior interfaces with zeros added at the lid and the ground."""
+    xp = namespace(c)
+    zero = xp.zeros_like(c[:1])
+    return xp.concatenate([zero, c, zero])
+
+
+def face_mean(c, shift):
+    """Mean of c and its neighbour behind: the value on the faces of the direction ``shift``."""
+    return .5 * (c + behind(c, shift))
+
+
+def layer_mean(c):
+    """Layer means of c on all interfaces; of an amount per interior interface, half to each layer beside it."""
+    return .5 * (c[1:] + c[:-1])
+
+
+def with_ground(c):
+    """c on the interfaces without the ground, with the ground's 0 appended."""
+    xp = namespace(c)
+    return xp.concatenate([c, xp.zeros_like(c[:1])])
+
+
+def to_layers(c):
+    """An amount per interface without the ground, given to the layers that hold w's kinetic energy: the lid's to the
+    top layer, the others half to each layer beside them."""
+    xp = namespace(c)
+    return layer_mean(with_ground(xp.concatenate([2 * c[:1], c[1:]])))

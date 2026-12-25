@@ -26,6 +26,7 @@ testpaths = ["tests"]
 markers = [
     "jax: tests that need JAX",
     "slow: slow tests",
+    "gate: published or analytic benchmarks, with the source of their bars",
     "validation: full validation against published CAM-FV results (spec 2026-12-13)",
     "validation_quick: coarsest-resolution subset of validation",
 ]

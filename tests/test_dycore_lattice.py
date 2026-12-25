@@ -1,0 +1,135 @@
+"""The dycore's configuration, its square and hexagonal lattices and the values on their faces."""
+
+import numpy as np
+import pytest
+
+from climt_fv import CartesianGrid, face_value as library_face_value
+from climt_fv.dycore.config import DycoreConfig, ahead, behind, face_value, level_value, with_ends
+from tests.dycore_helpers import rotated, rotated_faces
+
+SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
+LIMITERS = (None, "monotone")
+
+
+def config(**kwargs):
+    return DycoreConfig(**{"shape": (4, 6, 6), "spacing": 100., **kwargs})
+
+
+def test_geometry_of_squares_slice_and_hexagons():
+    squares = config().geometry
+    assert squares.shifts == ((0, 1), (1, 0))
+    assert squares.normals == ((1., 0.), (0., 1.))
+    assert (squares.per_area, squares.distance, squares.weight) == (.01, 100., 1.)
+    assert config(shape=(4, 1, 6)).geometry.shifts == ((0, 1),)
+    assert config(shape=(4, 1, 6)).geometry.normals == ((1., 0.),)
+    hexagons = config(lattice="hexagons").geometry
+    assert hexagons.shifts == ((0, 1), (1, 0), (1, -1))
+    assert (hexagons.per_area, hexagons.distance, hexagons.weight) == (2 / 300, 100., 2 / 3)
+    # Each normal points from a cell centre to the neighbour ahead, the y index growing at 60 degrees to x.
+    basis = np.array([[.5, 3**.5 / 2], [1., 0.]])  # positions of the neighbours at index steps (y, x)
+    np.testing.assert_allclose(np.array(hexagons.shifts) @ basis, hexagons.normals, atol=1e-15)
+
+
+def test_config_is_hashable():
+    listed = config(shape=[4, 6, 6])
+    assert listed.shape == (4, 6, 6)
+    assert hash(listed) == hash(config())
+    assert listed == config()
+
+
+def test_shifts_point_ahead_and_behind():
+    c = np.arange(24.).reshape(2, 3, 4)
+    assert ahead(c, (1, -1))[1, 0, 1] == c[1, 1, 0]
+    assert behind(c, (1, -1))[1, 1, 0] == c[1, 0, 1]
+    np.testing.assert_array_equal(behind(ahead(c, (1, -1)), (1, -1)), c)
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("limiter", LIMITERS)
+def test_face_values_are_the_librarys(scheme, limiter):
+    rng = np.random.default_rng(0)
+    shape = (3, 8, 9)
+    c, flux = rng.standard_normal(shape), rng.standard_normal(shape)
+    flux[rng.random(shape) < .2] = 0.
+    grid = CartesianGrid(shape, (1., 1., 1.), (False, True, True))
+    for shift, axis in (((0, 1), -1), ((1, 0), -2)):
+        expected = library_face_value(c, flux, grid, axis=axis, scheme=scheme, limiter=limiter)
+        np.testing.assert_array_equal(face_value(c, flux, shift, scheme, limiter), expected)
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("limiter", LIMITERS)
+def test_hexagons_have_three_equivalent_directions(scheme, limiter):
+    shifts = config(lattice="hexagons").geometry.shifts
+    rng = np.random.default_rng(2)
+    c = rng.standard_normal((2, 7, 7))
+    flux = [rng.standard_normal((2, 7, 7)) for _ in shifts]
+    turned = rotated_faces(flux, shifts)
+    value = [face_value(c, f, s, scheme, limiter) for f, s in zip(flux, shifts)]
+    expected = [behind(rotated(value[2]), shifts[0]), rotated(value[0]), rotated(value[1])]     # c has no sign
+    for f, s, v in zip(turned, shifts, expected):
+        np.testing.assert_allclose(face_value(rotated(c), f, s, scheme, limiter), v, rtol=0, atol=1e-13)
+
+
+def test_no_flux_takes_the_mean():
+    c = np.random.default_rng(1).standard_normal((3, 4, 5))
+    for shift in config(lattice="hexagons").geometry.shifts:
+        value = face_value(c, np.zeros_like(c), shift, "upwind1")
+        np.testing.assert_allclose(value, .5 * (c + behind(c, shift)), rtol=1e-15)
+    value = level_value(c, np.zeros((2, 4, 5)), "upwind1")
+    np.testing.assert_allclose(value, .5 * (c[:-1] + c[1:]), rtol=1e-15)
+
+
+@pytest.mark.parametrize("limiter", LIMITERS)
+def test_level_values_upwind_from_above_for_a_downward_flux(limiter):
+    c = np.array([1., 2., 4., 8., 16.])
+    np.testing.assert_allclose(level_value(c, np.ones(4), "upwind1", limiter), c[:-1], rtol=1e-15)
+    np.testing.assert_allclose(level_value(c, -np.ones(4), "upwind1", limiter), c[1:], rtol=1e-15)
+
+
+def interface_errors(nz, scheme, sign):
+    """Errors at the interior interfaces of layer means of sin(z), level 0 at the top."""
+    z = np.linspace(2.3, .3, nz + 1)
+    means = (np.cos(z[1:]) - np.cos(z[:-1])) / (z[:-1] - z[1:])
+    return np.abs(level_value(means, sign * np.ones(nz - 1), scheme) - np.sin(z[1:-1]))
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("sign", (1, -1, 0))
+def test_level_values_are_second_order_next_to_the_lid_and_the_ground(scheme, sign):
+    coarse, fine = interface_errors(20, scheme, sign), interface_errors(40, scheme, sign)
+    for k in (0, -1):
+        assert coarse[k] / fine[k] > 3.5
+
+
+def test_ends_are_zero():
+    c = np.ones((3, 2, 4))
+    value = with_ends(c)
+    assert value.shape == (5, 2, 4)
+    assert np.all(value[[0, -1]] == 0)
+    np.testing.assert_array_equal(value[1:-1], c)
+
+
+@pytest.mark.parametrize("field, kwargs", (
+    ("shape", {"shape": (2, 6, 6)}),
+    ("shape", {"shape": (4, 6)}),
+    ("shape", {"shape": (4, 0, 6)}),
+    ("shape", {"shape": (4, 6.5, 6)}),
+    ("shape", {"shape": (4, 1, 6), "lattice": "hexagons"}),
+    ("spacing", {"spacing": 0.}),
+    ("spacing", {"spacing": -1.}),
+    ("spacing", {"spacing": float("nan")}),
+    ("lattice", {"lattice": "triangles"}),
+    ("scalar_scheme", {"scalar_scheme": "upwind7"}),
+    ("momentum_scheme", {"momentum_scheme": "upwind7"}),
+    ("scalar_scheme.*eps", {"scalar_scheme": "weno5js"}),
+    ("momentum_scheme.*eps", {"momentum_scheme": "weno5js"}),
+    ("hydrostatic must be True or False", {"hydrostatic": "no"}),
+    ("hydrostatic must be True or False", {"hydrostatic": 0}),
+    ("hydrostatic must be True or False", {"hydrostatic": None}),
+    ("limiter", {"limiter": "positive"}),
+    ("limiter", {"limiter": "minmod"}),
+))
+def test_bad_configurations_name_the_field(field, kwargs):
+    with pytest.raises(ValueError, match=field):
+        config(**kwargs)

@@ -123,7 +123,7 @@ C-grid momentum) in front of every equation-set question.
 
 ## 5. The equations (structure fixed here, details in phase 1)
 
-*Phase 1's draft is `2026-12-23-dycore-equation-set.md`. Once approved it replaces this section where they differ; its §11
+*`2026-12-23-dycore-equation-set.md`, approved 2026-12-24, replaces this section where they differ; its §11
 lists the differences.*
 
 Phase 1 writes the system in full. This section fixes what phase 1 must deliver.
@@ -491,6 +491,10 @@ bookkeeping is fixed in phase 1 and tested from phase 2: the condensation compon
 released into the air that stays, and the dycore removes the condensate with the condensate's own enthalpy, so
 nothing is counted twice and freezing and melting carry their latent heat both ways.
 
+*Changed 2026-12-24 (equation set, §5 and §6).* This is one case of a general rule: a process reports the masses, momenta and energy it brings, and one
+function (`dycore/sources.py`, in place of `sink.py`) turns them into the change of mσ. Condensate may stay in the air as part of the mass and fall through it.
+Vapour and condensate move with mσ in every stage, with the face values that the pressure force uses; only tracers that do not enter R and c_p move once per step.
+
 ## 9. Conservation and consistency checks
 
 1. **Mass:** total air mass changes by exactly the integrated sink, every step, to round-off.
@@ -560,13 +564,54 @@ et al. (2005) and Pierrehumbert & Ding (2016) are read. Choose staggering, momen
 conservation targets with bounds. Gate: sympy tests that each switch setting reduces to the published equations
 (White et al.'s, and Wood & Staniforth's for NHD), that q → 0 gives the dry set, and the user approves the spec.
 
-**Phase 2: vertical slice and Cartesian box, shallow (M).** x–z then 3-D on `CartesianGrid`, non-hydrostatic with
+**Phase 2: vertical slice and Cartesian box, shallow (M).** *In two plans (2026-12-24): first the box with explicit time steps, which the Rayleigh–Bénard
+rungs wait for and which gives the reference results; then the acoustic sub-steps, tested against it.* x–z then 3-D on `CartesianGrid`, non-hydrostatic with
 the hydrostatic switch, dry then with a prescribed sink. Adds `planet`, `tridiagonal`, `dycore.thermo`,
 `vertical`, `acoustic`, `sink`, `budgets`, `cases.slice`. Tests: Skamarock & Klemp (1994, MWR 122, 2623)
 inertia–gravity wave against its linear analytic solution; Straka et al. (1993) density current; a rising bubble;
 a slice with a prescribed condensation sink. Gate: the gravity-wave error converges at the designed order; mass is
 conserved to round-off; the hydrostatic run reproduces the hydrostatic linear solution; with the sink, the column
 mass loss equals the integrated sink to round-off and the energy and momentum budgets close with the sink terms.
+
+*Record, 2026-12-24, first plan of phase 2 (the box with explicit time steps).* Built: `climt_fv.planet`; `climt_fv.dycore` with `thermo`, `config` (squares,
+hexagons, a slice), `state`, `energy`, `motion`, `sources`, `model`, `budgets` and `cases.slice`; `docs/dycore_box.md` and `examples/density_current.py`.
+
+| Gate item | Result |
+|---|---|
+| Linear gravity wave | The waves are those of an isothermal atmosphere under a lid of constant pressure, not Skamarock & Klemp's channel (`docs/vertical_slice.md` §1). The error of T′ falls 3.3 to 4.1 times per halving, both models. |
+| Hydrostatic run against the hydrostatic linear solution | Within 1.25 times the prototype's error on three grids. |
+| Mass | Exact to round-off, with and without the sink. |
+| Budgets with the sink | Mass and vapour lost equal the integrated sink to round-off. The energy not accounted for is −1.75 J/m² of 3.7×10⁶ stated (rain) and falls 4.5 times at half the step; vapour that leaves, 5.1 times. |
+| Rest over a 1000 m hill, largest wind after 1 and 3 h | 0.82 and 0.63 m/s hydrostatic, 0.56 and 0.51 m/s non-hydrostatic (bars 1.03 and 0.70). |
+| Density current | Front inside the published range at 400 and 200 m. |
+| Hexagons against squares | Largest w differs by 0.6 %. |
+
+What departs from the plan or the design:
+- *Name of the switch.* The package has `hydrostatic=False`, as `climt_fv.benard` has, where this design, the equation set and the plan write `nonhydrostatic=True` (the maintainer's decision, 2026-12-24).
+- *No `tridiagonal`, `vertical`, `acoustic` or `sink`.* `sources` takes the place of the sink: processes state mass, water, momentum and energy. The box has its own
+  lattices in place of `CartesianGrid`, since the energy argument is made on both squares and hexagons.
+- *Exchange of heights out of balance.* The plan, and `docs/vertical_slice.md` §3, change the pressure of a layer that exchanges mass by g₀ per unit mass crossing. The
+  package uses g₀ − lift, with lift = (∂H/∂z)/m_i, which equation (5) of the equation set (Dz/Dt = w) requires off balance; at rest the two are the same. The
+  equation set's §6 says "as the depth of a balanced column does" and needs the maintainer's approval to be reworded. The
+  same section writes the rejected rule as −W/ρ; with W positive downward it is +W/ρ. For the maintainer to correct.
+- *Growth at rest under a high lid: open, for the maintainer.* The same bullet of the equation set's §6 ends "with the rule, no mode grows". That is not true in general. It holds
+  for the lid at 200 hPa, where it was tested, and no growth was found from 150 to 400 hPa. Under higher lids the non-hydrostatic model has growing sound waves at the grid scale, which the
+  Runge–Kutta scheme damps at the default step, and, with layers of equal mass, growing gravity waves, which it does not: 0.29 per hour at 10 hPa with 10 layers and cells of 1 km, and 28 m/s after 36 h in a
+  run with `centred2`. With the default `upwind3` the same noise reached 0.13 m/s at most in 120 h. The hydrostatic model never grew. The causes are not known and no cure was tried (`docs/vertical_slice.md` §3; a strict expected
+  failure in `tests/test_dycore_stability.py`). Until this is settled, a non-hydrostatic box with cells of 2 km or less and a lid above 150 hPa is not known to be safe at rest, and the acoustic sub-steps, which change what damps sound, need the same test.
+- *Correction to the point above, 2026-12-25.* The cause is not the lid but jumps in the thickness of the layers. With the lowest layer split into 4, air at rest moves by itself with the lid at 200 hPa too, and in the hydrostatic model too,
+  at any spacing. Grids refined near the ground, as the GFS has, need a cure (`docs/vertical_slice.md` §3).
+- *Two gate checks are strict expected failures and await the maintainer's decision.* (1) |front at 200 m − 15 289 m| < 100 m: the package gives 15 479 m. 15 289 m is
+  the prototype's score with momentum faces that hold only the dissipative part of third-order upwind; the two forms give 15 278 and 15 265 m at 50 m
+  (`docs/vertical_slice.md` §4). Choices: keep the bar, take another reference, or the dissipative form. (2) The energy not accounted for falls more than fivefold at
+  half the step: 4.5 for rain. The sources are held over a step (§8), which is first order, so the ratio tends to 2. Choices: a bar that fits a first-order source, or
+  evaluating the sources at every stage. Vapour that leaves passes by 1 %, for the same reason.
+- *The limiter at the lid and the ground: open, for the maintainer.* `limiter="monotone"` does not hold bounds in the two end layers, because the linear extrapolation beyond them hides an extremum there.
+  *Measured* (10 layers, overturning wind, 40 steps): a dry end layer beside air with q = 0.01 reaches q = −6.7×10⁻⁴ at the lid and −7.5×10⁻⁴ at the ground, as without the limiter; inside the column the bounds hold to
+  round-off. A cure changes results and must keep the second order that the extrapolation gives there. None was tried.
+
+Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
+times longer steps. The Rayleigh–Bénard box can start on this box.
 
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for

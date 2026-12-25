@@ -408,3 +408,120 @@ def test_sink_first_law():
     dT = (L * C_ + Rgas(q) * T / P * D(P, t)) / cp(q)
     dh = D(h, t).subs(D(q, t), qt).subs(D(T, t), dT)
     assert sp.simplify(dh - C_ * h - Rgas(q) * T / P * D(P, t) + C_ * (h_v - L)) == 0
+
+
+# ------------------------------------------------------------------ condensate and sources (§4 to §6)
+
+cc, L0 = sp.symbols("c_c L_0", positive=True)
+
+
+def species(T, P):
+    """Specific enthalpy and share of sigma of dry air, vapour and condensate. The condensate's volume is neglected."""
+    latent = L0 + (cpv - cc) * (T - T0)
+    enthalpy = cpd * T, cpv * T, cpv * T - latent
+    share = [ci * sp.log(T / T0) - Ri * sp.log(P / p0) for ci, Ri in ((cpd, Rd), (cpv, Rv), (cc, 0))]
+    return enthalpy, share, latent
+
+
+def mixture(q, r):
+    """c_p and R of air with vapour q and condensate r, both per unit mass of everything."""
+    return (1 - q - r) * cpd + q * cpv + r * cc, (1 - q - r) * Rd + q * Rv
+
+
+def weighted(x, q, r):
+    return (1 - q - r) * x[0] + q * x[1] + r * x[2]
+
+
+def test_condensate_keeps_the_equation_of_state_and_the_conjugate():
+    """§4: with condensate in c_p and R, pressure is explicit in (alpha, sigma) and de = T d(sigma) - p d(alpha)."""
+    T, P, q, r = sp.symbols("T P q r", positive=True)
+    c_p, R = mixture(q, r)
+    h, share, _ = species(T, P)
+    al, sg = R * T / P, weighted(share, q, r)
+    assert sp.expand(sg - c_p * sp.log(T / T0) + R * sp.log(P / p0)) == 0
+    lnp = (sg + c_p * sp.log(R * T0 / (p0 * al))) / (c_p - R)
+    assert sp.simplify(sp.expand_log(lnp - sp.log(P / p0), force=True)) == 0
+    e = weighted(h, q, r) - P * al
+    for x in (T, P):
+        assert sp.simplify(D(e, x) - T * D(sg, x) + P * D(al, x)) == 0
+
+
+def test_energy_derivatives_are_gibbs_functions():
+    """§5: at fixed volume the internal energy of a cell changes by T dS + g_d dM + (g_v - g_d) dQ + (g_c - g_d) dP,
+    with g_i = h_i - T sigma_i. The cell holds mass M, of which vapour Q and condensate N."""
+    M_, S, Q, N, W, T, P = sp.symbols("M S Q N W T P", positive=True)
+    c_p, R = mixture(Q / M_, N / M_)
+    pressure = p0 * sp.exp((S / M_ + c_p * sp.log(R * T0 * M_ / (p0 * W))) / (c_p - R))
+    temperature = pressure * W / (M_ * R)
+    bound = L0 - (cpv - cc) * T0  # h_c = c_c T - bound
+    energy = M_ * (c_p - R) * temperature - N * bound
+    h, share, _ = species(T, P)
+    g = [hi - T * si for hi, si in zip(h, share)]
+    state = {S: M_ * weighted(share, Q / M_, N / M_), W: M_ * R * T / P}
+    for x, expected in ((S, T), (M_, g[0]), (Q, g[1] - g[0]), (N, g[2] - g[0])):
+        left = D(energy, x).subs(state, simultaneous=True) - expected
+        numbers = {T0: 273, p0: 1e5, cpd: 1004, cpv: 1860, cc: 4186, Rd: 287, Rv: 461, L0: 2.5e6,
+                   M_: 1000, Q: 130, N: 40, T: 291, P: 83000}
+        assert abs(left.subs(numbers).evalf(30)) < 1e-6 * abs(expected.subs(numbers).evalf(30))
+
+
+def test_source_rule_gives_the_temperature():
+    """§5: a process brings masses M_i and energy E to a layer at rest. With
+    T dS/dt = E - sum_i M_i (h_i - T sigma_i), the layer obeys M c_p dT/dt = E - sum_i M_i h_i + M alpha dp/dt."""
+    M_, T, P, q, r = [sp.Function(n, positive=True)(t) for n in ("M", "T", "P", "q", "r")]
+    E, Md, Mv, Mc = sp.symbols("E M_d M_v M_c")
+    brought, total = (Md, Mv, Mc), Md + Mv + Mc
+    h, share, latent = species(T, P)
+    c_p, R = mixture(q, r)
+    S_t = (E - sum(x * (hi - T * si) for x, hi, si in zip(brought, h, share))) / T
+    rates = {D(M_, t): total, D(q, t): (Mv - q * total) / M_, D(r, t): (Mc - r * total) / M_}
+    T_t = sp.solve(sp.expand(D(M_ * weighted(share, q, r), t)).subs(rates) - S_t, D(T, t))[0]
+    heating = sp.simplify(M_ * c_p * T_t - M_ * R * T / P * D(P, t))
+    assert sp.simplify(heating - E + sum(x * hi for x, hi in zip(brought, h))) == 0
+
+    # the rows of §5's table; G is the condensation per unit area, J the falling flux, all at rest
+    G, J1, J2, dPhi, T_s, T_up = sp.symbols("G J_1 J_2 dPhi T_s T_up", positive=True)
+    h_c = h[2]
+    carried = {Md: 0, Mv: -G, Mc: G, E: 0}
+    at_once = {Md: 0, Mv: -G, Mc: 0, E: -G * h_c}
+    evaporation = {Md: 0, Mv: G, Mc: 0, E: G * cpv * T_s}
+    for case, expected in ((carried, G * latent), (at_once, G * latent), (evaporation, G * cpv * (T_s - T))):
+        assert sp.simplify(heating.subs(case, simultaneous=True) - expected) == 0
+    # condensate that falls past, Phi counted from the layer's bottom: warmed by its drag and by its own temperature
+    layer_Phi = sp.Symbol("Phi_mid")
+    falling = {Md: 0, Mv: 0, Mc: J1 - J2,
+               E: J1 * (h_c.subs(T, T_up) + dPhi) - J2 * h_c - (J1 - J2) * layer_Phi}
+    expected = J1 * cc * (T_up - T) + J1 * (dPhi - layer_Phi) + J2 * layer_Phi
+    assert sp.simplify(heating.subs(falling, simultaneous=True) - expected) == 0
+
+
+def test_removal_at_once_is_the_old_sink():
+    """§5: the rule gives d(m sigma)/dt = m L C/T - m C sigma_v when condensate leaves at once."""
+    T, P, m_C = sp.symbols("T P mC", positive=True)
+    h, share, latent = species(T, P)
+    S_t = (-m_C * h[2] + m_C * (h[1] - T * share[1])) / T
+    assert sp.simplify(S_t - m_C * latent / T + m_C * share[1]) == 0
+
+
+def test_carried_momentum_does_the_work_of_the_winds():
+    """§5: dK/dA = u/(r cos phi) and dK/dB = v/r at fixed r, so a process that brings mass M' and momenta A', B'
+    changes m K by M' K + u/(r cos phi) (A' - M' A) + v/r (B' - M' B)."""
+    A, B, r = sp.symbols("A B r", positive=True)
+    u_, v_ = A / (r * c) - Om * r * c, B / r
+    K = (u_**2 + v_**2) / 2
+    assert zero(D(K, A) - u_ / (r * c))
+    assert zero(D(K, B) - v_ / r)
+
+
+def test_pressure_force_in_the_energys_derivatives():
+    """§6: grad(Phi + g_d) + sigma grad T + q grad(g_v - g_d) + r grad(g_c - g_d) = grad Phi + alpha grad p, along any
+    line. Leaving out the terms in q and r is an error wherever T or p varies."""
+    x = sp.Symbol("x", real=True)
+    T, P, q, r = [sp.Function(n, positive=True)(x) for n in ("T", "P", "q", "r")]
+    h, share, _ = species(T, P)
+    g_d, g_v, g_c = [hi - T * si for hi, si in zip(h, share)]
+    without = D(g_d, x) + weighted(share, q, r) * D(T, x)
+    whole = without + q * D(g_v - g_d, x) + r * D(g_c - g_d, x)
+    alpha_dp = mixture(q, r)[1] * T / P * D(P, x)
+    assert sp.simplify(sp.expand(whole - alpha_dp)) == 0
+    assert sp.simplify(sp.expand(without - alpha_dp)) != 0

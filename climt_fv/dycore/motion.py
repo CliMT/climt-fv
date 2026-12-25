@@ -1,0 +1,273 @@
+"""Adiabatic motion: how the winds move mass, entropy, water, momentum and heights, and what drives them.
+
+The forces are differences of the energy's derivatives (:class:`climt_fv.dycore.energy.Slopes`), so the budgets hold
+in space to round-off, for any face values:
+
+- *mass and water* move in flux form;
+- *momentum* moves in flux form, and the horizontal pressure force is a difference of face values: over flat ground
+  the box's momentum along each direction stays, over hills it changes by the pressure on the ground;
+- *energy*: the flux form of the pressure force, face values other than the mean and the balanced exchange of heights
+  do work that no other term pays for. That work goes back to the layers beside it as heat.
+
+What does not hold: energy is exact in space only, not over a finite time step. The heat and the mixing by the face
+values change the entropy. Water can become slightly negative: anywhere without a limiter, with one
+in the layers next to the lid and the ground. Equation set, section 6;
+docs/vertical_slice.md, sections 2 and 3.
+
+Fluxes are positive ahead and downward. "Interfaces" are the nz + 1 of the column, or without the ground nz.
+"""
+
+from typing import NamedTuple
+
+from .._xp import namespace
+from .config import (ahead, behind, face_mean, face_value, layer_mean, level_value, to_layers, with_ends,
+                     with_ground)
+from .energy import kinetic
+from .state import DycoreState, interface_mass
+from .thermo import mixture, pressure_temperature
+
+
+class _Fluxes(NamedTuple):
+    """Mass fluxes."""
+
+    face_mass: tuple    # mass on the faces of each direction, kg/m2
+    across: tuple       # face mass x wind, kg/m/s
+    down: object        # through the nz + 1 interfaces, 0 at the lid and the ground, kg/m2/s
+
+
+class _Carried(NamedTuple):
+    """The transport of entropy or of a water, per unit area."""
+
+    faces: tuple        # amount per unit mass on the faces of each direction
+    levels: object      # and on the interior interfaces
+    exchange: object    # rate of change from the flux through the interfaces alone
+    rate: object        # whole rate of change
+
+
+# ------------------------------------------------------------------ between faces, interfaces and layers
+
+
+def divergence(across, lattice):
+    """Divergence of the fluxes ``across`` the faces of all directions of ``lattice``."""
+    return lattice.per_area * sum(ahead(f, shift) - f for f, shift in zip(across, lattice.shifts))
+
+
+# ------------------------------------------------------------------ mass, entropy and water
+
+
+def _mass_fluxes(state, mass_source, lattice, column):
+    """(fluxes, rate of mass): continuity, with the downward flux that leaves each layer its share of the change."""
+    xp = namespace(state.mass, *state.wind)
+    face_mass = tuple(face_mean(state.mass, shift) for shift in lattice.shifts)
+    across = tuple(m * u for m, u in zip(face_mass, state.wind))
+    lost = divergence(across, lattice) - mass_source
+    uneven = lost - column.shares * xp.sum(lost, axis=0)
+    down = with_ends(-xp.cumsum(uneven, axis=0)[:-1])
+    return _Fluxes(face_mass, across, down), -lost - (down[1:] - down[:-1])
+
+
+def _transport(total, mass, fluxes, config):
+    """The :class:`_Carried` of ``total`` (entropy or a water); its face values are the ones the force must use."""
+    c, scheme, limiter = total / mass, config.scalar_scheme, config.limiter
+    lattice = config.geometry
+    faces = tuple(face_value(c, f, shift, scheme, limiter) for f, shift in zip(fluxes.across, lattice.shifts))
+    levels = level_value(c, fluxes.down[1:-1], scheme, limiter)
+    down = fluxes.down * with_ends(levels)
+    exchange = -(down[1:] - down[:-1])
+    across = tuple(f * v for f, v in zip(fluxes.across, faces))
+    return _Carried(faces, levels, exchange, exchange - divergence(across, lattice))
+
+
+# ------------------------------------------------------------------ advection of the winds
+
+
+def _advect_across(c, across, scheme, lattice):
+    """(force, lost): advection of c by the mass fluxes ``across`` the faces of its cells.
+
+    The force is -1/2 sum(flux x difference), whose work is the change of the kinetic energy that the mass brings
+    along, and the convergence of flux x (face value - mean). ``lost`` is the kinetic energy the latter removes.
+    """
+    force = lost = 0.
+    for flux, shift in zip(across, lattice.shifts):
+        step = c - behind(c, shift)
+        extra = flux * (face_value(c, flux, shift, scheme) - face_mean(c, shift))
+        cost = extra * step
+        force = force - lattice.per_area * (ahead(extra, shift) - extra)
+        lost = lost - .5 * lattice.per_area * (cost + ahead(cost, shift))
+    return force + _advect_centred(c, across, lattice), lost
+
+
+def _advect_centred(c, across, lattice):
+    """-1/2 sum(flux x difference) over the faces of a cell."""
+    force = 0.
+    for flux, shift in zip(across, lattice.shifts):
+        moved = flux * (c - behind(c, shift))
+        force = force - .5 * lattice.per_area * (moved + ahead(moved, shift))
+    return force
+
+
+def _advect_down(c, flux, scheme):
+    """As ``_advect_across`` for the n values c of a column and the ``flux`` between them; ``lost`` lies there too."""
+    step = c[1:] - c[:-1]
+    extra = flux * (level_value(c, flux, scheme) - .5 * (c[1:] + c[:-1]))
+    centred, beyond = with_ends(flux * step), with_ends(extra)
+    return -layer_mean(centred) - (beyond[1:] - beyond[:-1]), -extra * step
+
+
+def _momentum_advection(state, fluxes, config):
+    """(forces, heat): advection of each wind component, which moves like a tracer of the cells around its faces.
+
+    Forces in N/m2 per direction. The heat, W/m2, is the kinetic energy that the scheme removes, half to each cell
+    beside the face.
+    """
+    lattice, scheme = config.geometry, config.momentum_scheme
+    forces, heat = [], 0.
+    for u, shift in zip(state.wind, lattice.shifts):
+        along, lost = _advect_across(u, [face_mean(f, shift) for f in fluxes.across], scheme, lattice)
+        vertical, lost_between = _advect_down(u, face_mean(fluxes.down, shift)[1:-1], scheme)
+        lost = lost + layer_mean(with_ends(lost_between))
+        forces.append(along + vertical)
+        heat = heat + .5 * lattice.weight * (lost + ahead(lost, shift))
+    return forces, heat
+
+
+def _w_advection(state, fluxes, config):
+    """(force, heat): advection of w, N/m2 on the interfaces without the ground, and what its scheme removes, W/m2."""
+    lattice, scheme = config.geometry, config.momentum_scheme
+    along, lost = _advect_across(state.w, [interface_mass(f) for f in fluxes.across], scheme, lattice)
+    vertical, lost_in_layers = _advect_down(with_ground(state.w), layer_mean(fluxes.down), scheme)
+    return along + vertical[:-1], lost_in_layers + to_layers(lost)
+
+
+# ------------------------------------------------------------------ forces, J/kg between neighbours
+
+
+def _workless_force(state, slopes, carried, config):
+    """(along, between): the differences of energy per unit mass that the fluxes climb, ahead and downward.
+
+    With them the transport of mass, entropy and water does no net work: the difference of the mass's slope, and of
+    each other slope times the face value that its transport used. The kinetic energy is left out, as the centred
+    advection of momentum accounts for it.
+    """
+    shifts = config.geometry.shifts
+    static = slopes.mass - kinetic(state, config)
+    along = [static - behind(static, shift) for shift in shifts]
+    between = static[1:] - static[:-1]
+    for moved, slope in zip(carried, (slopes.entropy, *slopes.water)):
+        along = [f + c * (slope - behind(slope, shift)) for f, c, shift in zip(along, moved.faces, shifts)]
+        between = between + moved.levels * (slope[1:] - slope[:-1])
+    return along, between
+
+
+def _force_of_moving_heights(z, lift, lattice):
+    """What the advection of z adds to (along, between): ``lift``, the derivative of the energy with the interfaces'
+    heights per unit mass (m/s2; the force on them is minus this), times the rise of the interfaces ahead, and times
+    the depth of the layers downward."""
+    along = [-layer_mean(with_ground(face_mean(lift, shift) * (z[:-1] - behind(z[:-1], shift))))
+             for shift in lattice.shifts]
+    return along, layer_mean(layer_mean(with_ground(lift)) * (z[:-1] - z[1:]))
+
+
+def _pressure_force(p, z, slopes, face_mass, lattice, column):
+    """The pressure force along each direction in flux form, times the distance over the face mass.
+
+    The pressure on the interfaces is p_top at the lid, the mean of the layers beside it between layers, and at the
+    ground the slope of the energy in z there: the lowest layer's pressure and the weight of its lower half.
+    """
+    xp = namespace(p, z)
+    on_interfaces = xp.concatenate([xp.zeros_like(p[:1]) + column.p_top, layer_mean(p), slopes.z[-1:]])
+    column_force = p * (z[:-1] - z[1:])
+    out = []
+    for mass, shift in zip(face_mass, lattice.shifts):
+        on_slope = face_mean(on_interfaces, shift) * (z - behind(z, shift))
+        out.append((column_force - behind(column_force, shift) + on_slope[1:] - on_slope[:-1]) / mass)
+    return out
+
+
+# ------------------------------------------------------------------ heights
+
+
+def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
+    """(balanced, with_the_mass): rates (m/s) at which the exchange of mass between layers moves the interfaces
+    without the ground.
+
+    *Balanced*: each layer's depth M R T/p changes with the mass, entropy and water that the exchange brings and with
+    the pressure, added up from the ground. Relabelling moves no air, so the pressure in the middle of a layer changes
+    by -flux x dp/dm, and dp/dm = g0 - ``lift``: the derivative of the energy with an interface's height per unit
+    mass, m/s2, is the part of the weight that the pressure gradient does not carry, a net force downward. At rest
+    ``lift`` is 0, the pressure changes as the weight above, and a column in balance stays in balance. *With the
+    mass*: the interface moves by flux/density, as advection by the flux has it. The two agree in the limit of thin
+    layers, but with the second air at rest has growing sound waves. With the first it has none in layers of even
+    thickness; where the thickness jumps some modes still grow (docs/vertical_slice.md, section 3).
+    """
+    xp = namespace(state.mass, p, T, *planet)
+    mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]
+    R, cp = mixture(mass, state.water, planet)
+    mass_rate = -(down[1:] - down[:-1])
+    # no lift at the ground, where w stays 0; the flux vanishes there too
+    p_rate = -(planet.g0 - layer_mean(with_ground(lift))) * layer_mean(down)
+    sigma_rate, *q_rates = [(moved.exchange - total / mass * mass_rate) / mass
+                            for total, moved in zip((state.entropy, *state.water), carried)]
+    # what vapour and condensate have more than the dry air they replace
+    R_more = planet.r_vap - planet.r_dry, -planet.r_dry
+    cp_more = planet.cp_vap - planet.cp_dry, planet.cp_cond - planet.cp_dry
+    R_rate = sum(more * rate for more, rate in zip(R_more, q_rates))
+    cp_rate = sum(more * rate for more, rate in zip(cp_more, q_rates))
+    log_T_rate = (sigma_rate + R_rate * xp.log(p / planet.p_ref) - cp_rate * xp.log(T / planet.t_ref)) / cp
+    depth_rate = depth * (mass_rate / mass + R_rate / R + log_T_rate - (cp - R) / cp * p_rate / p)
+    balanced = xp.cumsum(depth_rate[::-1], axis=0)[::-1]
+    with_the_mass = interface_mass(layer_mean(down) * depth) / interface_mass(mass)
+    return balanced, with_the_mass
+
+
+# ------------------------------------------------------------------ the whole
+
+
+def motion(state, slopes, mass_source, config, planet, column, *, return_heat=True):
+    """(rates, heat): the rates of change of the state by adiabatic motion, a ``DycoreState`` per second.
+
+    ``slopes`` are those of the energy at this state (``energy.slopes``). ``mass_source`` (kg/m2/s) is mass that
+    arrives in the layers: it enters continuity and the rate of mass; the entropy, water and momentum that come with
+    it are the caller's. In a hydrostatic run z is taken as given, balanced by the caller, and the rates of z and w
+    are 0. The rates of wind and w are accelerations.
+
+    ``heat`` (W/m2 per layer) is the work that the discrete transport and forces fail to account for; it is in the
+    rate of entropy already, as heat/T. Mass, water and momentum are exact in space, and so is energy with the heat.
+    ``return_heat=False`` leaves it out of the entropy: then energy is not conserved. It is for negative controls only.
+    """
+    xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, mass_source,
+                   column.p_top, column.shares, *planet)
+    lattice = config.geometry
+    fluxes, mass_rate = _mass_fluxes(state, mass_source, lattice, column)
+    carried = [_transport(total, state.mass, fluxes, config) for total in (state.entropy, *state.water)]
+    p, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], planet)
+
+    along, between = _workless_force(state, slopes, carried, config)
+    forces, heat = _momentum_advection(state, fluxes, config)
+    z_rate, w_rate = xp.zeros_like(state.z), xp.zeros_like(state.w)
+
+    if not config.hydrostatic:
+        mass = interface_mass(state.mass)
+        lift = slopes.z[:-1] / mass
+        advection, removed = _w_advection(state, fluxes, config)
+        w_rate = advection / mass - lift
+
+        across = [interface_mass(f) for f in fluxes.across]
+        balanced, with_the_mass = _exchange_of_heights(state, fluxes, carried, p, T, lift, planet)
+        z_rate = with_ground(state.w + _advect_centred(state.z[:-1], across, lattice) / mass + balanced)
+        heat = heat + removed - to_layers(slopes.z[:-1] * (balanced - with_the_mass))
+
+        more_along, more_between = _force_of_moving_heights(state.z, lift, lattice)
+        along = [f + more for f, more in zip(along, more_along)]
+        between = between + more_between
+
+    pressure_force = _pressure_force(p, state.z, slopes, fluxes.face_mass, lattice, column)
+    for flux, wanted, force, shift in zip(fluxes.across, along, pressure_force, lattice.shifts):
+        unpaid = lattice.per_area * flux * (wanted - force)
+        heat = heat - .5 * (unpaid + ahead(unpaid, shift))
+    heat = heat - layer_mean(with_ends(fluxes.down[1:-1] * between))
+
+    wind_rate = tuple(advection / mass - force / lattice.distance
+                      for advection, mass, force in zip(forces, fluxes.face_mass, pressure_force))
+    entropy_rate = carried[0].rate + (heat / slopes.entropy if return_heat else 0.)
+    return DycoreState(wind_rate, mass_rate, entropy_rate, tuple(c.rate for c in carried[1:]), z_rate, w_rate), heat

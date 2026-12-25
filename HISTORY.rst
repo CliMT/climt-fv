@@ -5,6 +5,58 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
+  with ``Planet.earth`` and ``Planet.diluted`` (vapour with the gas constant and
+  heat capacity of dry air, condensate with its heat capacity).
+* **Added** — ``climt_fv.dycore`` (experimental) with
+  ``climt_fv.dycore.thermo``, the thermodynamics of dry air, vapour and
+  condensate: ``mixture``, ``sigma``, ``pressure_temperature``,
+  ``balanced_temperature``, ``latent_heat``, ``enthalpies`` and ``gibbs``.
+* **Added** — ``climt_fv.dycore.config``: ``DycoreConfig``, the ``Lattice`` of
+  squares, hexagons or a slice that it names, the shifts ``ahead`` and
+  ``behind``, the values on the faces ``face_value`` (horizontal) and
+  ``level_value`` (vertical), and ``with_ends``.
+* **Added** — ``climt_fv.dycore.config``: ``face_mean``, ``layer_mean``,
+  ``with_ground`` and ``to_layers``, which give amounts per face or per
+  interface to layers.
+* **Added** — ``climt_fv.dycore.state``: ``DycoreState``, ``Column`` and
+  ``interface_mass``; and ``climt_fv.dycore.energy``: ``kinetic``,
+  ``total_energy``, its derivatives ``slopes`` (``Slopes``) and
+  ``balanced_heights``.
+* **Added** — ``climt_fv.dycore.motion.motion``, the rates of change by adiabatic
+  motion on squares or hexagons, hydrostatic or not, for any of the schemes:
+  mass, water, momentum and energy are exact in space.
+* **Added** — ``climt_fv.dycore.sources``, what a process brings to the air
+  (``Sources``, with ``Sources.zero``, ``add`` and ``with_local_wind``), the one
+  rule that turns it into rates of change (``source_rates``), and the sources of
+  ``condensation``, ``falling`` rain, ``raining_out``, ``leaving`` vapour and
+  vapour ``from_ground``; ``Fallen`` is what reaches the ground.
+* **Added** — ``climt_fv.dycore.model``, the dycore in time: ``tendency``, the
+  Wicker-Skamarock RK3 ``step``, the time-step limit ``max_stable_dt`` and the
+  run loop ``run``; and ``climt_fv.dycore.budgets`` with ``totals`` and
+  ``Totals``.
+* **Added** — ``climt_fv.dycore.cases.slice``, the box cases ``wave``,
+  ``hill``, ``density_current`` and ``bubble``, the viscosity of the density
+  current, ``diffusion``, and the position of its ``front``.
+* **Added** — ``climt_fv.dycore`` exports ``DycoreConfig``, ``DycoreState``,
+  ``Column``, ``Planet``, ``Sources``, ``tendency``, ``step``, ``run``,
+  ``max_stable_dt``, ``totals``, ``balanced_heights`` and the modules
+  ``sources``, ``thermo`` and ``cases``.
+* **Added** — ``climt_fv.dycore`` exports ``namespace``, the array module of a
+  state, which a process needs to run on NumPy and JAX;
+  ``climt_fv.dycore.motion.divergence``, the divergence of fluxes across faces;
+  and ``climt_fv.dycore.sources.work_on_winds``, the work of forces on the winds.
+* **Changed** — ``climt_fv.dycore``: ``tendency``, ``step`` and ``run`` refuse a
+  state or shares of layers whose shapes are not those of the configuration.
+  Every field of ``Sources`` must be a scalar or of the layers' shape, and the
+  rates given to the constructors must fit the layers: a ``(ny, nx)`` flux used
+  to arrive in every layer. ``DycoreConfig.hydrostatic`` must be a bool. A
+  bad initial state is reported as such.
+* **Added** — ``docs/dycore_box.md``, how to use the box and write a process
+  (its code runs in the tests); ``examples/density_current.py``; and the
+  package's scores beside the prototype's in ``docs/vertical_slice.md``. Known
+  limitation: air at rest can start to move by itself where the thickness of
+  the layers jumps, hydrostatic or not.
 * **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
   doubly periodic box, hydrostatic or not, dry or with vapour that rains out,
   the Rainy-Benard model of Vallis, Parker and Tobias (2019).
@@ -93,6 +145,7 @@ Unreleased
   without JAX, on pull requests; the slow tests daily and on demand.
 * **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
   tests of its reductions and conservation laws. ``docs/dycore_equations.md``
+  derives them step by step; its code blocks run in the tests.
   derives them step by step; its code blocks run in the tests. No model code
   yet.
 * **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over

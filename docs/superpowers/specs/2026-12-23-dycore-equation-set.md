@@ -1,8 +1,8 @@
 # The dycore's equations: four models, one system
 
-**Status:** third draft for the maintainer's approval, 2026-12-23. The maintainer chose the polar filter's form (§6) on 2026-12-24. This is the equation-set phase of the compressible-dycore
+**Status:** approved by the maintainer, 2026-12-24 (fourth draft). This is the equation-set phase of the compressible-dycore
 design (`2026-12-23-compressible-dycore-design.md`, "the design" below; its §5 lists what this document must decide).
-No model code is written before it is approved.
+Model code follows it; a change to it goes back to the maintainer.
 
 **What changed from the first draft.** The first draft used a fixed radius per level for motion. This one uses the true radius
 everywhere, which the maintainer leans towards, and carries angular momentum instead of the zonal wind, so that a
@@ -12,6 +12,10 @@ discussed.**
 **What changed from the second draft,** all in §6, after the tests in `docs/sphere_gate.md`: v² next to the poles is balanced by a sum around the pole,
 not weighted by edge length; the polar filter acts on the whole momentum tendency and on the velocity before it carries mass; face
 values are upwind-biased by default.
+
+**What changed from the third draft,** after the convection-box prototypes: condensate is part of the mass (§4); every process states the mass, momentum and energy it
+brings, and one rule turns that into heating (§5); condensate can fall through the air, and vapour from the ground arrives at rest at the ground's temperature (§5); the
+face values of vapour and condensate enter the pressure force, so the condensible is transported with σ in every stage (§6).
 
 **Justified in:** `docs/dycore_equations.md`, which derives the system, the discrete budgets and the case against the fixed radius, and `docs/sphere_gate.md`, which
 tests §6 at the poles, with the filter and near the grid scale. This
@@ -43,8 +47,10 @@ document records the decisions.
 | λ̇ = u/(r cos φ), φ̇ = v/r | horizontal velocity in angle |
 | A, B | r cos φ (u + Ω r cos φ), r v |
 | Γ | (u² + v²)/r + 2Ω cos φ u if `deep`, else 0 |
-| C | rate at which condensation removes mass, per unit mass of air (s⁻¹) |
-| q, σ | condensible's mass fraction; energy variable (§4) |
+| q, r_c, σ | mass fractions of vapour and of condensate, per unit mass of everything; energy variable (§4) |
+| Ṁ, Q̇, Ṅ | total mass, vapour and condensate that processes bring, per unit area, η and time (§5) |
+| Ȧ, Ḃ, Ė, Ṡ | A, B, energy and mσ that come with it (§5) |
+| C | rate of condensation per unit mass of everything (s⁻¹) |
 
 ## 3. The system
 
@@ -53,23 +59,24 @@ document records the decisions.
     D/Dt = ∂/∂t + λ̇ ∂/∂λ + φ̇ ∂/∂φ + η̇ ∂/∂η
     ∇·(m X) = ∂(m λ̇ X)/∂λ + (1/cos φ) ∂(m φ̇ cos φ X)/∂φ
 
-    ∂m/∂t + ∇·m + ∂(m η̇)/∂η = −m C                                                             (1)
+    ∂m/∂t + ∇·m + ∂(m η̇)/∂η = Ṁ                                                                (1)
 
-    DA/Dt = −α ∂p/∂λ − (1/m)(∂p/∂η) ∂V/∂λ                                                       (2)
+    DA/Dt = −α ∂p/∂λ − (1/m)(∂p/∂η) ∂V/∂λ + (Ȧ − Ṁ A)/m                                         (2)
 
-    DB/Dt = −tan φ (u² + 2Ω r cos φ u) − α ∂p/∂φ − (1/m)(∂p/∂η) ∂V/∂φ                           (3)
+    DB/Dt = −tan φ (u² + 2Ω r cos φ u) − α ∂p/∂φ − (1/m)(∂p/∂η) ∂V/∂φ + (Ḃ − Ṁ B)/m             (3)
 
     δ Dw/Dt = −g(z) + (1/m)(∂p/∂η) dV/dz + Γ                                                    (4)
 
     Dz/Dt = w                                                                                   (5)
 
-    ∂(mσ)/∂t + ∇·(m σ) + ∂(m η̇ σ)/∂η = m (Q + L C)/T − m C σ_v                                  (6)
+    ∂(mσ)/∂t + ∇·(m σ) + ∂(m η̇ σ)/∂η = Ṡ                                                        (6)
 
-    ∂(mq)/∂t + ∇·(m q) + ∂(m η̇ q)/∂η = −m C       (other tracers: −m C × 0)                     (7)
+    ∂(mq)/∂t + ∇·(m q) + ∂(m η̇ q)/∂η = Q̇       (the same for r_c with Ṅ; other tracers: 0)      (7)
 
-    p = p(α, σ, q), explicit (§4)                                                               (8)
+    p = p(α, σ, q, r_c), explicit (§4)                                                          (8)
 
-u and v in (3), (4) and λ̇ are recovered from A, B and r.
+u and v in (3), (4) and λ̇ are recovered from A, B and r. They are the winds of air and condensate together. Condensate that falls does so relative to
+them, through Ṁ and Ṅ. Mass that arrives takes the w it finds.
 
 **The switches.** `nonhydrostatic` is δ. `deep` selects r, V, Φ and Γ in the table above.
 
@@ -87,7 +94,7 @@ All four are exact. Continuity (1) is White et al.'s (2.6) times (r/a)²|∂z/�
 ### 3.2 Coordinate and boundaries
 
 The coordinate is climt's hybrid one, on total mass: g₀ ∫₀^η m dη = π − π_top, with π = A_h(η) + B_h(η)π_s, B_h(0) = 0, B_h(1) = 1.
-Integrating (1) over the column gives π_s, then η̇, both including the sink.
+Integrating (1) over the column gives π_s, then η̇, both including the sources. π counts the condensate.
 
 - *Top:* η̇ = 0 and p = p_top, constant (an elastic lid). Then the conserved energy is E + p_top V(z_top), the invariant
   Staniforth & Wood describe for a constant-pressure lid, and the lid exerts no torque. Tort et al. (2015, eq. 18) carry the same term. Wood & Staniforth (2003, §5) count E alone, and so find that such a lid
@@ -111,46 +118,75 @@ Integrating (1) over the column gives π_s, then η̇, both including the sink.
 
 ## 4. Thermodynamics
 
-Dry air and the condensible are ideal gases with constant heat capacities; R_g(q) = (1 − q)R_d + qR_v, c_p(q) likewise,
-c_v = c_p − R_g. The energy variable is
+Dry air and vapour are ideal gases with constant heat capacities. The condensate has the heat capacity c_c and no volume, and is part of the mass:
 
-    σ = c_p(q) ln(T/T₀) − R_g(q) ln(p/p₀)
+    R = (1 − q − r_c) R_d + q R_v        c_p = (1 − q − r_c) c_pd + q c_pv + r_c c_c        c_v = c_p − R
+
+    h_d = c_pd T        h_v = c_pv T        h_c = h_v − L(T)        L(T) = L₀ + (c_pv − c_c)(T − T₀)
+
+L then varies with temperature as the heat capacities require. A second condensate (ice) adds one term to each sum. The energy variable is
+
+    σ = c_p ln(T/T₀) − R ln(p/p₀) = (1 − q − r_c) σ_d + q σ_v + r_c σ_c        σ_i = c_i ln(T/T₀) − R_i ln(p/p₀),  R_c = 0
 
 **Chosen: mσ, over total energy and θ.**
-- σ is conserved by a parcel whose composition doesn't change, even though c_p and R_g differ between parcels. θ with one κ is not.
-- It is the entropy without the mixing term. That term depends on q alone, so dropping it leaves de = T dσ − p dα at fixed
-  composition [`sigma_is_the_conjugate_of_temperature`] and keeps ln q out of dry air.
-- The equation of state needs no iteration [`equation_of_state_is_explicit`]:
-  ln(p/p₀) = [σ + c_p ln(R_g T₀/(p₀α))]/c_v.
-- For q = 0 it is c_pd ln(θ/T₀) [`dry_limit_is_potential_temperature`].
+- σ is conserved by a parcel whose composition doesn't change, even though c_p and R differ between parcels. θ with one κ is not.
+- It is the entropy without the mixing terms and the constants. Those depend on q and r_c alone, so dropping them leaves de = T dσ − p dα at fixed
+  composition [`sigma_is_the_conjugate_of_temperature`, `condensate_keeps_the_equation_of_state_and_the_conjugate`] and keeps ln q out of dry air.
+- The equation of state needs no iteration [`equation_of_state_is_explicit`; with condensate, the test above]:
+  ln(p/p₀) = [σ + c_p ln(R T₀/(p₀α))]/c_v.
+- For q = r_c = 0 it is c_pd ln(θ/T₀) [`dry_limit_is_potential_temperature`].
 - Total energy would conserve energy exactly, but T would be a small residual of large kinetic and potential terms, and the
   acoustic step would couple every variable.
 
 What it costs: energy is not conserved by itself when transport mixes numerically; the correction in §6 restores it.
 σ can have either sign, so its transport needs a monotone limiter, not a positivity one.
 
-## 5. The mass sink
+*Why condensate counts.* Its weight slows updrafts, its heat capacity slows their cooling, and the energy and momentum of falling rain have to belong to some cell
+on the way down. It is a prognostic only where a process keeps condensate in the air. A run whose condensate never stays has r_c = 0 and does not carry it.
 
-The condensation component reports C and the latent heating L C, with L = h_v − h_c at the local temperature. The dycore
-removes the mass with everything it carries:
+## 5. Sources: what a process brings, and what heats the layer
 
-| Budget | What leaves, per unit mass removed |
-|---|---|
-| momentum | u, v, w of the air: in flux form −m C u, so the velocity of the air that stays is unchanged |
-| energy variable | σ_v = c_pv ln(T/T₀) − R_v ln(p/p₀) |
-| energy | h_c + ½(u² + v² + δw²) + Φ |
-| axial angular momentum | A |
+**The rule.** A process states the masses Ṁ_i it brings to a layer (dry air, vapour, condensate), the momenta Ȧ and Ḃ, and the energy Ė. It states no heating. K is ½(u² + v² + δw²). The layer
+then warms by *the energy brought, less the energy that mass would have at the layer's own temperature, wind and height, less the work done on the winds:*
 
-The air that stays then obeys **c_p(q) DT/Dt = L C + α Dp/Dt** [`sink_heats_the_air_that_stays`], which is exactly the first
-law for a layer that loses condensate with enthalpy h_c [`sink_first_law`]. So the component supplies L C/c_p and nothing else.
-Removing the mass changes no temperature by itself, and nothing is counted twice. Melting and freezing enter through
-h_c, both ways.
+    m c_p DT/Dt = Ė − Σ_i Ṁ_i (h_i + K + Φ) − [λ̇ (Ȧ − Ṁ A) + φ̇ (Ḃ − Ṁ B)] + m α Dp/Dt              (9)
 
-- *Units of C.* Per unit mass of **air**, so ∂q/∂t = −(1 − q)C, not −C.
-- *Evaporation into the air* is C < 0 with the same terms. If the vapour arrives at another temperature, its component
-  supplies the difference as heating. Surface evaporation is C < 0 in the lowest layer.
-- *Not included:* the drag of falling condensate and the heat it dissipates. The energy budget shows it as Φ leaving
-  the layer.
+In the variable carried, the same rule is [`source_rule_gives_the_temperature`, `carried_momentum_does_the_work_of_the_winds`]
+
+    T Ṡ = Ė − Σ_i Ṁ_i (h_i − Tσ_i + K + Φ) − [λ̇ (Ȧ − Ṁ A) + φ̇ (Ḃ − Ṁ B)]                          (10)
+
+h_i − Tσ_i + K + Φ is the derivative of the layer's energy with respect to the mass of species i at fixed mσ [`energy_derivatives_are_gibbs_functions`], so (10) makes the energy of the
+layer change by exactly Ė. That is an identity, for any process, and one function does it for all of them.
+
+| Process | Ṁ | Q̇ | Ṅ | momentum | Ė | what (9) then gives |
+|---|---|---|---|---|---|---|
+| condensation, condensate stays | 0 | −mC | +mC | 0 | 0 | L C |
+| evaporation of condensate | 0 | + | − | 0 | 0 | −L × rate |
+| condensate falling with flux J, in at the top and out at the bottom | J_in − J_out | 0 | the same | J × (A, B) of the layer it leaves, in − out | J (h_c + K of the layer it leaves + Φ at the interface), in − out | the heat of its drag, g J per metre, and its own heat |
+| condensation, condensate leaves at once | −mC | −mC | 0 | −mC (A, B) | −mC (h_c + K + Φ) | L C |
+| evaporation from the ground, E_v | +E_v | +E_v | 0 | E_v (Ω r_s² cos²φ, 0) | E_v (h_v(T_s) + Φ_s) | E_v c_pv (T_s − T), and small terms |
+| conduction, radiation | 0 | 0 | 0 | 0 | the heat | the heat |
+| friction | 0 | 0 | 0 | the stress | its work at the layer's faces | the heat of friction |
+
+- *Falling condensate.* J is what crosses an interface, not a sink. Its potential energy warms the layers it falls through, and no term has to be written for that:
+  it is what (9) leaves over. What reaches the ground carries h_c, K, momentum and mass to the surface. Fall speed and evaporation rate come from climt's drop physics (design of the Rayleigh–Bénard
+  hierarchy, §6; on `design/benard-hierarchy`). The fall speed's own kinetic energy is left out.
+- *Three ways to treat condensate,* all with this table:
+  1. it stays, and falls at a finite speed: J = ρ r_c V. An explicit fall needs V Δt below the thinnest layer: 5 m/s and 300 s is 1500 m. A model with thin layers and long steps must sub-step it or
+     solve it implicitly down the column;
+  2. it falls to the ground within the step: r_c = 0 and J at an interface is all that condensed above it, less what evaporated. It warms the air by its drag like the first and has no limit on the step. **New here,
+     untested;** climt's convection and condensation report rain at the ground, so they assume this. J by level has to come from them;
+  3. it leaves its layer with everything it has: the third draft's sink. (10) is then T Ṡ = m C (L − T σ_v) [`removal_at_once_is_the_old_sink`]. For condensation onto the ground itself, as CO₂ on Mars.
+     Used for rain it takes the heat of the drag out of the air.
+- *Vapour from the ground* arrives at rest at the ground's temperature. The third draft gave it the air's own temperature, wind and height. *Measured* in a vigorous case in the box, 381 mm of
+  evaporation per day, that is wrong by 106 W m⁻² for the temperature and 14 W m⁻² for the height. At rest means turning with the planet, so it brings A = Ω r_s² cos²φ, not 0. The budget of angular momentum has this term and the
+  one for rain, and the surface receives the opposite of both.
+- *Units of C.* Per unit mass of everything. Condensation that leaves at once gives ∂q/∂t = −(1 − q)C; if the condensate stays, −C.
+- *climt's physics* reports tendencies of T, q and condensate at constant pressure. The adapter turns them into Ė by (9) read backwards. A condensation scheme with this L(T)
+  then has Ė = 0; one with a constant L has not. The adapter reports that difference as its own budget line and does not correct it.
+
+*What was checked.* The table is tested with sympy for a layer at rest. In the box prototypes, on a plane, energy, mass, water and momentum close to 3×10⁻¹⁶ of their terms with the first
+and third treatments, evaporation from the ground, radiation and drag (`lattice.py`, `box.py`, in `evidence/2026-12-23-benard-hierarchy/` on `design/benard-hierarchy`). On the sphere with moisture nothing has been run.
 
 ## 6. Discretisation choices
 
@@ -164,6 +200,18 @@ h_c, both ways.
 - The Coriolis and curvature force on B is the one that makes the work of that advection vanish. It is not chosen separately.
 - The pressure torque on A is a difference of face values. The work it fails to do, a third-order remainder, is returned to the same cell as heat,
   with the similar remainder of vertical transport.
+- The energy's own pressure force uses the face values that transport σ, q and r_c. Along a level, with overbars for face values,
+
+      ∇Φ + α∇p = ∇(Φ + g_d) + σ̄ ∇T + q̄ ∇(g_v − g_d) + r̄_c ∇(g_c − g_d),    g_i = h_i − Tσ_i        [`pressure_force_in_the_energys_derivatives`]
+
+  This is the force on B, and what the remainder for A is measured against. Without the last two terms vapour's transport does work that nothing pays for.
+- *Three rules found while testing the slice* (added 2026-12-24 after the approval; `docs/vertical_slice.md`). None changes a budget, and no budget shows their absence.
+  - The pressure at the ground is ∂H/∂z there: the lowest layer's pressure and the weight of its lower half. The sphere prototype counted the pressure twice, so its force over hills was wrong; its budgets and its runs over flat ground stand.
+  - Non-hydrostatic: when layers exchange mass to stay on the coordinate, z changes as the depth of a balanced column does, not by −W/ρ. *Measured:* with −W/ρ sound grows by 2–21 e-foldings per hour in air at rest, for cells of 2 km and less; with the rule, no mode grows.
+  - Vertical face values next to the lid and the ground use values extrapolated linearly beyond them.
+- So **q and r_c move with σ:** in every stage, with the same fluxes and the same face values as the force. Once per step with swept fluxes, as the design has it for tracers, is right only for tracers that do not
+  enter R and c_p.
+- Third-order faces make q slightly negative in very dry air. The budgets do not mind. A process must not divide by q or by relative humidity: a box run went to infinity that way.
 - *For:* angular momentum is exact with any face value of A, limited or upwind, and at any time step. Energy is exact in space. Both hold for all four
   models (*measured*: below 10⁻¹⁶ of the summed terms, on random states over terrain).
 - *Against:* it does not control potential enstrophy, as the vector-invariant form can. `cgrid` needs these operators; the
@@ -207,7 +255,7 @@ functions of z, and the energy argument needs V. climt gets Φ(z) as a diagnosti
     p″ = (p/c_v) { [(mσ)″ − σ m″]/m + c_p m″/m − c_p (∂V/∂η)″/(∂V/∂η) }        [`linearised_pressure`]
 
 Horizontal: forward–backward on m A, m B and the mass fluxes. Vertical: implicit in w and z, one tridiagonal solve per
-column, off-centred. Γ, curvature, advection and the sink are slow, and r is held during the sub-steps. The torque in the sub-steps
+column, off-centred. Γ, curvature, advection and the sources are slow, and r is held during the sub-steps. The torque in the sub-steps
 must have the flux form too. There is no reference atmosphere, so there is none to choose per planet.
 
 **Hydrostatic heights.** With δ = 0, (4) and (8) together fix z at given A, B, m and mσ.
@@ -221,10 +269,10 @@ must have the flux form too. There is no reference atmosphere, so there is none 
 
 | | Continuous equations | Discrete model | Bound |
 |---|---|---|---|
-| air mass, tracer mass | exact | exact per cell | round-off: 10⁻¹² relative over a run |
+| mass, water, tracer mass | exact | exact per cell, sources counted | round-off: 10⁻¹² relative over a run |
 | uniform tracer | stays uniform | exact | round-off |
-| axial angular momentum | exact but for the mountain torque | exact in space and time | round-off: 10⁻¹² of the winds' part over a run, after the mountain torque and the sink |
-| energy, space | exact | exact | 10⁻¹² of the summed terms |
+| axial angular momentum | exact but for the mountain torque | exact in space and time | round-off: 10⁻¹² of the winds' part over a run, after the mountain torque and the sources |
+| energy, space | exact | exact, sources included: each process adds its Ė | 10⁻¹² of the summed terms |
 | energy, time stepping | exact | order of the scheme | drift ≤ 0.01 W m⁻² on Earth without filter or damping; *measured* 10⁻⁴ over one day at 120 s, 24 × 12 × 8. With the filter, over 5 days on 32 × 16 × 6 cells: 4.6×10⁻³ at 450 s, but 3.7×10⁻² at 900 s |
 | ∫ mσ without heating | exact | changes by the returned heat | rms returned heat ≤ 1 % of the adiabatic term; *measured* 0.2 % at 64 × 32 × 30 |
 | potential vorticity | exact for uniform composition | not targeted | none |
@@ -236,7 +284,7 @@ fluxes carry everything. The filter and damping keep the zonal mean, and any ene
 A sponge that drags the wind towards zero is an external torque and is reported as one.
 
 **Negative controls.** Replacing the flux-form torque by the energy's own force must show a spurious torque, and leaving out the returned heat
-must show an energy drift (both do in the prototype). The shallow model with cos φ Coriolis terms stays as the design has it.
+must show an energy drift (both do in the prototype). Leaving q and r_c out of the pressure force, or giving vapour from the ground the air's temperature, must open the energy budget. The shallow model with cos φ Coriolis terms stays as the design has it.
 
 ## 8. Comparators
 
@@ -271,10 +319,18 @@ section used to list as missing:
   Theirs is the curl form with Sadourny's energy-conserving Coriolis term. Energy is exact in space. Angular momentum is shown to be exact for axisymmetric flow with uniform surface mass only
   (their appendix B1). They absorb the remainder of vertical transport by adjusting the Bernoulli function (68, 69) where §6 returns it as heat. Leaving it out cost them about 0.1 mW m⁻².
 
-Not read: Dubos & Tort (2014); Thuburn (2017), on which §4 does not rely; Simmons & Burridge (1981), whose copy here is a scan without text.
+- **Simmons & Burridge (1981), MWR 109, 758,** §3. Hydrostatic, shallow, dry, with temperature as the variable; the scheme is for the vertical. They find the pressure-gradient term by
+  requiring that the column's pressure torque be the surface's only (3.7, 3.8), and then the energy-conversion term κTω/p by requiring that total energy be conserved (3.11–3.13).
+  On a grid, (3.14) gives the zonal pressure gradient that keeps the first property. **So the principle of §6, a force that conserves angular momentum and a thermodynamic equation
+  that takes up whatever work it does, is theirs.** Vertical advection is the centred form of our step 1 (3.4). They leave horizontal advection open.
+- **Dubos & Tort (2014), MWR 142, 3860,** §§5 and 7 and the appendices. Continuous equations only. Hydrostatic balance as the energy being stationary in height (50) and the lid's work added to the
+  energy (appendix A) are theirs. For numerics they suggest discretising the bracket and the energy (§7d), which gives energy. They give no scheme, and do not discuss angular momentum on a grid.
 
-Tort et al. do not have the combination in §6 (angular momentum exact for any flow, exact energy, returned remainder), and I have not seen it elsewhere for these equations. Before claiming it is
-new, Dubos & Tort (2014) and Simmons & Burridge (1981) must be read; Tort et al. credit the latter with both budgets for the hydrostatic primitive equations.
+Not read: Thuburn (2017), on which §4 does not rely.
+
+**What may be claimed.** Not the principle. What §6 adds to Simmons & Burridge, and what I have not seen in the papers above: the deep and the non-hydrostatic equations; horizontal as well as vertical
+transport, with angular momentum exact for any flow and any face values, limited ones included; entropy as the variable, so that the energy correction is a visible heating and not part of κTω/p; and water that
+changes the mass. This is a statement about the papers listed here, not a search of the literature. One is needed before it is written in a paper.
 
 ## 11. Changes to the design
 
@@ -285,6 +341,11 @@ new, Dubos & Tort (2014) and Simmons & Burridge (1981) must be read; Tort et al.
    coordinate, with Runge–Kutta stages and an implicit vertical solve. I found no acoustic sub-stepping in it.
 5. Risk 6 goes: a radius that evolves costs a factor on the winds, not new metrics.
 6. The polar filter takes mass × acceleration, not the acceleration or the pressure gradient alone, and acts on the velocity before that carries mass (design §8; see §6).
+7. The condensible is transported in every stage with σ, not once per step with the other tracers (design §8; see §6).
+8. The mass sink becomes the source rule of §5, and `dycore/sink.py` becomes `sources.py`. A process reports masses, momenta and energy, not a sink and a heating.
+   The planet's constants gain c_c and L₀.
+
+Changes 7 and 8 are derived in `docs/dycore_equations.md`, sections 8 to 10. The design's §8 has them.
 
 ## 12. Left to the next phases
 

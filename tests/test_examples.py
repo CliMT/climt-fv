@@ -23,3 +23,10 @@ def test_example_runs_and_conserves_mass(name):
         assert np.isfinite(out[key]), (key, out)
     assert np.isnan(out["l2"])  # one day is not a whole number of 12-day periods
     assert abs(out["mass_drift"]) < 1e-12, out
+
+
+def test_density_current_runs_coarse_and_conserves_mass():
+    out = _load("density_current").main(spacing=800., duration=450.)
+    assert 0 < out["front"] < 25600, out
+    assert -15 < out["lowest_theta"] < -1, out
+    assert abs(out["mass_drift"]) < 1e-12, out
