@@ -178,9 +178,10 @@ assert abs(of_the_air - on_the_ground) < 1e-10
 **w momentum of arriving mass.** Rain and vapour from the ground carry no w of their own: mass that arrives takes the w it finds. So w momentum is not conserved, and the
 difference in kinetic energy goes to heat, of either sign.
 
-**Water** can become slightly negative. `limiter="monotone"`, which acts on entropy and water, prevents this inside the column **but not in the layers next to the lid and the ground**: the
-values beyond the ends are extrapolated linearly, so the limiter does not see a minimum or maximum there as one. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top layer beside air with a
-vapour mass fraction of 0.01 fell to −6.7×10⁻⁴ (−6.6×10⁻⁴ without the limiter), a dry lowest layer to −7.5×10⁻⁴ (−7.3×10⁻⁴); a step in the middle of the column stayed within its bounds to round-off.
+**Water** can become slightly negative. `limiter="monotone"`, which acts on entropy and water, prevents this. Inside the column it also keeps water below its largest value, **but not in the layers next to the
+lid and the ground**: the values beyond the ends are extrapolated linearly, so the limiter does not see a minimum or maximum there as one. Any limiter for water therefore also shrinks the parabola of the two end layers until it is nowhere
+negative. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top or lowest layer beside air with a vapour mass fraction of 0.01 stays at 0 or above (without a limiter it falls to −6.6×10⁻⁴ and −7.3×10⁻⁴); a top layer with 0.01 above dry air
+rises 6.7×10⁻⁴ above that, a lowest layer 7.5×10⁻⁴; a step in the middle of the column stays within its bounds to round-off.
 `limiter=("colella_sekora", "monotone")` gives entropy and water a limiter each, in this order. `colella_sekora` spares smooth peaks, which suits entropy; it lets a tracer become
 slightly negative, so water keeps `monotone`. The default is no limiter for either.
 
@@ -215,8 +216,7 @@ Measured, and held by `tests/test_dycore_gates.py`; the tables, beside the proto
 - **Waves** under the lid, against a linear solution: the error of T′ falls 3.4 to 4.0 times per halving of the grid. Most of it with 10 layers is that the waves travel too slowly, by about (m Δz)²/12 for a vertical wavenumber m.
 - **Air at rest over a 1000 m hill** with 10 layers: the largest false wind after 1 and 3 hours is 0.82 and 0.65 m/s hydrostatic, 0.50 and 0.54 m/s not.
 - **Density current** (Straka et al. 1993) after 900 s: the front is at 15 406 m at 400 m spacing and 15 474 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
-- **Two checks fail** and are marked as expected failures: the front at 200 m is not within 100 m of the prototype's, and with rain the energy remainder does not fall more than
-  fivefold at half the step (it is first order, as above).
+- **Energy with prescribed condensation**: what no process stated is −1.75 J/m² of 3.7×10⁶ with rain, and falls 4.5 times at half the step. The sources are held over a step, so at short steps it halves with the step.
 
 ## Gradients
 

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from .._xp import namespace
-from ..limiters import apply_limiter
+from ..limiters import apply_limiter, positive_parabola
 from ..reconstruct import HALO, SCHEMES, edge_pairs
 
 _LATTICES = ("squares", "hexagons")
@@ -51,8 +51,9 @@ class DycoreConfig:
     (with ny = 1 a slice in x and height) or "hexagons". The schemes are those of ``reconstruct.SCHEMES`` except
     "weno5js". ``limiter`` is None, "monotone" or "colella_sekora", which spares smooth peaks but lets water become
     slightly negative, or a pair of these: one for entropy and one for water. It does not act on momentum.
-    It does not hold bounds in the layers next to the lid and the ground: the values beyond the ends are extrapolated
-    linearly, so an extremum there is not seen as one, and a dry end layer beside moist air can become negative.
+    In the layers next to the lid and the ground "monotone" keeps water from becoming negative, but not entropy or
+    water from passing the largest value around: the values beyond the ends are extrapolated linearly, so an extremum
+    there is not seen as one.
     """
 
     shape: tuple
@@ -136,11 +137,13 @@ def face_value(c, flux, shift, scheme, limiter=None):
     return _upwind(behind(qR[..., 0], shift), qL[..., 0], flux)
 
 
-def level_value(c, flux, scheme, limiter=None):
+def level_value(c, flux, scheme, limiter=None, *, positive_ends=False):
     """c on the n - 1 interior interfaces of its n >= 3 levels, upwinded by ``flux``, positive downward.
 
     Three layers beyond each end are extrapolated linearly, which keeps the values next to the lid and the
-    ground second order."""
+    ground second order. The limiter does not see a minimum or maximum in the end layers then. ``positive_ends``
+    is for a c that must not become negative: in the two end layers it also shrinks the parabola of the layer
+    until it is nowhere below 0 (``limiters.positive_parabola``)."""
     xp = namespace(c, flux)
     q = xp.moveaxis(c, 0, -1)
     top, bottom = q[..., :1], q[..., -1:]
@@ -148,6 +151,10 @@ def level_value(c, flux, scheme, limiter=None):
     padded = xp.concatenate([top + m * top_step for m in range(HALO, 0, -1)] + [q]
                             + [bottom + m * bottom_step for m in range(1, HALO + 1)], axis=-1)
     qL, qR = _edges(padded, scheme, limiter)
+    if positive_ends:
+        n = q.shape[-1]
+        end = (xp.arange(n) == 0) | (xp.arange(n) == n - 1)
+        qL, qR = (xp.where(end, positive, edge) for positive, edge in zip(positive_parabola(q, qL, qR), (qL, qR)))
     return _upwind(xp.moveaxis(qR[..., :-1], -1, 0), xp.moveaxis(qL[..., 1:], -1, 0), flux)
 
 

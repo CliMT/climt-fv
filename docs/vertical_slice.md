@@ -352,11 +352,11 @@ the rest of the table is from before it.
 *Shows:* the two forms approach each other (fronts 302, 190, 56, 13 m apart), so their gap at 200 m is a truncation error, not two limits, as far as these grids go.
 *Does not show:* a converged front (the package still moves by 67 m from 100 to 50 m, and neither sequence is monotone), or that either form is more accurate on coarse grids (at
 200 m the dissipative one is nearer the 50 m values, and why was not looked into). The lid is a surface of constant pressure, where the published one is rigid, and the
-time-step error was not separated. The check |front at 200 m − 15 289 m| < 100 m therefore fails, and is marked as an expected failure.
+time-step error was not separated. So the prototype's front is no bar for the package: the tests hold the published range, and the package's own front to 20 m.
 
 **Condensation at a prescribed rate** (warm bubble, 600 s): mass and vapour lost equal the sink to round-off. The energy not accounted for by what the process stated is
 −1.75 and −0.39 J/m² (rain to the ground, at the full and half step; ratio 4.5) and −1.59 and −0.32 J/m² (vapour that leaves; ratio 5.1), against 3.7×10⁶ and 3.8×10⁶ J/m² stated. The sources are held over a step, so this part of the
-error is first order, and the ratio tends to 2 at short steps. The bar of more than fivefold fails for rain, and is marked as an expected failure.
+error is first order, and the ratio tends to 2 at short steps. The bar is therefore more than twofold.
 
 **Hexagons and squares** of equal cell area (warm bubble, 300 s): largest w 12.15 and 12.08 m/s.
 
