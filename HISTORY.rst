@@ -199,6 +199,12 @@ Unreleased
 * **Added** — ``climt_fv.benard.box``, the compressible Bénard box: ``BoxConfig``,
   ``BoxState``, ``Ledger``, ``step``, ``run``, ``max_stable_dt`` and ``budget``.
   ``climt_fv.benard`` exports the module ``box`` and ``BoxParams``.
+* **Added** — ``climt_fv.benard.entropy``, the entropy budget of the
+  compressible Bénard box for dry and "full" air: ``total``, ``terms`` and
+  ``Entropy``, what each process brings from outside and what it produces.
+  ``BoxConfig(entropy=True)`` adds their time integrals to the ledger and
+  ``entropy`` to ``box.budget``; ``box.zero_ledger`` gives the ledger to start
+  from. ``climt_fv.benard`` exports the module ``entropy``.
 
 0.2.0
 -----

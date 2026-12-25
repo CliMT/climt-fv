@@ -1,8 +1,9 @@
 """The compressible Rayleigh-Bénard box: air on the dycore, a slab under it and a ledger of what came and went.
 
 A step evaluates the processes of :mod:`climt_fv.benard.physics` once, at its start, and holds them through the
-dycore's step; the slab and the ledger go forward with the same rates. Arrays are (level, y, x), level 0 at the top, as
-in the dycore (the Boussinesq model has level 0 at the bottom).
+dycore's step; the slab and the ledger go forward with the same rates. With ``BoxConfig(entropy=True)`` the ledger also
+holds the entropy budget of :mod:`climt_fv.benard.entropy`. Arrays are (level, y, x), level 0 at the top, as in the
+dycore (the Boussinesq model has level 0 at the bottom).
 """
 
 from dataclasses import dataclass
@@ -11,7 +12,10 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from climt_fv import driver, dycore
-from climt_fv.benard.physics import _SURFACES, Slab, air_planet, fall_speed, physics
+from climt_fv._xp import tree_map
+from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
+from climt_fv.benard.entropy import total as total_entropy
+from climt_fv.benard.physics import _SURFACES, Slab, _balanced, air_planet, fall_speed, physics
 from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
 # Each kind of air and the waters it has.
@@ -25,7 +29,8 @@ class BoxConfig:
     """Grid and switches of the box; hashable, so static under ``jit``.
 
     ``kind`` is "dry", "dilute" or "full" (see :mod:`climt_fv.benard.physics`) and ``surface`` "slab", "fixed" or, for
-    dry air only, "plates". ``entropy`` is not there yet.
+    dry air only, "plates". ``entropy`` keeps the entropy budget in the ledger, which costs one more evaluation of the
+    motion per step; it is not for "dilute".
     """
 
     dycore: DycoreConfig
@@ -40,8 +45,9 @@ class BoxConfig:
             raise ValueError(f"surface must be one of {_SURFACES}, got {self.surface!r}")
         if self.surface == "plates" and self.kind != "dry":
             raise ValueError(f'surface="plates" is for dry air only, got kind={self.kind!r}; use "slab" or "fixed"')
-        if self.entropy:
-            raise NotImplementedError("entropy: the entropy budget of the box is not written yet; use entropy=False")
+        if self.entropy and self.kind == "dilute":
+            raise ValueError('entropy=True is not for kind="dilute", whose entropy budget is not closed; use "dry" or '
+                             '"full", or entropy=False')
 
 
 class Ledger(NamedTuple):
@@ -52,7 +58,7 @@ class Ledger(NamedTuple):
     rain: Any               # kg/m2, into the ground
     evaporation: Any        # kg/m2
     returned: Any           # J/m2, the heat ``dycore.step`` returns, already in the air's energy
-    entropy: Any            # ()
+    entropy: Any            # () or, with entropy=True, an Entropy, J/m2/K
 
 
 class BoxState(NamedTuple):
@@ -63,9 +69,26 @@ class BoxState(NamedTuple):
     ledger: Ledger
 
 
+def zero_ledger(config):
+    """The :class:`Ledger` of a run of ``config`` that has not started: all zeros."""
+    return Ledger(0., 0., 0., 0., 0., _zeros(config.kind) if config.entropy else ())
+
+
+def _check_ledger(entropy, config):
+    """Raise ValueError unless ``entropy``, of a ledger, has the structure that ``zero_ledger(config)`` gives it."""
+    if config.entropy:
+        same = isinstance(entropy, Entropy) and all(
+            set(got) == set(want) for got, want in zip(entropy, zero_ledger(config).entropy))
+    else:
+        same = isinstance(entropy, tuple) and not entropy
+    if not same:
+        raise ValueError(f'state.ledger.entropy is not that of entropy={config.entropy} and kind="{config.kind}": '
+                         "start from box.zero_ledger(config)")
+
+
 def _check(state, config):
-    """Raise ValueError unless ``state`` has the waters of ``config.kind`` and the shapes of ``config.dycore``.
-    Reads shapes only, so tracers pass."""
+    """Raise ValueError unless ``state`` has the waters of ``config.kind``, the shapes of ``config.dycore`` and a
+    ledger of ``config``. Reads shapes and structure only, so tracers pass."""
     air, slab = state.air, state.slab
     waters = _WATERS[config.kind]
     if len(air.water) != len(waters):
@@ -85,14 +108,7 @@ def _check(state, config):
         if np.shape(field) != shape:
             raise ValueError(f"state.{name} has shape {np.shape(field)}, but config.dycore.shape = "
                              f"{config.dycore.shape} needs {shape}")
-
-
-def _balanced(air, config, planet, column):
-    """``air`` with z in hydrostatic balance and w 0 if the run is hydrostatic, else ``air``."""
-    if not config.dycore.hydrostatic:
-        return air
-    z = dycore.balanced_heights(air.mass, air.entropy, air.water, air.z[-1], planet, column)
-    return air._replace(z=z, w=0 * air.w)
+    _check_ledger(state.ledger.entropy, config)
 
 
 def step(state, config, params, column, dt):
@@ -100,14 +116,18 @@ def step(state, config, params, column, dt):
     ``config``."""
     _check(state, config)
     planet = air_planet(config.kind, params.planet)
-    air = _balanced(state.air, config, planet, column)
+    air = _balanced(state.air, config.dycore, planet, column)
     out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params)
+    entropy = state.ledger.entropy
+    if config.entropy:
+        rates = _from_sources(air, state.slab, out, ground, config, params, column)
+        entropy = tree_map(lambda total, rate: total + dt * rate, entropy, rates)
     xp = namespace(air.mass, air.entropy, *ground)
     air, returned = dycore.step(air, config.dycore, planet, column, dt, dycore.sources.add(*out.values()))
     slab = Slab(state.slab.energy + dt * ground.energy, state.slab.water + dt * ground.water)
     brought = (xp.mean(xp.sum(out["radiation"].energy, axis=0)), xp.mean(ground.lid_heat), xp.mean(ground.rain),
                xp.mean(ground.evaporation), returned)
-    ledger = Ledger(*(total + dt * rate for total, rate in zip(state.ledger[:-1], brought)), state.ledger.entropy)
+    ledger = Ledger(*(total + dt * rate for total, rate in zip(state.ledger[:-1], brought)), entropy)
     return BoxState(air, slab, ledger)
 
 
@@ -162,7 +182,7 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
     step; c is there because heat from a source warms air of fixed volume (cp/cv as fast) without hydrostatic balance.
     """
     _check(state, config)
-    air = _balanced(state.air, config, air_planet(config.kind, params.planet), column)
+    air = _balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column)
     limits = list(_limits(air, config, params).values())
     xp = namespace(*limits)
     return safety * xp.min(xp.stack([xp.asarray(limit) for limit in limits]))
@@ -219,7 +239,7 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     _check(state, config)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
-    state = state._replace(air=_balanced(state.air, config, air_planet(config.kind, params.planet), column))
+    state = state._replace(air=_balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column))
     limits = _limits(state.air, config, params)
     exceeded = {name: limit for name, limit in limits.items() if dt > limit}
     if exceeded:
@@ -231,18 +251,20 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
 
 def budget(before, after, config, params, column, time):
     """What is not accounted for between two states of a run, ``time`` seconds apart: {"energy": W/m2, "mass": kg/m2,
-    "water": kg/m2}, box means of air and slab.
+    "water": kg/m2}, box means of air and slab; with ``config.entropy`` also "entropy": W/m2/K.
 
     ``energy`` is the change of the energy of air and slab less the radiation and lid heat of the ledger, over
     ``time``: the error of the time step. A dilute vapour counts ``latent_ref`` per kg of it in the energy, and dilute
-    water has no weight, so none in ``mass``. ``mass`` and ``water`` are round-off.
+    water has no weight, so none in ``mass``. ``mass`` and ``water`` are round-off. ``entropy`` is the change of the
+    entropy of the air (``entropy.total``) less all exchange and production in the ledger, over ``time``: the error of
+    the time step.
     """
     _check(before, config)
     _check(after, config)
     planet = air_planet(config.kind, params.planet)
 
     def held(state):
-        air = _balanced(state.air, config, planet, column)
+        air = _balanced(state.air, config.dycore, planet, column)
         total = dycore.totals(air, config.dycore, planet, column)
         xp = namespace(air.mass, *state.slab)
         energy = total.energy + xp.mean(state.slab.energy)
@@ -255,4 +277,10 @@ def budget(before, after, config, params, column, time):
     energy, mass, water = (b - a for a, b in zip(held(before), held(after)))
     supplied = (after.ledger.radiation - before.ledger.radiation
                 + after.ledger.lid_heat - before.ledger.lid_heat)
-    return {"energy": (energy - supplied) / time, "mass": mass, "water": water}
+    gaps = {"energy": (energy - supplied) / time, "mass": mass, "water": water}
+    if config.entropy:
+        booked = sum(end[name] - start[name]
+                     for start, end in zip(before.ledger.entropy, after.ledger.entropy) for name in start)
+        change = total_entropy(after.air, params) - total_entropy(before.air, params)
+        gaps["entropy"] = (change - booked) / time
+    return gaps

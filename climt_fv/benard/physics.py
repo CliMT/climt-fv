@@ -87,6 +87,15 @@ def air_planet(kind, planet):
     return planet.diluted() if kind == "dilute" else planet
 
 
+def _balanced(air, config, planet, column):
+    """``air`` with z in hydrostatic balance and w 0 if the run of the ``DycoreConfig`` ``config`` is hydrostatic,
+    else ``air``."""
+    if not config.hydrostatic:
+        return air
+    z = dycore.balanced_heights(air.mass, air.entropy, air.water, air.z[-1], planet, column)
+    return air._replace(z=z, w=0 * air.w)
+
+
 def saturation_pressure(T, kind, params):
     """Saturation pressure (Pa) at T (K): Clausius-Clapeyron with the latent heat of ``thermo.latent_heat``, or a
     constant one if dilute."""

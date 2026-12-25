@@ -50,8 +50,10 @@ def test_the_config_is_hashable_and_refuses_unknown_names():
         with pytest.raises(ValueError, match="surface.*plates"):
             box.BoxConfig(dycore, kind=kind, surface="plates")
     box.BoxConfig(dycore, surface="plates")
-    with pytest.raises(NotImplementedError, match="entropy"):
-        box.BoxConfig(dycore, entropy=True)
+    for kind in ("dry", "full"):
+        box.BoxConfig(dycore, kind=kind, entropy=True)
+    with pytest.raises(ValueError, match="dilute"):
+        box.BoxConfig(dycore, kind="dilute", entropy=True)
 
 
 def test_one_step_books_what_the_processes_bring():

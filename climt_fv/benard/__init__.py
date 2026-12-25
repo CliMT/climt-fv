@@ -4,10 +4,11 @@ The Boussinesq model is between plates, on a C grid: arrays end in (z, y, x), le
 between the plates is 1. u and v sit on the western and southern faces, shape (nz, ny, nx); w sits on the nz + 1
 levels between cells, both plates included, and is 0 on them.
 
-The compressible box of ``box``, with ``BoxParams``, is on the dycore, with level 0 at the top.
+The compressible box of ``box``, with ``BoxParams``, is on the dycore, with level 0 at the top; ``entropy`` has its
+entropy budget.
 """
 
-from climt_fv.benard import box, cases
+from climt_fv.benard import box, cases, entropy
 from climt_fv.benard.boussinesq import (
     BoussinesqLedger,
     BoussinesqParams,
@@ -35,6 +36,7 @@ __all__ = [
     "budget",
     "cases",
     "divergence",
+    "entropy",
     "kinetic_energy",
     "max_stable_dt",
     "potential_energy",
