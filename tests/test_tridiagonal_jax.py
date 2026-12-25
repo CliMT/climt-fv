@@ -28,6 +28,18 @@ def test_the_corners_are_not_read_under_jit(shape):
     np.testing.assert_allclose(x, tridiagonal.solve(below, diagonal, above, right), rtol=1e-13)
 
 
+def test_integers_are_not_truncated():
+    """On the right, and in all four arguments."""
+    below, diagonal, above, _ = random_system((5, 2))
+    right = np.arange(10).reshape(5, 2)
+    ones = np.ones((5, 2), int)
+    for system in ((below, diagonal, above, right), (ones, 3 * ones, ones, right)):
+        for solve in (tridiagonal.solve, jax.jit(tridiagonal.solve)):
+            x = solve(*map(jnp.asarray, system))
+            assert x.dtype == jnp.float64
+            np.testing.assert_allclose(x, tridiagonal.solve(*system), rtol=1e-13)
+
+
 @pytest.mark.parametrize("shape", SHAPES)
 def test_gradient_in_the_diagonal(shape):
     """With nan corners, and with the other three arguments left as NumPy arrays."""

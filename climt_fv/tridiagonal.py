@@ -14,7 +14,8 @@ def solve(below, diagonal, above, right):
     xp = namespace(below, diagonal, above, right)
     if xp is np:
         return _loop(below, diagonal, above, right)
-    return _scan(*map(xp.asarray, (below, diagonal, above, right)))
+    # float64 as in _loop: the values that a scan carries keep the type they start with
+    return _scan(*(xp.asarray(a, dtype=float) for a in (below, diagonal, above, right)))
 
 
 def _loop(below, diagonal, above, right):
