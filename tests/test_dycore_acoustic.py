@@ -199,7 +199,7 @@ def test_momentum_changes_only_by_the_mass_that_the_departures_move():
 
     size = momentum([np.abs(u) for u in state.wind], state.mass).sum()
     longest = max_stable_dt(state, config, PLANET, column=column)
-    changes = []
+    changes, rests = [], []
     for dt in (longest / 8, longest / 16):
         stages = []
 
@@ -210,14 +210,19 @@ def test_momentum_changes_only_by_the_mass_that_the_departures_move():
 
         new, _ = ws_rk3(state, rhs, dt, n_substeps=4,
                         fast_step=lambda *given: acoustic.sub_step(*given, config, PLANET, column))
+        stepped, _ = step(state, config, PLANET, column, dt)
+        for a, b in zip(fields(new), fields(stepped), strict=True):
+            np.testing.assert_array_equal(a, b)
         last, slow = stages[-1]
         by_departures = momentum(last.wind, new.mass - state.mass - dt * slow.mass) / size
         change = (momentum(new.wind, new.mass) - momentum(state.wind, state.mass)) / size
         changes.append(np.abs(change).max())
-        rest = np.abs(change - by_departures).max() / changes[-1]
-        print(f"step of {dt:.2f} s: momentum changes by {changes[-1]:.2e} of the sum of mass x |wind|, {rest:.1%} of "
-              "this not by the departures' mass")
-        assert rest < .05
+        rests.append(np.abs(change - by_departures).max())
+        print(f"step of {dt:.2f} s: momentum changes by {changes[-1]:.2e} of the sum of mass x |wind|, {rests[-1]:.2e} "
+              "of it not by the departures' mass")
+    print(f"half the step: the change falls by {changes[0] / changes[1]:.2f}, the rest by {rests[0] / rests[1]:.1f}")
+    assert rests[0] / rests[1] > 6      # third order: 8 in the limit
+    # Both bounds were measured for this state. Second order is 4 in the limit; some other seeds give 3.1.
     assert changes[0] < 1e-5
     assert changes[0] / changes[1] > 3.5
 

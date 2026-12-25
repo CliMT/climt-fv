@@ -194,7 +194,7 @@ Returning the loss as heat looks possible: the trapezoidal rule conserves the qu
 - Wind with shear. The violent start with nearly pure vapour, whose energy error the handover of 2026-12-24 suspects to be sound.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
 
-**An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 20 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a
+**An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 18 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a
 slice with random differences between cells of 10 km, from 2.5×10⁻³ to 1.4×10⁻⁴ with cells of 2 km, from 1.5×10⁻³ to 7×10⁻⁵ on hexagons, and from 4.1×10⁻⁶ to 7×10⁻⁸ in the density current at 800 m. Whether it stays stable in wind with shear, what it does to the benchmarks and whether w needs the same term was not looked at.
 
 ## 7. For the package
