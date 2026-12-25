@@ -20,8 +20,10 @@ A sub-step takes the wind forward with the old pressure, then everything that th
 w and the heights together, implicitly in the vertical, so that thin layers do not limit it. What L leaves out is in
 F(y*), one value per stage.
 
-Mass and water are exact, and over flat ground the pressure of the departures pushes no net momentum. Energy is not
-exact over a step, and the implicit part removes some if ``config.off_centring`` is more than 0.
+Mass and water are exact, and over flat ground the pressure of the departures pushes no net momentum. Momentum is not
+exact over a step all the same: the advection of the wind and of w is held over the stage, so the mass that the wind's
+departure moves does not take its momentum along. In a uniform wind this changes nothing. Energy is not exact over a
+step either, and the implicit part removes some if ``config.off_centring`` is more than 0.
 """
 
 from typing import NamedTuple

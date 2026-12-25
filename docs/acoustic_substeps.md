@@ -29,6 +29,9 @@ L holds, for the departures from y* (written with ″):
 4. *Heights:* w − w*, and what the fluxes do to z.
 5. *w:* −[Δp″ + (g₀ − lift*) m″]/m, Δp″ being p″ above the interface minus p″ below.
 
+The advection of the wind and of w is not in this list: it is held over the stage. So the mass that the fluxes of item 2 move does not take its momentum along, and over flat ground the momentum of the box changes a little over a step, although no net force acts. This is a property of the scheme;
+[the page on the box](dycore_box.md#what-is-not-conserved) says how large the change is.
+
 One sub-step takes the wind forward with the old pressure, then 2 to 4 with the new wind, then w and z together. With the share s = (1 + off-centring)/2 for the new values, w solves one symmetric tridiagonal system per column:
 
     m_k w_k + (s Δτ)² [ P_(k−1) (w_k − w_(k−1)) + P_k (w_k − w_(k+1)) ] = known,     P = (c_p/c_v) p/depth > 0
@@ -126,6 +129,9 @@ The vertical is missing here, and the prototype ran no more than slices.
 
 So the bound from one layer holds in the full model, with less than a tenth to spare: at 1.1 times the limit the noise already grows in the slice and on squares. The rows with 400 and 50 steps are tests; the others were run once. `max_stable_dt` takes 0.8 of the limit and adds a term for the exchange of mass between layers, which is 0 here.
 
+*Other winds and numbers of sub-steps*, each run once. In the slice with the same 10 layers, no Fourier mode grows at the limit by more than 2×10⁻¹⁰ per step, with winds of 0, 20, 60 and 100 m/s and 2, 4, 8 and 12 sub-steps. In three dimensions, at 20 m/s and with 2 and 8 sub-steps, the noise falls
+in 400 steps at the limit to 0.29 to 0.41 of what it was, on squares and on hexagons.
+
 ## 4. The box's benchmarks
 
 Off-centring 0.1, no damping, 4 sub-steps unless stated. **The rows with 6 and 8 sub-steps lie beyond the limit of section 3** (c Δt/Δx = 3.5 to 4.2). There the shortest waves should grow by 0.01 to 0.1 e-foldings per step; runs of 100 to 225 steps from smooth states were too short to
@@ -182,11 +188,14 @@ Returning the loss as heat looks possible: the trapezoidal rule conserves the qu
 ## 6. Not tested
 
 - Water and hills in the linear scans.
-- The limit of section 3 in the full model with other winds than 20 m/s, with water, over hills, or with other schemes than `upwind3`.
+- The limit of section 3 in the full model in three dimensions with other winds than 20 m/s, and in any box with water, over hills, or with other schemes than `upwind3`.
 - The limiter on water beyond one case. The sub-steps change the mass and the fluxes after the limited face values are fixed, so nothing guarantees the bounds. In the one case tried in the package (`limiter="monotone"`, a dry layer at the lid or the ground beside vapour of 0.01, overturning wind, 40 steps at the longest step) the lowest mass
   fraction was 0, against −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground without a limiter.
 - Wind with shear. The violent start with nearly pure vapour, whose energy error the handover of 2026-12-24 suspects to be sound.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
+
+**An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 20 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a
+slice with random differences between cells of 10 km, from 2.5×10⁻³ to 1.4×10⁻⁴ with cells of 2 km, from 1.5×10⁻³ to 7×10⁻⁵ on hexagons, and from 4.1×10⁻⁶ to 7×10⁻⁸ in the density current at 800 m. Whether it stays stable in wind with shear, what it does to the benchmarks and whether w needs the same term was not looked at.
 
 ## 7. For the package
 

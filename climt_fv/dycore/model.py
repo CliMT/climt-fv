@@ -82,11 +82,13 @@ def step(state, config, planet, column, dt, sources=None):
 
     ``sources`` and the entropy they give are evaluated once, at the start of the step, and held through the stages.
     ``returned`` (W/m2) is the box mean of the column sum of the last stage's heat. Mass and water change by
-    ``dt`` times the sources; energy is not exact over a time step. Shapes are checked as in :func:`tendency`.
+    ``dt`` times the sources; energy and momentum are not exact over a time step. Shapes are checked as in
+    :func:`tendency`.
 
     With ``config.n_acoustic`` sound moves in sub-steps (:mod:`climt_fv.dycore.acoustic`), that many in the last
     stage, and ``returned`` takes the mean of the heat over them. Off-centring removes energy of the motion, and
-    this is not returned as heat.
+    this is not returned as heat. Momentum changes more than in the explicit step, because the mass that the
+    sub-steps move does not take its momentum along (docs/dycore_box.md, "What is not conserved").
     """
     _check_shapes(state, config, column)
     state = _balanced(state, config, planet, column)

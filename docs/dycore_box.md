@@ -170,9 +170,22 @@ for spacing in (500., 250.):
 
 The change of mass × σ does not depend on the step and falls about fourfold when the cells are halved (for this bubble; a measurement, not a law).
 
-**Momentum.** Over flat ground the box's horizontal momentum is exact in space, but not over a time step: the scheme steps the wind and the mass, not their product, so nothing holds the sum of mass × wind. The change grows with the length of the step and of the run. *Measured* from a rough state (large random differences between cells, not a smooth flow) in a
-slice of 4 layers with cells of 2 km over flat ground, as a share of the sum of mass × |wind|: with 4 sub-steps at the longest step of `max_stable_dt`, 11 s, it is 1×10⁻⁴ after 1 step, 2×10⁻⁴ after 6, 1.2×10⁻³ after 30 and 2.5×10⁻³ after 100. The explicit step, 2.3 s, stays below 5×10⁻⁵ at the same times.
-With cells of 10 km and steps of 55 s it reaches 1.2×10⁻² after 100 steps. Half the split step gives less in both slices, but on hexagons only at first. Longer runs and smooth flows were not measured.
+**Momentum.** Over flat ground and without sources the box's horizontal momentum is exact in space, but not over a time step. With the explicit step the change is tiny; with acoustic sub-steps it is larger. The reason is what the sub-steps leave out. Within a stage of the step, sound
+changes the wind, and the sub-steps move mass with this change of the wind. The advection of momentum is computed once per stage and held, so the mass moved in the sub-steps does not take its momentum along.
+This is a property of the scheme. Holding the advection is usual in models that step sound apart; one that steps mass × wind keeps its sum even so, but this one steps the wind.
+
+In a uniform wind the change is 0, because what one cell gains in mass others lose. It needs differences in the wind *and* in the mass moved, so for weak disturbances it falls with their square. In one step it is of second order in the length of the step, and that of the explicit step of third.
+*Measured* over flat ground, the change of the box's mean wind (momentum over mass) in m/s, with 4 sub-steps; the longest step is that of `max_stable_dt`:
+
+| flow | time | longest split step | half of it | explicit step |
+|---|---|---|---|---|
+| bubble, 250 m, in a wind of 10 m/s | 12 min | 5×10⁻⁶ | 3×10⁻⁶ | 5×10⁻⁸ |
+| density current, 400 m, in a wind of 10 m/s | 10 min | 3×10⁻⁵ | 2×10⁻⁵ | 1×10⁻⁷ |
+| random differences between cells of 10 km in every field, up to about 8 m/s in the wind; mean wind 5 m/s | 1.5 h | 0.06 | 0.03 | 1×10⁻⁵ |
+| the same, a tenth as strong | 1.7 h | 6×10⁻⁴ | 4×10⁻⁴ | 2×10⁻⁷ |
+
+So in smooth flows it does not matter over such times. **In long, vigorous runs at the longest step, watch the mean wind:** `totals(...)` gives momentum and mass. Longer runs were not measured. A shorter step helped in all four flows, but not always: from random differences on hexagons of 2 km half the step
+gave a smaller change at first (9 s), but the same one after 15 min, 1.5×10⁻³ of the sum of mass × |wind|. Nor does the change always grow with time.
 
 Over hills the momentum also changes by the pressure on the ground times the slope of the
 ground, which is physical. That pressure is the derivative of the energy with the ground's height. At the first instant, for a state off balance over a 1000 m hill (identity):

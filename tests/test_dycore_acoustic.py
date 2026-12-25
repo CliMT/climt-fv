@@ -187,6 +187,41 @@ def test_mass_and_water_are_exact(shape, lattice):
         assert abs(got - was - brought) < 1e-13 * was, name
 
 
+def test_momentum_changes_only_by_the_mass_that_the_departures_move():
+    """Over flat ground. The sub-steps move mass with the wind's departure from the stage's, but the advection of
+    momentum is held over the stage: this mass arrives without the momentum that it had. The change is small, second
+    order in the step, and hardly anything else is in it: the rest is third order."""
+    config = DycoreConfig((4, 4, 5), 2e3, "hexagons", n_acoustic=4)
+    state, column = rough_state(config, PLANET, 1)
+
+    def momentum(wind, mass):
+        return np.array([(face_mean(mass, shift) * u).sum() for u, shift in zip(wind, config.geometry.shifts)])
+
+    size = momentum([np.abs(u) for u in state.wind], state.mass).sum()
+    longest = max_stable_dt(state, config, PLANET, column=column)
+    changes = []
+    for dt in (longest / 8, longest / 16):
+        stages = []
+
+        def rhs(stage):
+            slow, frozen = stage_terms(stage, config, PLANET, column)
+            stages.append((stage, slow))
+            return slow, frozen
+
+        new, _ = ws_rk3(state, rhs, dt, n_substeps=4,
+                        fast_step=lambda *given: acoustic.sub_step(*given, config, PLANET, column))
+        last, slow = stages[-1]
+        by_departures = momentum(last.wind, new.mass - state.mass - dt * slow.mass) / size
+        change = (momentum(new.wind, new.mass) - momentum(state.wind, state.mass)) / size
+        changes.append(np.abs(change).max())
+        rest = np.abs(change - by_departures).max() / changes[-1]
+        print(f"step of {dt:.2f} s: momentum changes by {changes[-1]:.2e} of the sum of mass x |wind|, {rest:.1%} of "
+              "this not by the departures' mass")
+        assert rest < .05
+    assert changes[0] < 1e-5
+    assert changes[0] / changes[1] > 3.5
+
+
 @on_all_lattices
 def test_uniform_water_stays_uniform(shape, lattice):
     config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
