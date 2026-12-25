@@ -139,7 +139,7 @@ eightfold at each halving of the step, which is third order (the Runge–Kutta s
 sources it is **first order**, because `step` holds the sources, and the entropy they give, over the whole step: the remainder above halves with the step. The same is
 scored for a prescribed rate of condensation in `tests/test_dycore_gates.py`.
 
-**Energy that the acoustic sub-steps remove.** With `n_acoustic` ([below](#how-long-a-step-may-be)) the off-centred vertical solve damps some of the motion, and the model does not return this as heat, as it does for the losses of the advection. *Measured*, the energy that changes without
+**Energy that the acoustic sub-steps remove.** With `n_acoustic` ([below](#how-long-a-step-may-be)) the vertical solve damps some of the motion, because it is off-centred: it gives the new values a little more weight than the old ones, which keeps sound from growing. The model does not return the loss as heat, as it does for the losses of the advection. *Measured*, the energy that changes without
 anything stating it, with 4 sub-steps:
 
 | case | step | change | as a rate | explicit step |
@@ -147,10 +147,10 @@ anything stating it, with 4 sub-steps:
 | density current, 400 m, 900 s | 2.4 s | −315 J/m² | −0.35 W/m² | −0.013 W/m² |
 | density current, 200 m, 900 s | 1.2 s | −179 J/m² | −0.20 W/m² | −0.003 W/m² |
 | bubble with prescribed rain, 250 m, 600 s | 1.5 s | −137 J/m² | −0.23 W/m² | −0.003 W/m² |
-| climt's 28 layers, noise of 1 m/s in the wind, cells of 10 km, one day | 60 s | −356 J/m² | −0.004 W/m² | not run |
+| climt's 28 layers, noise of 1 m/s in the wind, cells of 10 km, one day | 60 s | −356 J/m² | −0.004 W/m², mean over the day | not run |
 
 In the dry density current nearly all of it is off-centring: the prototype lost 1.4 J/m² without it, at 400 m. With rain more than half (81 of 137 J/m² in the prototype) stays without off-centring, probably because the sources are held over a longer step; that is a conjecture. The loss with rain halves at half the step.
-**Whether to accept this loss or to return it as heat is not decided.** Mass and water stay exact, and so does the horizontal momentum over flat ground.
+**Whether to accept this loss or to return it as heat is not decided.** Mass and water stay exact. The pressure that drives the sub-steps pushes no net momentum over flat ground, but momentum is not exact over a time step, with the sub-steps or without (see **Momentum** below).
 
 **Entropy.** The motion returns to each layer, as heat, the work that the discrete transport and forces fail to account for, and the face values mix σ. So the
 column sum of mass × σ changes even without a process. *Measured* for the same bubble:
@@ -170,7 +170,8 @@ for spacing in (500., 250.):
 
 The change of mass × σ does not depend on the step and falls about fourfold when the cells are halved (for this bubble; a measurement, not a law).
 
-**Momentum over hills.** Over flat ground the box's horizontal momentum is exact in space. Over hills it changes by the pressure on the ground times the slope of the
+**Momentum.** Over flat ground the box's horizontal momentum is exact in space, but not over a time step: the wind and the mass are stepped separately, so the sum of mass × wind is not kept. *Measured* in a few steps from a rough state over flat ground, it changes by about 10⁻⁴ of the sum of mass × |wind| at most, and by less at shorter steps.
+Over hills it also changes by the pressure on the ground times the slope of the
 ground, which is physical. That pressure is the derivative of the energy with the ground's height. At the first instant, for a state off balance over a 1000 m hill (identity):
 
 ```python
@@ -232,9 +233,9 @@ for name, ny in (("a slice", 1), ("three dimensions", 8)):
 
 So a step can be about 6 s per km of cell width in a slice and 4.4 s per km in three dimensions. To use the sub-steps, hand `split` to `run` or `step` in place of `explicit`; nothing else changes. Without `n_acoustic` the step is the explicit one.
 
-**When to use them.** When the layers are much thinner than the cells are wide. A split step costs two to three explicit ones, and in a slice on climt's layers it is 70 times longer with cells of 1 km and 700 times with cells of 10 km.
+**When to use them.** When the layers are much thinner than the cells are wide. A split step costs 1.5 to 3 explicit ones, and in a slice on climt's layers it is 70 times longer with cells of 1 km and 700 times with cells of 10 km.
 Where layers are as deep as the cells are wide there is less to gain. *Measured* for the density current at 200 m under JAX: 750 split steps took 17.0 s and 3283 explicit ones 25.3 s, so a split step cost 2.9 explicit ones and the run was 1.5 times faster. (Each is the fastest of three
-runs with nothing else of ours running. An earlier pair, on a busier machine, gave 2.3 times faster.) In return the split step loses more energy ([above](#what-is-not-conserved)).
+runs with nothing else of ours running. The ratio varies with the machine's load: in three earlier pairs a split step cost 1.5 to 2.3 explicit ones, and the run was 1.9 to 2.8 times faster.) In return the split step loses more energy ([above](#what-is-not-conserved)).
 
 **When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
 

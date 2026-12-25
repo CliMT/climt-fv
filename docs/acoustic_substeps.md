@@ -146,8 +146,8 @@ show it. Do not take them as steps to use. "Energy lost" is not accounted for by
 
 Mass changes by round-off where there is no rain. A split step with 4 sub-steps costs 1.3 to 1.6 times an explicit one in the larger cases (hill, density current at 200 m).
 
-**In the package** the rows with 4 sub-steps come out the same, to one unit of the last digit shown (`tests/test_dycore_acoustic_gates.py`), but a split step costs more: 2.9 explicit ones for the density current at 200 m (23 against 7.7 ms, the fastest of three runs of each with nothing else of ours running), and 1.9 to 2.8 in earlier runs on a
-busier machine. Why it is more than in the prototype was not looked into. That run is then 1.5 times faster in all; the gain is large only where layers are much thinner than the cells are wide.
+**In the package** the rows with 4 sub-steps come out the same, to one unit of the last digit shown (`tests/test_dycore_acoustic_gates.py`). The cost is less certain. For the density current at 200 m a split step cost 2.9 explicit ones (23 against 7.7 ms, the fastest of three runs of each with nothing else of ours running), and 1.5, 1.9 and 2.3 in three
+earlier pairs of runs. The whole run was 1.5 times faster in the first case and 1.9 to 2.8 times in the others. The ratio varies this much with the machine's load, so these times do not show whether a split step costs more in the package than in the prototype. The gain is large only where layers are much thinner than the cells are wide.
 
 **In the package, waves with 40 layers** and cells of 250 m, which the prototype's table lacks, show the price of a long step. At 1.5 s the errors of T′, u and w are 0.0081, 0.0148 and 0.0441, against 0.0072, 0.0134 and 0.0380 with the explicit step, and T′ falls by only 2.9 from 20 layers. Off-centring makes the error first order in time.
 When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0064, 0.0136 and 0.0373, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0071, 0.0137 and 0.0371. The test uses this step. Its bar for u is 0.01375 and the error 0.01374, so it passes with no margin, and this is not settled.
@@ -171,13 +171,13 @@ The split step loses more energy than the explicit one. In the density current a
 | lost in 900 s, J/m² | 1.4 | 315 | 580 |
 
 so nearly all of it is the off-centring, and it falls with the step (178 J/m² at 1.2 s). It is motion that the implicit solve damps, and the model does not return it as heat, as it does for the advection's losses. In this violent case it is 0.35 W/m²; on climt's layers with
-noise of 1 m/s, 0.26 W/m² at 1 km and 8×10⁻⁴ at 10 km.
+noise of 1 m/s, 0.26 W/m² at 1 km (mean over 12 hours) and 8×10⁻⁴ W/m² at 10 km (mean over 5 days).
 
 With rain 81 of the 137 J/m² are lost without any off-centring. Probably the sources, held over a longer step, are the cause (`vertical_slice.md`); not tested.
 
 Returning the loss as heat looks possible: the trapezoidal rule conserves the quadratic energy of the linear system, so the loss of a sub-step is a sum of squares per layer. Not tried.
 
-**In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. It does not return them as heat, and whether it should is not decided.
+**In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. On climt's layers with cells of 10 km the loss is 356 J/m² in the first day, a mean of 0.004 W/m² over that day. That is about what the prototype lost in 5 days, so nearly all of it goes in the first day. The package does not return the loss as heat, and whether it should is not decided.
 
 ## 6. Not tested
 

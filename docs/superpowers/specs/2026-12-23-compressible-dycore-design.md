@@ -630,7 +630,7 @@ Next: the plan for the package.
 | Growth of Fourier modes | At most 1.6×10⁻⁵ per hour on climt's layers, at 0, 20 and 60 m/s and cells of 1, 10 and 100 km. The extremely uneven layers still grow, 0.10 per hour at rest (strict expected failure). |
 | Benchmarks at about four times the explicit step | Errors, fronts and winds within the bars of the explicit step, but for the waves with 40 layers (below). Hexagons and squares differ by 0.6 %. |
 | Mass and water | Exact to round-off, with sources too. With `limiter="monotone"` a dry end layer stays at 0 in the overturning wind. |
-| Cost | A split step costs 2.9 explicit ones for the density current at 200 m, so that run is 1.5 times faster; the prototype had 1.3 to 1.6. |
+| Cost | For the density current at 200 m a split step cost 2.9 explicit ones with nothing else of ours running, and 1.5 to 2.3 in three earlier pairs of runs, so the run was 1.5 to 2.8 times faster. The ratio varies this much with the machine's load; the prototype had 1.3 to 1.6. |
 
 What departs from the plan:
 - *The waves with 40 layers take 0.75 s, not 1.5 s.* The prototype had not run them. At 1.5 s, stable, the errors of T′, u and w are 0.0081, 0.0148 and 0.0441, beyond the bars of u and w (0.01375 and 0.04), and T′ falls by 2.92 from 20 layers, where the bar is 3: off-centring is first order in time. At 0.75 s every bar holds, but u only just,
@@ -640,7 +640,7 @@ What departs from the plan:
 - *The test of water is stricter:* the plan asked for a tenth of the undershoot without a limiter, and the test asks for none, as with the explicit step.
 - *Gradients:* the test differentiates `step` without `jit`. With it, the backward pass of 2 steps had not compiled after 15 minutes of processor time. The cause was not looked into.
 
-**Open, for the maintainer:** the energy that off-centring removes is stated and bounded by tests, not returned as heat: 0.35 W/m² in the density current at 400 m, 0.004 W/m² on climt's layers with cells of 10 km and noise of 1 m/s. Not built: sub-steps in the hydrostatic model, with rotation or on the sphere.
+**Open, for the maintainer:** the energy that off-centring removes is stated and bounded by tests, not returned as heat: 0.35 W/m² in the density current at 400 m, 0.004 W/m², as a mean over the first day, on climt's layers with cells of 10 km and noise of 1 m/s. Not built: sub-steps in the hydrostatic model, with rotation or on the sphere.
 
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
