@@ -1,6 +1,6 @@
 # A limiter for each tracer, and one that spares smooth peaks: design
 
-Status: draft for Joy's approval. No library code is written.
+Status: approved by Joy on 25 December 2026, with the study of `upwind5` in the dycore as step 4.
 
 ## Why
 
@@ -73,7 +73,8 @@ leading axis of `q`: `limiter=("monotone", "monotone", "colella_sekora")`. One n
   It is static under JAX.
 - The docstring says that tracers whose sum matters must share `monotone` or `None`. The code cannot check this.
 - The dycore's `limiter` acts on entropy and water. It also takes a pair, (entropy, water); one name serves both, as now.
-  Entropy shapes PV and water must not become negative, so they need not be the same. Its default does not change.
+  Entropy shapes PV and water must not become negative, so they need not be the same. Its default, no limiter for either,
+  does not change.
 
 ### The new limiter
 
@@ -152,7 +153,7 @@ and what the examples use.
 1. The new limiter and the choice by tracer in `climt_fv`, with checks 1 to 3. One pull request.
 2. The dycore's pair, agreed with the session that works on the dycore. One pull request.
 3. The runs of checks 4 to 6.
-4. A separate study, if Joy wants it: `upwind5` as the dycore's default.
+4. A study of `upwind5` as the dycore's default, which Joy decides from its numbers.
 
 ## Evidence and sources
 
