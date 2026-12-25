@@ -96,7 +96,9 @@ def _balanced(air, config, planet, column):
 
 
 def step(state, config, params, column, dt):
-    """The :class:`BoxState` after one step of ``dt`` seconds."""
+    """The :class:`BoxState` after one step of ``dt`` seconds. Raises ValueError for a state that is not of
+    ``config``."""
+    _check(state, config)
     planet = air_planet(config.kind, params.planet)
     air = _balanced(state.air, config, planet, column)
     out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params)

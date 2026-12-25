@@ -145,6 +145,14 @@ def test_the_budget_refuses_a_state_that_is_not_of_the_kind(kind):
         box.run(small, config, PARAMS, column, .5, 1)
 
 
+@pytest.mark.parametrize("kind,other", [(kind, other) for kind in KINDS for other in KINDS if other != kind])
+def test_a_step_refuses_a_state_that_is_not_of_the_kind(kind, other):
+    config, column, _ = start(kind)
+    state = start(other)[2]
+    with pytest.raises(ValueError, match=f'kind="{kind}".*water'):
+        box.step(state, config, PARAMS, column, .5)
+
+
 def test_dry_air_in_the_moist_model_is_the_dry_model():
     dry, column, state = start("dry", wind=5.)
     full = box.BoxConfig(dry.dycore, kind="full")
