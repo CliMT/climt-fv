@@ -600,7 +600,8 @@ What departs from the plan or the design:
   run with `centred2`. With the default `upwind3` the same noise reached 0.13 m/s at most in 120 h. The hydrostatic model never grew. The causes are not known and no cure was tried (`docs/vertical_slice.md` §3; a strict expected
   failure in `tests/test_dycore_stability.py`). Until this is settled, a non-hydrostatic box with cells of 2 km or less and a lid above 150 hPa is not known to be safe at rest, and the acoustic sub-steps, which change what damps sound, need the same test.
 - *Correction to the point above, 2026-12-25.* The cause is not the lid but jumps in the thickness of the layers. With the lowest layer split into 4, air at rest moves by itself with the lid at 200 hPa too, and in the hydrostatic model too,
-  at any spacing. Grids refined near the ground, as the GFS has, need a cure (`docs/vertical_slice.md` §3).
+  at any spacing. *Cured the same day:* the force used the plain mean of two layers' pressures at the interface between them; it is now linear in mass, which is exact in balance. What remains is a slow gravity wave below a deep
+  top layer, in the non-hydrostatic model with cells of 2 km or less (`docs/vertical_slice.md` §3).
 - *Two gate checks are strict expected failures and await the maintainer's decision.* (1) |front at 200 m − 15 289 m| < 100 m: the package gives 15 479 m. 15 289 m is
   the prototype's score with momentum faces that hold only the dissipative part of third-order upwind; the two forms give 15 278 and 15 265 m at 50 m
   (`docs/vertical_slice.md` §4). Choices: keep the bar, take another reference, or the dissipative form. (2) The energy not accounted for falls more than fivefold at

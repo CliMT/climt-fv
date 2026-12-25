@@ -2,7 +2,7 @@
 
 `climt_fv.dycore` (experimental) solves the compressible equations for moist air in a box with periodic sides, on flat ground or over hills, under a lid
 of constant pressure. It runs on NumPy or JAX, on squares, hexagons or a slice in x and height, hydrostatic or not. **The box does not rotate:** `Planet` has a rotation rate `omega`, but nothing here reads it.
-**Keep the thickness of the layers even, or change it gently with height:** where it jumps, air at rest can start to move by itself, in the hydrostatic model too ([known limitation](#known-limitation-uneven-layers)).
+**In a non-hydrostatic run with cells of 2 km or less, avoid a very deep top layer:** below one, air at rest can slowly start to move by itself ([known limitation](#known-limitation-a-deep-top-layer)).
 
 **The idea.** One function gives the energy of the air, `energy.total_energy`. The pressure force, the hydrostatic balance and the budgets are differences
 and derivatives of that one function. A process (rain, radiation, drag) does not state a heating. It states what it brings to each layer, mass, water, momentum and
@@ -200,26 +200,22 @@ print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s
 So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
 hydrostatic model (`hydrostatic=True`) has no vertical limit.
 
-## Known limitation: uneven layers
+## Known limitation: a deep top layer
 
-The model should leave air at rest alone. *Measured* for isothermal air over flat ground, it does not always do so when neighbouring layers differ much in thickness, and **the cause is not fully known**:
+The model should leave air at rest alone. *Measured* for isothermal air over flat ground, the hydrostatic model does, with even layers and with layers refined at the ground, in the middle or at the lid. So does the non-hydrostatic model, with one exception:
 
-- **Thin layers near the ground**, in both models and under any lid tried. With 10 layers of equal mass, the lid at 200 hPa and the lowest layer split into 4 of equal depth, noise of 10⁻³ m/s grows by 2.0 (non-hydrostatic) and
-  2.3 (hydrostatic) e-foldings per hour in cells of 1 km. With the default `upwind3` it reaches about 2 m/s within 12 h, with `centred2` more than 50. The hydrostatic rate goes as 1/spacing, so larger cells only delay it: in
-  cells of 20 km the wind reached 2 m/s within 10 days. Splitting the lowest layer in 2 gave no growth.
-- **A deep top layer**, in the non-hydrostatic model with cells of 1 km or less: layers of equal mass with the lid at 20 hPa or higher up (from 50 hPa with 20 layers). Splitting the top layer removes these gravity waves and brings
-  growing sound waves instead, some too fast for the time step to damp.
+- **Gravity waves below a deep top layer**, in cells of 2 km or less. With 10 layers of equal mass and the lid at 10 hPa, noise grows by 0.29 e-foldings per hour in cells of 1 km; with the 28 layers of `climt.get_grid` and the lid at 0.2 hPa, by
+  0.21. **The cause is not fully known.** No time step prevents it. With climt's layers it is gone in cells of 4 km and more, and with the lid at 10 hPa. Runs of 12 h from noise of 10⁻³ m/s stayed below 6×10⁻³ m/s.
 
-**What stayed quiet:** layers of equal mass with the lid at 150 to 400 hPa; layers of equal depth, whose sound waves the default time step damps, with the lid as high as 10 hPa; and 20 layers whose depth changes by 10 % from one to the next.
-The numbers are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` hold three of them.
+The numbers are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` hold these two cases.
 
 ## Scores
 
 Measured, and held by `tests/test_dycore_gates.py`; the tables, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4.
 
-- **Waves** under the lid, against a linear solution: the error of T′ falls 3.3 to 4.1 times per halving of the grid.
+- **Waves** under the lid, against a linear solution: the error of T′ falls 3.4 to 4.0 times per halving of the grid. Most of it with 10 layers is that the waves travel too slowly, by about (m Δz)²/12 for a vertical wavenumber m.
 - **Air at rest over a 1000 m hill** with 10 layers: the largest false wind after 1 and 3 hours is 0.82 and 0.63 m/s hydrostatic, 0.56 and 0.51 m/s not.
-- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 433 m at 400 m spacing and 15 479 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
+- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 420 m at 400 m spacing and 15 478 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
 - **Two checks fail** and are marked as expected failures: the front at 200 m is not within 100 m of the prototype's, and with rain the energy remainder does not fall more than
   fivefold at half the step (it is first order, as above).
 
