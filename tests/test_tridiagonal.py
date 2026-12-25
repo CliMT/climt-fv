@@ -41,6 +41,14 @@ def test_the_corners_are_not_read(shape):
                                   tridiagonal.solve(below, diagonal, above, right))
 
 
+def test_integers_on_the_right_are_not_truncated():
+    below, diagonal, above, _ = random_system((5, 2))
+    right = np.arange(10).reshape(5, 2)
+    x = tridiagonal.solve(below, diagonal, above, right)
+    assert x.dtype == np.float64
+    np.testing.assert_array_equal(x, tridiagonal.solve(below, diagonal, above, right.astype(float)))
+
+
 def test_the_arguments_are_not_changed():
     system = random_system((28, 4, 5))
     before = [a.copy() for a in system]

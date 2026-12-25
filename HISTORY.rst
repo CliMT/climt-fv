@@ -12,8 +12,10 @@ Unreleased
   in the vertical.
 * **Added** — ``column`` of ``dycore.max_stable_dt``. With
   ``DycoreConfig.n_acoustic`` it returns the limit of the step with sub-steps,
-  which the depth of the layers does not enter, and ``dycore.run`` refuses a
-  longer step. Without ``n_acoustic`` nothing changes.
+  and ``dycore.run`` refuses a longer step. The depth of the layers no longer
+  limits sound; it still enters through the exchange of mass between layers,
+  which limits the step more where they are thin. Without ``n_acoustic``
+  nothing changes.
 * **Added** — ``climt_fv.dycore``: ``DycoreConfig.n_acoustic`` (the number of
   acoustic sub-steps in the last stage; ``None``, the default, is the explicit
   step) and ``DycoreConfig.off_centring``, the weight of the new values in

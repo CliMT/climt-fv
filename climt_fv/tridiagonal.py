@@ -19,7 +19,8 @@ def solve(below, diagonal, above, right):
 
 def _loop(below, diagonal, above, right):
     # ratio[k] is the entry above the diagonal of row k, after row k - 1 is eliminated and row k divided by its pivot
-    ratio, x = np.empty_like(right), np.empty_like(right)
+    # float64 whatever the type of ``right``: integers would be truncated
+    ratio, x = np.empty(np.shape(right)), np.empty(np.shape(right))
     for k in range(len(right)):
         pivot = diagonal[k] - (below[k] * ratio[k - 1] if k else 0.)
         ratio[k] = above[k] / pivot

@@ -142,10 +142,11 @@ def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
 
         1 / dt = (c + |wind|) sqrt(sum 1/dx2) / min(n_acoustic, 2.8) + max(|exchange| / mass)
 
-    |wind| is then the largest horizontal component, without w, and neither the depth of the layers nor w limits the
-    step. exchange is the flux of mass between two layers (kg/m2/s) and mass the smaller of theirs: vertical advection
-    stays explicit, and no layer may pass on all its mass in one step. The exchange needs ``column``; None takes each
-    layer's share of the box's mass. Without ``n_acoustic`` ``column`` is not read.
+    |wind| is then the largest horizontal component, without w. The depth of the layers no longer limits sound. It still
+    enters the second term: exchange is the flux of mass between two layers (kg/m2/s) and mass the smaller of theirs,
+    so the term is larger for thinner layers. Vertical advection stays explicit, and the flux through any one interface
+    may not carry a layer's whole mass in one step. Vertical motion enters only here. The exchange needs ``column``;
+    None takes each layer's share of the box's mass. Without ``n_acoustic`` ``column`` is not read.
     """
     xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, *planet)
     depth = state.z[:-1] - state.z[1:]

@@ -11,7 +11,8 @@ the departures y - y*:
 - *mass, entropy and water*: the mass fluxes of the wind's departure, with the face values that F used, and the
   exchange between layers that they need;
 - *entropy*: the heat that these fluxes and this exchange return. It is linear in the wind at rest too: held over a
-  stage with the slow terms, it makes sound grow;
+  stage with the slow terms, it makes sound grow. One part is still held over the stage, the work of the lift when the
+  exchange moves the heights; it is 0 in a balanced column;
 - *heights*: the departure of w, and what the fluxes do to the heights;
 - *w*: the departure of the lift.
 
@@ -88,7 +89,11 @@ def wind_departure(frozen, departure, p, config, planet, column):
 
 
 def _returned_heat(frozen, fluxes, lattice):
-    """The heat (W/m2 per layer) for the work that the departures' ``fluxes`` do and no force pays for."""
+    """The heat (W/m2 per layer) for the work that the departures' ``fluxes`` do and no force pays for.
+
+    The work of the lift in the exchange of heights is not in it: that stays with the stage's heat, and is 0 in a
+    balanced column.
+    """
     parts = frozen.parts
     heat = -motion._by_mass(fluxes.down[1:-1] * parts.unpaid_down, frozen.state.mass)
     for flux, short, shift in zip(fluxes.across, parts.unpaid_along, lattice.shifts):
