@@ -5,32 +5,9 @@ import warnings
 import numpy as np
 import pytest
 
-from climt_fv.benard.physics import (BoxParams, air_planet, evaporation_rate, fall_speed, in_air, saturation,
-                                     saturation_pressure)
-from climt_fv.dycore import DycoreConfig, Planet, balanced_heights, thermo
-from tests.dycore_helpers import rough_state
-
-KINDS = ("dry", "dilute", "full")
-MOIST = ("dilute", "full")
-LATTICES = ("squares", "hexagons")
-SPECIES = {"dry": 0, "dilute": 1, "full": 2}
-PARAMS = BoxParams(Planet.earth(), e_ref=3533., exchange=.01, tau=20., t_rad=200., tau_rad=40 * 86400.,
-                   slab_heat=1e6, t_ground=300.)
-
-
-def make(kind, lattice="squares", params=PARAMS):
-    """(state, column, config) far from balance and saturation."""
-    config = DycoreConfig((6, 8, 8), 2000., lattice=lattice)
-    state, column = rough_state(config, air_planet(kind, params.planet), SPECIES[kind])
-    return state, column, config
-
-
-def diagnostics(state, kind, params=PARAMS):
-    """(depth, p, T) of the layers."""
-    depth = state.z[:-1] - state.z[1:]
-    p, T = thermo.pressure_temperature(state.mass, state.entropy, state.water, depth,
-                                       air_planet(kind, params.planet))
-    return depth, p, T
+from climt_fv.benard.physics import air_planet, evaporation_rate, fall_speed, in_air, saturation, saturation_pressure
+from climt_fv.dycore import balanced_heights, thermo
+from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS, diagnostics, make
 
 
 def all_finite(out, fallen):
@@ -60,7 +37,7 @@ def test_saturation_pressure_obeys_clausius_clapeyron(kind):
 @pytest.mark.parametrize("kind", MOIST)
 def test_saturation_of_ordinary_air(kind):
     state, _, _ = make(kind)
-    _, p, T = diagnostics(state, kind)
+    _, p, T, _ = diagnostics(state, kind)
     planet = PARAMS.planet
     R = thermo.mixture(state.mass, state.water, planet)[0] if kind == "full" else planet.r_dry
     np.testing.assert_allclose(saturation(p, T, state.mass, state.water, kind, PARAMS),
@@ -71,7 +48,7 @@ def boiling(kind, params):
     """(state, column, config) of air at 320 K in balance, which boils at every level for e_ref = 1e6 Pa."""
     state, column, config = make(kind)
     planet = air_planet(kind, params.planet)
-    _, p, _ = diagnostics(state, kind)
+    _, p, _, _ = diagnostics(state, kind)
     entropy = state.mass * thermo.sigma(320., p, state.mass, state.water, planet)
     z = balanced_heights(state.mass, entropy, state.water, 0., planet, column)
     return state._replace(entropy=entropy, z=z), column, config
@@ -81,7 +58,7 @@ def boiling(kind, params):
 def test_boiling_air_saturates_at_one(kind):
     params = PARAMS._replace(e_ref=1e6)
     state, _, config = boiling(kind, params)
-    _, p, T = diagnostics(state, kind, params)
+    _, p, T, _ = diagnostics(state, kind, params)
     assert np.all(saturation_pressure(T, kind, params) >= p)
     assert np.all(saturation(p, T, state.mass, state.water, kind, params) == 1.)
     out, fallen = in_air(state, kind, config, params)
@@ -163,7 +140,7 @@ def test_dilute_rain_has_no_weight(lattice):
     out, fallen = in_air(state, "dilute", config, PARAMS)
     assert set(out) == {"radiation", "condensation"}
     one = out["condensation"]
-    _, p, T = diagnostics(state, "dilute")
+    _, p, T, _ = diagnostics(state, "dilute")
     q_s = saturation(p, T, state.mass, state.water, "dilute", PARAMS)
     rate = state.mass * np.maximum(state.water[0] / state.mass - q_s, 0.) / PARAMS.tau
     assert rate.max() > 0.
@@ -182,7 +159,7 @@ def test_condensation_moves_no_energy_and_no_mass(lattice):
     state, _, config = make("full", lattice)
     out, _ = in_air(state, "full", config, PARAMS)
     one = out["condensation"]
-    _, p, T = diagnostics(state, "full")
+    _, p, T, _ = diagnostics(state, "full")
     q_s = saturation(p, T, state.mass, state.water, "full", PARAMS)
     rate = state.mass * np.maximum(state.water[0] / state.mass - q_s, 0.) / PARAMS.tau
     assert rate.max() > 0.
@@ -199,7 +176,7 @@ def test_rain_never_evaporates_faster_than_tau():
     out, _ = in_air(state, "full", config, params)
     back = out["rain evaporating"].water[0]
     np.testing.assert_array_equal(out["rain evaporating"].water[1], -back)
-    depth, p, T = diagnostics(state, "full")
+    depth, p, T, _ = diagnostics(state, "full")
     planet = params.planet
     R, _ = thermo.mixture(state.mass, state.water, planet)
     e_s = saturation_pressure(T, "full", params)
@@ -242,8 +219,7 @@ def test_what_falls_out_reaches_the_ground(lattice):
 def test_radiation_relaxes_the_temperature(kind):
     state, _, config = make(kind)
     out, fallen = in_air(state, kind, config, PARAMS)
-    _, _, T = diagnostics(state, kind)
-    _, cp = thermo.mixture(state.mass, state.water, air_planet(kind, PARAMS.planet))
+    _, _, T, cp = diagnostics(state, kind)
     one = out["radiation"]
     np.testing.assert_allclose(one.energy, -state.mass * cp * (T - PARAMS.t_rad) / PARAMS.tau_rad, rtol=1e-14)
     assert np.all(one.mass == 0.) and all(np.all(w == 0.) for w in one.water)

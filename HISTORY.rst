@@ -196,6 +196,9 @@ Unreleased
   ground and the lid.
 * **Added** — ``climt_fv.dycore`` exports ``ahead``, ``behind`` and the module
   ``energy``.
+* **Added** — ``climt_fv.benard.box``, the compressible Bénard box: ``BoxConfig``,
+  ``BoxState``, ``Ledger``, ``step``, ``run``, ``max_stable_dt`` and ``budget``.
+  ``climt_fv.benard`` exports the module ``box`` and ``BoxParams``.
 
 0.2.0
 -----

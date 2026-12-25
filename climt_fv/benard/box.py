@@ -1,0 +1,252 @@
+"""The compressible Rayleigh-Bénard box: air on the dycore, a slab under it and a ledger of what came and went.
+
+A step evaluates the processes of :mod:`climt_fv.benard.physics` once, at its start, and holds them through the
+dycore's step; the slab and the ledger go forward with the same rates. Arrays are (level, y, x), level 0 at the top, as
+in the dycore (the Boussinesq model has level 0 at the bottom).
+"""
+
+from dataclasses import dataclass
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from climt_fv import driver, dycore
+from climt_fv.benard.physics import _SURFACES, Slab, air_planet, fall_speed, physics
+from climt_fv.dycore import DycoreConfig, DycoreState, namespace
+
+# Each kind of air and the waters it has.
+_WATERS = {"dry": (), "dilute": ("vapour",), "full": ("vapour", "rain")}
+# Rate x dt of viscosity on the fastest mode must not exceed this.
+_DECAY_LIMIT = 2.5
+
+
+@dataclass(frozen=True)
+class BoxConfig:
+    """Grid and switches of the box; hashable, so static under ``jit``.
+
+    ``kind`` is "dry", "dilute" or "full" (see :mod:`climt_fv.benard.physics`) and ``surface`` "slab", "fixed" or, for
+    dry air only, "plates". ``entropy`` is not there yet.
+    """
+
+    dycore: DycoreConfig
+    kind: str = "dry"
+    surface: str = "slab"
+    entropy: bool = False
+
+    def __post_init__(self):
+        if self.kind not in _WATERS:
+            raise ValueError(f"kind must be one of {tuple(_WATERS)}, got {self.kind!r}")
+        if self.surface not in _SURFACES:
+            raise ValueError(f"surface must be one of {_SURFACES}, got {self.surface!r}")
+        if self.surface == "plates" and self.kind != "dry":
+            raise ValueError(f'surface="plates" is for dry air only, got kind={self.kind!r}; use "slab" or "fixed"')
+        if self.entropy:
+            raise NotImplementedError("entropy: the entropy budget of the box is not written yet; use entropy=False")
+
+
+class Ledger(NamedTuple):
+    """Time integrals of box means, per unit area; what comes into the air is positive."""
+
+    radiation: Any          # J/m2
+    lid_heat: Any           # J/m2
+    rain: Any               # kg/m2, into the ground
+    evaporation: Any        # kg/m2
+    returned: Any           # J/m2, the heat ``dycore.step`` returns, already in the air's energy
+    entropy: Any            # ()
+
+
+class BoxState(NamedTuple):
+    """The air, the slab under it and the ledger; traced under JAX."""
+
+    air: DycoreState
+    slab: Slab
+    ledger: Ledger
+
+
+def _check(state, config):
+    """Raise ValueError unless ``state`` has the waters of ``config.kind`` and the shapes of ``config.dycore``.
+    Reads shapes only, so tracers pass."""
+    air, slab = state.air, state.slab
+    waters = _WATERS[config.kind]
+    if len(air.water) != len(waters):
+        raise ValueError(f'kind="{config.kind}" needs {len(waters)} waters in state.air.water '
+                         f"({', '.join(waters) or 'none'}), but the state has {len(air.water)}")
+    nz, ny, nx = config.dycore.shape
+    winds = len(config.dycore.geometry.shifts)
+    if len(air.wind) != winds:
+        raise ValueError(f"state.air.wind has {len(air.wind)} components, but the lattice needs {winds}")
+    layers = [("mass", air.mass), ("entropy", air.entropy), ("w", air.w),
+              *((f"wind[{i}]", u) for i, u in enumerate(air.wind)),
+              *((f"water[{i}]", m) for i, m in enumerate(air.water))]
+    fields = [(f"air.{name}", field, (nz, ny, nx)) for name, field in layers]
+    fields += [("air.z", air.z, (nz + 1, ny, nx)), ("slab.energy", slab.energy, (ny, nx)),
+               ("slab.water", slab.water, (ny, nx))]
+    for name, field, shape in fields:
+        if np.shape(field) != shape:
+            raise ValueError(f"state.{name} has shape {np.shape(field)}, but config.dycore.shape = "
+                             f"{config.dycore.shape} needs {shape}")
+
+
+def _balanced(air, config, planet, column):
+    """``air`` with z in hydrostatic balance and w 0 if the run is hydrostatic, else ``air``."""
+    if not config.dycore.hydrostatic:
+        return air
+    z = dycore.balanced_heights(air.mass, air.entropy, air.water, air.z[-1], planet, column)
+    return air._replace(z=z, w=0 * air.w)
+
+
+def step(state, config, params, column, dt):
+    """The :class:`BoxState` after one step of ``dt`` seconds."""
+    planet = air_planet(config.kind, params.planet)
+    air = _balanced(state.air, config, planet, column)
+    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params)
+    xp = namespace(air.mass, air.entropy, *ground)
+    air, returned = dycore.step(air, config.dycore, planet, column, dt, dycore.sources.add(*out.values()))
+    slab = Slab(state.slab.energy + dt * ground.energy, state.slab.water + dt * ground.water)
+    brought = (xp.mean(xp.sum(out["radiation"].energy, axis=0)), xp.mean(ground.lid_heat), xp.mean(ground.rain),
+               xp.mean(ground.evaporation), returned)
+    ledger = Ledger(*(total + dt * rate for total, rate in zip(state.ledger[:-1], brought)), state.ledger.entropy)
+    return BoxState(air, slab, ledger)
+
+
+def _fall_rate(air):
+    """The largest fall speed over depth (1/s) of the rain; 0 without rain, and for air without rain."""
+    xp = namespace(air.mass, *air.water, air.z)
+    if len(air.water) < 2:
+        return xp.zeros(())
+    depth = air.z[:-1] - air.z[1:]
+    rain = air.water[1]
+    return xp.max(xp.where(rain > 0, fall_speed(rain / depth, air.mass / depth) / depth, 0.))
+
+
+def _limits(air, config, params):
+    """The longest steps (s), keyed by what sets them; ``air`` is balanced if the run is hydrostatic."""
+    planet = air_planet(config.kind, params.planet)
+    xp = namespace(air.mass, air.entropy, *air.water, air.z, *params, *params.planet)
+    limits = {"sound (max_stable_dt of the dycore)":
+              dycore.max_stable_dt(air, config.dycore, planet, safety=1.)}
+    if config.kind != "dry":
+        limits["tau, the condensation time"] = params.tau
+    if config.kind == "full":
+        rate = _fall_rate(air)
+        limits["depth over fall speed of the rain"] = xp.where(rate > 0, 1 / xp.where(rate > 0, rate, 1.), np.inf)
+    if config.surface == "plates":
+        depth = air.z[:-1] - air.z[1:]
+        nu = params.viscosity / xp.min(air.mass / depth)
+        lattice = config.dycore.geometry
+        # A quarter of the largest eigenvalue of the lattice's Laplacian, as in dycore.max_stable_dt.
+        horizontal = lattice.per_area / lattice.distance * {1: 4., 2: 8., 3: 9.}[len(lattice.shifts)] / 4
+        decay = 4 * nu * (horizontal + 1 / xp.min(depth)**2)
+        limits["viscosity"] = xp.where(decay > 0, _DECAY_LIMIT / xp.where(decay > 0, decay, 1.), np.inf)
+    return limits
+
+
+def max_stable_dt(state, config, params, column, *, safety=0.8):
+    """``safety`` times the smallest of the limits on ``dt`` (s), at ``state``:
+
+    - that of sound, ``dycore.max_stable_dt``;
+    - with water, the condensation time ``tau``;
+    - with rain that falls ("full"), the time it takes to fall through a layer;
+    - between plates, 2.5 / (4 nu (sum 1/dx2 + 1/dz2)) of viscosity, nu the largest ``viscosity`` over density.
+
+    A hydrostatic run is taken at balanced heights. An estimate, not a guarantee. Under JAX the result may be a tracer.
+
+    The viscous limit is too long where it is the smallest: conduction and viscosity are held over a step, and without
+    hydrostatic balance heat diffuses 1.4/prandtl times as fast as momentum. Runs between plates with prandtl 0.7 to 1
+    blew up at 0.5 to 0.9 of it; take ``safety`` below 0.5 prandtl there.
+    """
+    _check(state, config)
+    air = _balanced(state.air, config, air_planet(config.kind, params.planet), column)
+    limits = list(_limits(air, config, params).values())
+    xp = namespace(*limits)
+    return safety * xp.min(xp.stack([xp.asarray(limit) for limit in limits]))
+
+
+def _number(x):
+    """``x`` for a message; a tracer of jax.grad can be compared but not converted."""
+    try:
+        return f"{float(x):.6g}"
+    except TypeError:
+        return "(traced)"
+
+
+def _run_step(state, t, dt, traced, static):
+    """``step`` in the form ``climt_fv.driver.run`` calls it."""
+    return step(state, *static, *traced, dt), ()
+
+
+def _health(xp, state):
+    """(whether all fields are finite and every layer has mass and depth, the largest fall speed over depth)."""
+    air = state.air
+    healthy = xp.all(air.mass > 0) & xp.all(air.z[:-1] - air.z[1:] > 0)
+    for field in (*air.wind, air.mass, air.entropy, *air.water, air.z, air.w, *state.slab):
+        healthy = healthy & xp.all(xp.isfinite(field))
+    return healthy, _fall_rate(air)
+
+
+def _guard(n, dt, healthy, fall_rate):
+    if not bool(healthy):
+        if n == 0:
+            raise FloatingPointError("step 0: the initial state has a field that is not finite, or a layer without "
+                                     "mass or depth: correct the state.")
+        raise FloatingPointError(f"step {n}: a field is no longer finite, or a layer has no mass or no depth "
+                                 f"(t = {_number(n * dt)} s); reduce dt, now {_number(dt)} s.")
+    if bool(fall_rate * dt > 1):
+        raise FloatingPointError(f"step {n}: the rain's fall speed crosses {_number(fall_rate * dt)} layers in a step "
+                                 f"(t = {_number(n * dt)} s); reduce dt, now {_number(dt)} s, below "
+                                 f"{_number(1 / fall_rate)} s.")
+
+
+def run(state, config, params, column, dt, nsteps, *, save_every=None, check_every=200):
+    """``nsteps`` steps of ``dt`` seconds from ``state``, as a ``climt_fv.driver.RunResult``: ``state``, the final one,
+    and ``snapshots``, the states after every ``save_every`` steps, stacked. ``flux`` is empty.
+
+    A NumPy state runs a Python loop, a JAX state a jitted scan; ``config`` is compiled in, and runs that differ only
+    in ``params``, ``column`` or ``dt`` share the compiled code.
+
+    Raises ValueError before stepping for a state that is not of ``config``, unless 0 < ``dt``, or for a ``dt`` above a
+    limit of ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every
+    ``check_every`` steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer
+    in a step.
+    """
+    driver.check_schedule(nsteps, save_every, check_every)
+    _check(state, config)
+    if not dt > 0:
+        raise ValueError(f"dt must be > 0, got {_number(dt)}")
+    state = state._replace(air=_balanced(state.air, config, air_planet(config.kind, params.planet), column))
+    limits = _limits(state.air, config, params)
+    exceeded = {name: limit for name, limit in limits.items() if dt > limit}
+    if exceeded:
+        named = "; ".join(f"the limit of {name} = {_number(limit)} s" for name, limit in exceeded.items())
+        raise ValueError(f"dt = {_number(dt)} s exceeds {named}; use max_stable_dt(state, config, params, column)")
+    return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=(params, column),
+                      static=(config,), save_every=save_every, check_every=check_every)
+
+
+def budget(before, after, config, params, column, time):
+    """What is not accounted for between two states of a run, ``time`` seconds apart: {"energy": W/m2, "mass": kg/m2,
+    "water": kg/m2}, box means of air and slab.
+
+    ``energy`` is the change of the energy of air and slab less the radiation and lid heat of the ledger, over
+    ``time``: the error of the time step. A dilute vapour counts ``latent_ref`` per kg of it in the energy, and dilute
+    water has no weight, so none in ``mass``. ``mass`` and ``water`` are round-off.
+    """
+    _check(before, config)
+    _check(after, config)
+    planet = air_planet(config.kind, params.planet)
+
+    def held(state):
+        air = _balanced(state.air, config, planet, column)
+        total = dycore.totals(air, config.dycore, planet, column)
+        xp = namespace(air.mass, *state.slab)
+        energy = total.energy + xp.mean(state.slab.energy)
+        if config.kind == "dilute":
+            energy = energy + params.planet.latent_ref * total.water[0]
+        slab_water = xp.mean(state.slab.water)
+        mass = total.mass + (slab_water if config.kind == "full" else 0.)
+        return energy, mass, sum(total.water) + slab_water
+
+    energy, mass, water = (b - a for a, b in zip(held(before), held(after)))
+    supplied = (after.ledger.radiation - before.ledger.radiation
+                + after.ledger.lid_heat - before.ledger.lid_heat)
+    return {"energy": (energy - supplied) / time, "mass": mass, "water": water}

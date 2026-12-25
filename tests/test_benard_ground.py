@@ -1,28 +1,21 @@
 """The ground under the compressible Bénard box: a slab, a fixed ground or plates."""
 
+import functools
+
 import numpy as np
 import pytest
 
-from climt_fv.benard.physics import (BoxParams, Ground, Slab, air_planet, in_air, physics, saturation_pressure,
-                                     slab_at, slab_temperature)
-from climt_fv.dycore import (DycoreConfig, Planet, Sources, behind, energy, sources, tendency, thermo)
-from tests.dycore_helpers import resting_state, rough_state
+from climt_fv.benard.physics import (Ground, Slab, air_planet, in_air, physics, saturation_pressure, slab_at,
+                                     slab_temperature)
+from climt_fv.dycore import DycoreConfig, Sources, behind, energy, sources, tendency, thermo
+from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS as BOX_PARAMS, SPECIES, diagnostics
+from tests.benard_box_helpers import make as make_air
+from tests.dycore_helpers import resting_state
 
-KINDS = ("dry", "dilute", "full")
-MOIST = ("dilute", "full")
-LATTICES = ("squares", "hexagons")
-SPECIES = {"dry": 0, "dilute": 1, "full": 2}
 # (kind, surface): plates are for dry air only.
 CASES = [(kind, surface) for kind in KINDS for surface in ("slab", "fixed")] + [("dry", "plates")]
-PARAMS = BoxParams(Planet.earth(), e_ref=3533., exchange=.01, tau=20., t_rad=200., tau_rad=40 * 86400.,
-                   slab_heat=1e6, t_ground=300., viscosity=10., prandtl=.7, t_lid=230.)
-
-
-def make(kind, lattice="squares", hydrostatic=False, params=PARAMS):
-    """(state, column, config) far from balance and saturation."""
-    config = DycoreConfig((6, 8, 8), 2000., lattice=lattice, hydrostatic=hydrostatic)
-    state, column = rough_state(config, air_planet(kind, params.planet), SPECIES[kind])
-    return state, column, config
+PARAMS = BOX_PARAMS._replace(viscosity=10., prandtl=.7, t_lid=230.)
+make = functools.partial(make_air, params=PARAMS)
 
 
 def rough_slab(state, kind, water=None, params=PARAMS):
@@ -31,14 +24,6 @@ def rough_slab(state, kind, water=None, params=PARAMS):
     if water is None:
         water = np.full_like(T, 0. if kind == "dry" else 100.)
     return slab_at(T, water, kind, params)
-
-
-def diagnostics(state, kind, params=PARAMS):
-    """(depth, p, T, cp) of the layers."""
-    planet = air_planet(kind, params.planet)
-    depth = state.z[:-1] - state.z[1:]
-    p, T = thermo.pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
-    return depth, p, T, thermo.mixture(state.mass, state.water, planet)[1]
 
 
 def vapour_pressure(state, kind, params=PARAMS):
