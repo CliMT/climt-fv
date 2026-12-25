@@ -10,8 +10,8 @@ in space to round-off, for any face values:
   do work that no other term pays for. That work goes back to the layers beside it as heat.
 
 What does not hold: energy is exact in space only, not over a finite time step. The heat and the mixing by the face
-values change the entropy. Water can become slightly negative: anywhere without a limiter or with "colella_sekora",
-with "monotone" in the layers next to the lid and the ground. Equation set, section 6;
+values change the entropy. Water can become slightly negative without a limiter or with "colella_sekora"; with
+"monotone" it can pass its largest value in the layers next to the lid and the ground. Equation set, section 6;
 docs/vertical_slice.md, sections 2 and 3.
 
 Fluxes are positive ahead and downward. "Interfaces" are the nz + 1 of the column, or without the ground nz.
@@ -91,16 +91,16 @@ def _by_mass(heat, mass):
     return (per_mass[1:] + per_mass[:-1]) * mass
 
 
-def _transport(total, mass, fluxes, config, limiter, depth=None):
+def _transport(total, mass, fluxes, config, limiter, depth=None, *, positive_ends=False):
     """The :class:`_Carried` of ``total`` (entropy or a water); its face values are the ones the force must use.
 
     With the ``depth`` of the layers (m) the values between them are those at the interfaces' height; without, the
-    layers count as evenly spaced.
+    layers count as evenly spaced. ``positive_ends`` is that of ``level_value``.
     """
     c, scheme = total / mass, config.scalar_scheme
     lattice = config.geometry
     faces = tuple(face_value(c, f, shift, scheme, limiter) for f, shift in zip(fluxes.across, lattice.shifts))
-    levels = level_value(c, fluxes.down[1:-1], scheme, limiter)
+    levels = level_value(c, fluxes.down[1:-1], scheme, limiter, positive_ends=positive_ends)
     if depth is not None:
         levels = _by_height(levels, c, depth, limiter)
     down = fluxes.down * with_ends(levels)
@@ -283,7 +283,8 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     for_entropy, for_water = config.limiters
     depth = state.z[:-1] - state.z[1:]
     carried = [_transport(state.entropy, state.mass, fluxes, config, for_entropy, depth)]
-    carried += [_transport(water, state.mass, fluxes, config, for_water) for water in state.water]
+    carried += [_transport(water, state.mass, fluxes, config, for_water, positive_ends=for_water is not None)
+                for water in state.water]
     p, T = pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
 
     along, between = _workless_force(state, slopes, carried, config)

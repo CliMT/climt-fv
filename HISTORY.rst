@@ -21,6 +21,9 @@ Unreleased
   such as ``("colella_sekora", "monotone")``: one limiter for entropy and one
   for water. ``DycoreConfig.limiters`` gives the pair. The default stays
   ``None``, no limiter for either.
+* **Changed** — ``climt_fv.dycore``: with a limiter for water, the layers next to
+  the lid and the ground no longer become negative with ``"monotone"``.
+  Without one nothing changes.
 * **Added** — ``scripts/experiments/dycore_schemes.py`` scores a scheme and a
   limiter in the dycore on waves, air at rest over a hill, a cold front, a warm
   bubble and noise.

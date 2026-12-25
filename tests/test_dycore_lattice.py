@@ -111,6 +111,21 @@ def test_level_values_are_second_order_next_to_the_lid_and_the_ground(scheme, si
         assert coarse[k] / fine[k] > 3.5
 
 
+@pytest.mark.parametrize("limiter", LIMITERS[1:])
+@pytest.mark.parametrize("sign", (1, -1))
+def test_positive_ends_change_only_the_end_layers_where_they_would_be_negative(limiter, sign):
+    rng = np.random.default_rng(3)
+    c, flux = rng.random((9, 4, 5)) * (rng.random((9, 4, 5)) > .4), sign * np.ones((8, 4, 5))
+    plain = level_value(c, flux, "upwind3", limiter)
+    positive = level_value(c, flux, "upwind3", limiter, positive_ends=True)
+    end = 0 if sign > 0 else -1                                 # the end layer whose own value leaves it
+    np.testing.assert_array_equal(np.delete(positive, end, 0), np.delete(plain, end, 0))
+    assert np.all(positive[end][c[end] == 0] == 0) and np.any(plain[end][c[end] == 0] != 0)
+    line = 3. + np.arange(9.)[:, None, None] * np.ones((1, 4, 5))
+    np.testing.assert_array_equal(level_value(line, flux, "upwind3", limiter, positive_ends=True),
+                                  level_value(line, flux, "upwind3", limiter))
+
+
 def test_ends_are_zero():
     c = np.ones((3, 2, 4))
     value = with_ends(c)
