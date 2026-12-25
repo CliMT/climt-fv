@@ -10,6 +10,7 @@ over a step (``model.step``). ``-s`` shows the scores.
 
 import functools
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -32,16 +33,19 @@ def _to_jax(tree):
     return tree_map(jnp.asarray, tree)
 
 
-def _steps(state, config, planet, duration):
-    """(dt, n): the longest step of ``max_stable_dt`` that reaches ``duration`` s in a whole number."""
-    n = int(np.ceil(duration / max_stable_dt(state, config, planet)))
+def _steps(state, config, planet, duration, column=None, dt=None):
+    """(dt, n): the longest step, at most ``dt`` or else that of ``max_stable_dt``, that reaches ``duration`` s in a
+    whole number. ``column`` is for the limit of a step with acoustic sub-steps."""
+    if dt is None:
+        dt = max_stable_dt(state, config, planet, column=column)
+    n = int(np.ceil(duration / dt - 1e-9))
     return duration / n, n
 
 
-def _advance(case, duration, processes=None):
-    """(state, dt, n): the case's state after ``duration`` s, under JAX."""
+def _advance(case, duration, processes=None, dt=None):
+    """(state, dt, n): the case's state after ``duration`` s, under JAX, in steps as ``_steps`` has them."""
     config, planet, column, state = case
-    dt, n = _steps(state, config, planet, duration)
+    dt, n = _steps(state, config, planet, duration, column, dt)
     start = time.perf_counter()
     end = run(_to_jax(state), config, planet, column, dt, n, processes=processes).state
     end.mass.block_until_ready()
@@ -60,29 +64,36 @@ WAVE_BARS = {True: {10: (.14, .17125), 20: (.0375, .0525), 40: (.009375, .01375)
              False: {10: (.10625, .14375, .34375), 20: (.0325, .05, .145), 40: (.008875, .01375, .04)}}
 
 
+def _wave_errors(end, case, hydrostatic):
+    """rms error over rms value of T', u and, non-hydrostatic, w of the waves after 1200 s."""
+    from tests.reference import linear_waves as W
+
+    config, planet, column, _ = case
+    nz, _, nx = config.shape
+    depth = planet.r_dry * 250. / planet.g0 * np.log(1e5 / column.p_top)
+    z = np.linspace(depth, 0, nz + 1)
+
+    def exact(heights):
+        return W.solve(W.bubble, 1.6e5, 1200., heights, nx, hydrostatic=hydrostatic, wind=20., n=32)
+
+    T_r, u_r, _ = exact(.5 * (z[1:] + z[:-1]))
+    pairs = [(np.asarray(_temperature(end, planet)[1])[:, 0] - 250., T_r),
+             (np.asarray(end.wind[0])[:, 0] - 20., u_r)]
+    if not hydrostatic:
+        pairs.append((np.asarray(end.w)[:, 0], exact(z[:-1])[2]))
+    return [float(np.sqrt(((a - r)**2).mean() / (r**2).mean())) for a, r in pairs]
+
+
 @pytest.mark.parametrize("hydrostatic", (False, True))
 def test_waves_converge(hydrostatic):
     pytest.importorskip("scipy")
-    from tests.reference import linear_waves as W
 
     errors = []
     for nz in (10, 20, 40):
         case = wave(nz, hydrostatic)
-        config, planet, column, state = case
         end, _, _ = _advance(case, 1200.)
-        nx = config.shape[2]
-        depth = planet.r_dry * 250. / planet.g0 * np.log(1e5 / column.p_top)
-        z = np.linspace(depth, 0, nz + 1)
-
-        def exact(heights):
-            return W.solve(W.bubble, 1.6e5, 1200., heights, nx, hydrostatic=hydrostatic, wind=20., n=32)
-
-        T_r, u_r, _ = exact(.5 * (z[1:] + z[:-1]))
-        pairs = [(np.asarray(_temperature(end, planet)[1])[:, 0] - 250., T_r),
-                 (np.asarray(end.wind[0])[:, 0] - 20., u_r)]
-        if not hydrostatic:
-            pairs.append((np.asarray(end.w)[:, 0], exact(z[:-1])[2]))
-        errors.append([float(np.sqrt(((a - r)**2).mean() / (r**2).mean())) for a, r in pairs])
+        nx = case[0].shape[2]
+        errors.append(_wave_errors(end, case, hydrostatic))
         print(f"waves {'' if hydrostatic else 'non'}hydrostatic {nz}x{nx}: rms error T', u, w = "
               + ", ".join(f"{e:.4f}" for e in errors[-1]))
     for nz, got in zip((10, 20, 40), errors):
@@ -105,16 +116,21 @@ def test_rest_for_three_hours(hydrostatic):
     assert last < 1.2 * first
 
 
+def _current_scores(end, start, config, planet):
+    """(front in m, lowest theta' and largest asymmetry in K, relative change of mass) of the density current."""
+    p, T = _temperature(end, planet)
+    theta = np.asarray(T * (p / planet.p_ref)**(-planet.r_dry / planet.cp_dry)) - 300.
+    return (front(end, config, planet), float(theta.min()), float(np.abs(theta - theta[:, :, ::-1]).max()),
+            float(end.mass.sum()) / start.mass.sum() - 1)
+
+
 @functools.lru_cache(maxsize=None)
 def _density_current(spacing):
     """(front in m, lowest theta' and largest asymmetry in K, relative change of mass) after 900 s; run once."""
     case = density_current(spacing)
     config, planet, column, state = case
     end, _, _ = _advance(case, 900., diffusion(75.))
-    p, T = _temperature(end, planet)
-    theta = np.asarray(T * (p / planet.p_ref)**(-planet.r_dry / planet.cp_dry)) - 300.
-    scores = (front(end, config, planet), float(theta.min()), float(np.abs(theta - theta[:, :, ::-1]).max()),
-              float(end.mass.sum()) / state.mass.sum() - 1)
+    scores = _current_scores(end, state, config, planet)
     print("density current {:.0f} m: front {:.0f} m, lowest theta' {:.2f} K, asymmetry {:.1e} K, mass {:.1e}"
           .format(spacing, *scores))
     return scores
@@ -135,40 +151,61 @@ def test_density_current_front_has_not_moved(spacing, position):
     assert abs(_density_current(spacing)[0] - position) < 20
 
 
+def _stating(config, planet, column, processes):
+    """A jitted ``advance(state, dt) -> (state, power)``: a step with the sources of ``processes``, and the energy
+    that they state, W/m2."""
+    @jax.jit
+    def advance(state, dt):
+        sources = processes(state, 0., config, planet, column)
+        new, _ = step(state, config, planet, column, dt, sources)
+        return new, jnp.mean(jnp.sum(sources.energy, axis=0))
+
+    return advance
+
+
+def _accounted(advance, start, duration, steps):
+    """(state, stated): ``steps`` of ``advance`` over ``duration`` s, and the integrated stated energy in J/m2."""
+    end, stated = start, 0.
+    for _ in range(steps):
+        end, power = advance(end, duration / steps)
+        stated = stated + power * duration / steps
+    return end, stated
+
+
+def _rain_rate(config, state):
+    """A rate of condensation of 1e-3 kg/m2/s per layer, 1 to 3 km up in the middle 4 km of the bubble."""
+    nx = config.shape[2]
+    height = np.asarray(.5 * (state.z[1:] + state.z[:-1]))
+    x = (np.arange(nx) + .5) * config.spacing - .5 * nx * config.spacing
+    return jnp.asarray(np.where((height > 1000.) & (height < 3000.) & (np.abs(x) < 2000.), 1e-3, 0.))
+
+
 @functools.lru_cache(maxsize=None)
-def _condensation(treatment):
-    """(unaccounted, budgets) of the bubble with a fixed rate of condensation for 600 s, at dt and dt / 2; run once.
+def _condensation(treatment, n_acoustic=None, dt=None):
+    """(unaccounted, budgets, largest w) of the bubble with a fixed rate of condensation for 600 s, at dt and dt / 2;
+    run once. ``n_acoustic`` and ``dt`` are for a run with acoustic sub-steps; the w, in m/s, is that at dt.
 
     ``unaccounted`` (J/m2) is the change of total energy less the integrated stated energies; ``budgets`` holds, for
     mass and vapour at both steps, (mass lost less the integrated sink, mass of the column) in kg/m2.
     """
     config, planet, column, state = bubble(250., humidity=.01)
-    nz, _, nx = config.shape
-    height = np.asarray(.5 * (state.z[1:] + state.z[:-1]))
-    x = (np.arange(nx) + .5) * config.spacing - .5 * nx * config.spacing
-    rate = jnp.asarray(np.where((height > 1000.) & (height < 3000.) & (np.abs(x) < 2000.), 1e-3, 0.))
+    config = replace(config, n_acoustic=n_acoustic)
+    rate = _rain_rate(config, state)
     duration = 600.
     start = _to_jax(state)
     sink = float(jnp.mean(jnp.sum(rate, axis=0))) * duration
 
-    def processes(state, t):
+    def processes(state, t, config, planet, column):
         if treatment is raining_out:
             return raining_out(rate, state, config, planet)[0]
         return leaving(rate, state, config, planet)
 
-    @jax.jit
-    def advance(state, dt):
-        sources = processes(state, 0.)
-        new, _ = step(state, config, planet, column, dt, sources)
-        return new, jnp.mean(jnp.sum(sources.energy, axis=0))
-
-    dt, n = _steps(state, config, planet, duration)
-    unaccounted, budgets = [], []
+    advance = _stating(config, planet, column, processes)
+    dt, n = _steps(state, config, planet, duration, column, dt)
+    unaccounted, budgets, largest = [], [], []
     for steps in (n, 2 * n):
-        end, stated = start, 0.
-        for _ in range(steps):
-            end, power = advance(end, duration / steps)
-            stated = stated + power * duration / steps
+        end, stated = _accounted(advance, start, duration, steps)
+        largest.append(float(end.w.max()))
         before, after = (total_energy(s, config, planet, column) for s in (start, end))
         unaccounted.append(float(after - before - stated))
         for got, was in ((end.mass, start.mass), (end.water[0], start.water[0])):
@@ -177,23 +214,27 @@ def _condensation(treatment):
         print(f"{treatment.__name__}, {steps} steps: sink {sink:.6f} kg/m2, mass lost - sink "
               f"{float(jnp.mean(jnp.sum(start.mass - end.mass, axis=0))) - sink:.1e}, stated {float(stated):.6e} J/m2, "
               f"unaccounted {unaccounted[-1]:.6e} J/m2")
-    return unaccounted, budgets
+    return unaccounted, budgets, largest[0]
 
 
 @pytest.mark.parametrize("treatment", (raining_out, leaving))
 def test_prescribed_condensation_closes_the_budgets(treatment):
-    unaccounted, budgets = _condensation(treatment)
+    unaccounted, budgets, _ = _condensation(treatment)
     for error, column_mass in budgets:
         assert abs(error) < 1e-12 * column_mass     # relative to the column's mass, not the sink: round-off
     assert abs(unaccounted[0]) > 2 * abs(unaccounted[1])       # held sources: first order in time, at least
 
 
+def _bubble_on(lattice):
+    """The warm bubble with cells of 250 m: hexagons of the same area as squares of 250 m."""
+    spacing = 250. if lattice != "hexagons" else 250. / np.sqrt(np.sqrt(3) / 2)
+    return bubble(spacing, lattice=lattice)
+
+
 def test_hexagons_and_squares_agree():
     largest = {}
     for lattice in ("squares", "hexagons"):
-        # hexagons of the same area as squares of 250 m
-        spacing = 250. if lattice == "squares" else 250. / np.sqrt(np.sqrt(3) / 2)
-        end, _, _ = _advance(bubble(spacing, lattice=lattice), 300.)
+        end, _, _ = _advance(_bubble_on(lattice), 300.)
         largest[lattice] = float(end.w.max())
     difference = largest["hexagons"] / largest["squares"] - 1
     print(f"largest w at 300 s: squares {largest['squares']:.4f}, hexagons {largest['hexagons']:.4f} m/s, "

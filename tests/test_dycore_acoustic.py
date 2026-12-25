@@ -18,6 +18,7 @@ from climt_fv.integrate import ws_rk3
 from climt_fv.planet import Planet
 from tests.dycore_helpers import held_source, resting_state, rough_state
 from tests.dycore_modes import Modes, climts_layers, stage_terms
+from tests.test_dycore_model import overturned
 
 PLANET = Planet.earth()
 EQUAL = np.linspace(1e3, 1e5, 11)       # 10 layers of equal mass
@@ -244,6 +245,17 @@ def test_rest_over_a_hill_stays():
         largest = max(largest, np.abs(state.wind[0]).max())
     print(f"largest wind {largest:.3f} m/s")
     assert largest < .70        # the bar of the explicit step, tests/test_dycore_gates.py
+
+
+@pytest.mark.parametrize("end", (0, -1), ids=("lid", "ground"))
+def test_the_limiter_keeps_a_dry_layer_nearly_dry(end):
+    """The sub-steps change the mass and its fluxes after the limited face values are fixed, so the bound is not that
+    of the limiter alone. A dry layer at the lid or the ground, at the longest step, still stays dry to round-off."""
+    without, limited = [overturned(limiter, end, 0., .01, n_acoustic=4) for limiter in (None, "monotone")]
+    print(f"lowest mass fraction of vapour: without a limiter {without.min():.3e}, monotone {limited.min():.3e}")
+    assert without.min() < -1e-4                        # the test can fail
+    assert limited.min() > -1e-16
+    assert np.abs(limited[-1][end]).max() > 1e-4        # moist air did arrive there
 
 
 # ------------------------------------------------------------------ how long the step may be
