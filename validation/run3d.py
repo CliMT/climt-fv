@@ -15,7 +15,7 @@ import numpy as np
 
 from climt_fv import LatLonGrid, split_sweeps
 from validation.cases.dcmip2012 import A, CASES, Z_TOP, density, levels
-from validation.run import LIMITERS, SCHEME, grid_L
+from validation.run import SETTING, grid_L
 
 STEP_AT_1_DEGREE = 1800.0  # s; assumed: the paper gives no step. CAM-FV's usual physics step at 1°
 
@@ -95,7 +95,7 @@ def run_3d(cfg: Run3D) -> dict:
             cmax[axis] = max(cmax[axis], float(np.abs(c).max()))
         try:
             m, q = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, vertical_mass_flux=up, reverse=bool(n % 2),
-                                scheme=SCHEME, limiter=LIMITERS[cfg.variant],
+                                scheme=SETTING["scheme"], limiter=SETTING[cfg.variant],
                                 max_whole_cells_z=int(np.ceil(2 * cmax["z"])) + 1)
         except ValueError as err:
             return done("not runnable", f"step {n}: {err}", n)

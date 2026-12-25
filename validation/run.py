@@ -8,7 +8,9 @@ like with CAM-FV's:
 * the step is T/N with N from ``steps_per_period`` (CAM-FV's published N where
   there is one, otherwise LSPT2012's nominal CN held with Δt ∝ Δλ);
 * "ours" is ``scheme="centred4"`` with ``limiter="monotone"`` against CAM-FV
-  "sp" and ``limiter="positive"`` against "un", never chosen per test;
+  "sp" and ``limiter="positive"`` against "un", never chosen per test.
+  ``choose`` changes the scheme and the "sp" limiter for a whole session, and
+  every record names both;
 * the winds are evaluated analytically at t = (n + ½)Δt at cell centres, taken
   to faces with ``faces_from_centres(order=4)`` (spec §6: interpolated face
   winds, the path a GFS user of the library takes) and to Courant numbers with
@@ -34,17 +36,19 @@ import os
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 
 from climt_fv import LatLonGrid, check_courant, split_sweeps
+from climt_fv.reconstruct import SCHEMES
 from validation.cases.lauritzen2012 import (FLOWS, GL_L, PERIOD, TRACERS, cell_centres,
                                             nondivergent_streamfunction)
 
-SCHEME = "centred4"
-LIMITERS = {"sp": "monotone", "un": "positive"}  # spec §5.2: one fixed configuration
+SETTING = {"scheme": "centred4", "sp": "monotone", "un": "positive"}  # spec §5.2: one configuration for all tests
+VARIANTS = ("sp", "un")
+LIMITER_NAMES = ("monotone", "colella_sekora", "positive", "none")
 MASS_FLUXES = ("faces", "stream")  # spec §6: face winds (default), or the stream function
 
 # Lauritzen et al. (2014), app. A1: CAM-FV's published steps per period T.
@@ -56,6 +60,29 @@ PUBLISHED_STEPS = {(1.5, 0.2): 2400, (1.5, 1.2): 480, (0.75, 0.2): 7200, (0.75, 
 N15 = {0.2: 2400, 0.8: 720, 1.2: 480}
 
 RESULTS_DIR = Path("validation") / "results"
+
+
+def choose(scheme=None, limiter=None):
+    """Use another reconstruction ``scheme`` or "sp" ``limiter`` (one of ``LIMITER_NAMES``) for every run from now on;
+    what is not given stays. The pass marks do not change."""
+    for name, value, known in (("scheme", scheme, SCHEMES), ("limiter", limiter, LIMITER_NAMES)):
+        if value is not None and value not in known:
+            raise ValueError(f"{name} must be one of {known}, got {value!r}")
+    if scheme is not None:
+        SETTING["scheme"] = scheme
+    if limiter is not None:
+        SETTING["sp"] = None if limiter == "none" else limiter
+
+
+def setting() -> dict:
+    """The names of the scheme and of the "sp" limiter in use, as in the results."""
+    return {"scheme": SETTING["scheme"], "limiter": SETTING["sp"] or "none"}
+
+
+def record(bar, ours, verdict, out, **more) -> dict:
+    """What is kept of one number: the ``bar``, the setting, ours, the verdict and how the run ``out`` was done."""
+    return {"bar": asdict(bar), **setting(), "ours": ours, "verdict": verdict, "cmax": out["cmax"],
+            "steps": out["steps"], "wall_s": out["wall_s"], **more}
 
 
 def steps_per_period(dlambda_deg: float, cn: float) -> int:
@@ -121,8 +148,8 @@ def _check_config(cfg: Run2D):
     if cfg.mass_flux == "stream" and cfg.flow != "nondivergent":
         raise ValueError(f"mass_flux='stream' needs the non-divergent flow (the {cfg.flow!r} "
                          "flow has no stream function)")
-    if cfg.variant not in LIMITERS:
-        raise ValueError(f"variant must be one of {sorted(LIMITERS)}, got {cfg.variant!r}")
+    if cfg.variant not in VARIANTS:
+        raise ValueError(f"variant must be one of {VARIANTS}, got {cfg.variant!r}")
     unknown = [t for t in cfg.tracers if t not in TRACERS]
     if not cfg.tracers or unknown:
         raise ValueError(f"tracer names must be from {sorted(TRACERS)}, got {cfg.tracers!r}")
@@ -197,7 +224,7 @@ def run_2d(cfg: Run2D) -> dict:
     L, per_period, nsteps = _check_config(cfg)
     t0 = time.perf_counter()
     winds = FLOWS[cfg.flow]
-    limiter = LIMITERS[cfg.variant]
+    limiter = SETTING[cfg.variant]
     grid = LatLonGrid.from_sampling("gl", L)
     lon, lat = cell_centres(grid)
     q0 = np.stack([TRACERS[name](lon, lat) for name in cfg.tracers])
@@ -228,7 +255,7 @@ def run_2d(cfg: Run2D) -> dict:
             except ValueError as err:
                 return done("not runnable", f"step {n}, {name} sweep: {err}", {}, n)
         m, q = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, reverse=bool(n % 2),
-                            scheme=SCHEME, limiter=limiter)
+                            scheme=SETTING["scheme"], limiter=limiter)
     fields = {name: q[i] for i, name in enumerate(cfg.tracers)}
     return done("ok", "", fields, nsteps)
 

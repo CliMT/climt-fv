@@ -13,11 +13,14 @@ pytest -m validation           # all 154 numbers; the fine and the 3-D runs take
 python -m validation.report validation/results/<commit>.json
 ```
 
-- A plain `pytest`, and any `-m` that does not name these markers, leaves the comparisons out.
 **Result so far, 25 December 2026: 69 of 130 numbers pass** ([report](results/8a7a4d9.md)). The runs at 0.25° and 0.125° are
 from commit `c5db595` and the 3-D one from `eb5d40f`; the transport code is the same in all three. The other 24 numbers, all
 3-D, have not been run.
 
+- A plain `pytest`, and any `-m` that does not name these markers, leaves the comparisons out.
+- `--ours-limiter NAME` (`monotone`, `colella_sekora`, `positive` or `none`) and `--ours-scheme NAME` (one of
+  `climt_fv.reconstruct.SCHEMES`) run the comparison with another setting, the same for every test. Each result names its
+  setting, and the report shows one at a time: `python -m validation.report FILES --limiter NAME --scheme NAME`.
 - A pass means at least as good as CAM-FV's number, to 1 part in 1000. **A failure is a result, not a broken test:** it is
   never marked as expected and never fixed by changing the bar.
 - The filament score counts cells within 1e-12 below a threshold as reaching it. The lowest threshold, 0.10, is also the

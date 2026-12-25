@@ -5,7 +5,6 @@ test at its coarsest resolution, ``pytest -m validation`` all of them.
 """
 
 import csv
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +13,7 @@ import pytest
 from validation import lauritzen2014 as suite
 from validation.build_camfv import suite1_rows
 from validation.reference import REFERENCE_DIR, judge, load_bars
-from validation.run import _check_config, append_result, results_path
+from validation.run import _check_config, append_result, record, results_path
 
 ROOT = Path(__file__).resolve().parents[2]
 BARS = load_bars(suite="1")
@@ -83,6 +82,5 @@ def test_suite1(bar):
     assert out["status"] == "ok", out["reason"]
     ours = suite.ours(bar, out)
     verdict = judge(ours, bar)
-    append_result({"bar": asdict(bar), "ours": ours, "verdict": verdict, "cmax": out["cmax"], "steps": out["steps"],
-                   "wall_s": out["wall_s"]}, results_path(ROOT))
+    append_result(record(bar, ours, verdict, out), results_path(ROOT))
     assert verdict == "pass", f"ours {ours:.4g} vs CAM-FV {bar.value:.4g} ({bar.source})"
