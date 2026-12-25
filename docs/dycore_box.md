@@ -170,8 +170,11 @@ for spacing in (500., 250.):
 
 The change of mass × σ does not depend on the step and falls about fourfold when the cells are halved (for this bubble; a measurement, not a law).
 
-**Momentum.** Over flat ground the box's horizontal momentum is exact in space, but not over a time step: the wind and the mass are stepped separately, so the sum of mass × wind is not kept. *Measured* in a few steps from a rough state over flat ground, it changes by about 10⁻⁴ of the sum of mass × |wind| at most, and by less at shorter steps.
-Over hills it also changes by the pressure on the ground times the slope of the
+**Momentum.** Over flat ground the box's horizontal momentum is exact in space, but not over a time step: the scheme steps the wind and the mass, not their product, so nothing holds the sum of mass × wind. The change grows with the length of the step and of the run. *Measured* from a rough state (large random differences between cells, not a smooth flow) in a
+slice of 4 layers with cells of 2 km over flat ground, as a share of the sum of mass × |wind|: with 4 sub-steps at the longest step of `max_stable_dt`, 11 s, it is 1×10⁻⁴ after 1 step, 2×10⁻⁴ after 6, 1.2×10⁻³ after 30 and 2.5×10⁻³ after 100. The explicit step, 2.3 s, stays below 5×10⁻⁵ at the same times.
+With cells of 10 km and steps of 55 s it reaches 1.2×10⁻² after 100 steps. Half the split step gives less in both slices, but on hexagons only at first. Longer runs and smooth flows were not measured.
+
+Over hills the momentum also changes by the pressure on the ground times the slope of the
 ground, which is physical. That pressure is the derivative of the energy with the ground's height. At the first instant, for a state off balance over a 1000 m hill (identity):
 
 ```python

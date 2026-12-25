@@ -177,7 +177,7 @@ With rain 81 of the 137 J/m² are lost without any off-centring. Probably the so
 
 Returning the loss as heat looks possible: the trapezoidal rule conserves the quadratic energy of the linear system, so the loss of a sub-step is a sum of squares per layer. Not tried.
 
-**In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. On climt's layers with cells of 10 km the loss is 356 J/m² in the first day, a mean of 0.004 W/m² over that day. That is about what the prototype lost in 5 days, so nearly all of it goes in the first day. The package does not return the loss as heat, and whether it should is not decided.
+**In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. On climt's layers with cells of 10 km the loss is 356 J/m² in the first day, a mean of 0.004 W/m² over that day. That is about what the prototype lost in 5 days, which suggests that nearly all of it goes in the first day; the package was not run for longer. The package does not return the loss as heat, and whether it should is not decided.
 
 ## 6. Not tested
 
