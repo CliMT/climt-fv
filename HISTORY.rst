@@ -17,6 +17,13 @@ Unreleased
   one name for each tracer: ``("monotone", "monotone", "colella_sekora")``.
   Tracers whose sum matters must share ``"monotone"`` or ``None``.
 * **Added** — ``LatLonGrid.shape``, with the levels if the grid has them.
+* **Added** — ``DycoreConfig.limiter`` takes ``"colella_sekora"``, and a pair
+  such as ``("colella_sekora", "monotone")``: one limiter for entropy and one
+  for water. ``DycoreConfig.limiters`` gives the pair. The default stays
+  ``None``, no limiter for either.
+* **Added** — ``scripts/experiments/dycore_schemes.py`` scores a scheme and a
+  limiter in the dycore on waves, air at rest over a hill, a cold front, a warm
+  bubble and noise.
 * **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
   with ``Planet.earth`` and ``Planet.diluted`` (vapour with the gas constant and
   heat capacity of dry air, condensate with its heat capacity).
