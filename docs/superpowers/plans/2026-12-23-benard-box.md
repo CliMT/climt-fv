@@ -1,5 +1,7 @@
 # Rayleigh–Bénard hierarchy, compressible box — Implementation Plan
 
+> **Replaced by `2026-12-25-benard-box.md`** (waiting for the maintainer's review).
+>
 > **Do not execute this plan as it stands.** The design changed on 2026-12-24 (hexagons, falling rain, no prescribed
 > viscosity, an entropy budget). It will be rewritten once the maintainer has accepted the design's §2, and will start from
 > the prototype `lattice.py`: clean it up, test it and improve it. The prototypes themselves stay.
