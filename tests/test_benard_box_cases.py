@@ -42,11 +42,23 @@ def test_a_case_is_a_state_of_its_configuration(name, hydrostatic):
     box.run(state, config, params, column, dt, 2)
 
 
+def unevenness(state):
+    """The largest deviation of a layer's mean depth from that of all layers, over the latter."""
+    depth = np.mean(state.air.z[:-1] - state.air.z[1:], axis=(1, 2))
+    return np.max(np.abs(depth / np.mean(depth) - 1))
+
+
 @every_case
 def test_the_layers_have_equal_depth(name):
     config, params, _, state = CASES[name]()
-    depth = np.mean(state.air.z[:-1] - state.air.z[1:], axis=(1, 2))
-    assert np.max(np.abs(depth / np.mean(depth) - 1)) < .01
+    assert unevenness(state) < .01
+
+
+def test_the_layers_have_equal_depth_with_much_vapour():
+    """Up to 54 % of it, so that its weight counts: 0.12 % with it, 20 % without."""
+    *_, state = cases.compressible_box(cells=(12, 12, 12), width=8e3, e_ref=3e4, t_ground=320., lapse=9e-3)
+    assert np.max(state.air.water[0] / state.air.mass) > .5
+    assert unevenness(state) < .01
 
 
 @every_case

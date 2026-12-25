@@ -130,15 +130,24 @@ def dilute_and_full(e_ref, lapse):
 
 @pytest.mark.parametrize("lapse", (
     pytest.param(9e-3, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-        "6.46 and 5.00 K per unit of vapour, 29 % apart: at 9 K/km condensation at 1000 Pa strengthens the updraughts, "
-        "9.1 m/s against 7.3 at 250 Pa and less, and the difference grows faster than the vapour. With less vapour it "
-        "is in proportion: 5.00, 4.82 and 4.74 K at 250, 125 and 62.5 Pa"))),
+        "6.46 and 5.00 K per unit of vapour, 29 % apart; with less vapour the values settle: 5.00, 4.82 and 4.74 K at "
+        "250, 125 and 62.5 Pa. Without condensation (tau 1e9 s) the two differ by 0.5 %, so the miss needs it; that it "
+        "acts through stronger updraughts (9.1 m/s at 1000 Pa, 7.3 at 250 Pa and less) is an inference. An unexpected "
+        "pass is no improvement: with half or none of the dilute heat of condensation the two are 8 and 9 % apart"))),
     6.5e-3))
 def test_dilute_differs_in_proportion_to_vapour(lapse):
-    """Measured at 6.5 K/km: 4.84 and 4.93 K per unit of vapour."""
+    """9 K/km is the start of the other gates; 6.5 K/km was added after that one had missed the bar.
+
+    An error in proportion to the vapour cancels in the ratio of the two values, so at 6.5 K/km each must also be near
+    4.9 K per unit of vapour. That was measured with this code (4.84 and 4.93): it guards against a change and is no
+    reference from outside. What checks the latent heat of dilute air independently is its energy budget, in
+    tests/test_benard_box.py: test_the_energy_not_accounted_for_is_small_and_shrinks_with_the_step and
+    test_the_budget_counts_each_term."""
     per_vapour = [difference / vapour for difference, vapour in (dilute_and_full(e_ref, lapse)
                                                                  for e_ref in (1000., 250.))]
     assert abs(per_vapour[0] / per_vapour[1] - 1) < .2
+    if lapse == 6.5e-3:
+        assert all(abs(value / 4.9 - 1) < .2 for value in per_vapour), per_vapour
 
 
 @both_models
@@ -157,13 +166,20 @@ def test_nearly_pure_vapour(t_ground, hydrostatic):
     assert gaps[1] < .6 * gaps[0]           # halves: a source that is wrong would leave a part that does not
 
 
-MISTAKES = ("no potential energy of the rain", "latent heat of 300 K", "vapour at the air's temperature",
+# The first: rain arrives with the height of the layer it enters, so the heat of its drag is missing. To leave g z out
+# of its energy flux altogether is another mistake, which no energy budget can show: the terms cancel from layer to
+# layer and the ground is at 0 (gap 0.0855 W/m2, against 0.0749 of the right model).
+MISTAKES = ("rain without the heat of its drag", "latent heat of 300 K", "vapour at the air's temperature",
             "vapour from the layer's height")
 
 
 def _mistaken(state, out, ground, config, params):
     """For each of ``MISTAKES`` (process, its energy stated wrongly, W/m2 per layer, what that leaves out of the column,
-    W/m2, by a formula of its own)."""
+    W/m2).
+
+    What is left out is no independent value: for the layer's height it is the term added, with its sign changed; for
+    the latent heat the same expression written out; for the rain the same flux summed in another way. What is
+    independent is the gap that ``box.budget`` finds from the states."""
     air, planet = state.air, params.planet
     xp = namespace(air.mass)
     _, T = dycore.thermo.pressure_temperature(air.mass, air.entropy, air.water, air.z[:-1] - air.z[1:], planet)
@@ -172,8 +188,8 @@ def _mistaken(state, out, ground, config, params):
     def lowest(flux):
         return xp.concatenate([xp.zeros_like(air.mass[:-1]), flux[None]])
 
-    # Rain that arrives with the height of the layer it enters, not of the interface it crosses, as if it did not fall:
-    # no heat of its drag. What it loses is its weight times the way from layer to layer, and to the ground at 0.
+    # Rain that arrives with the height of the layer it enters, not of the interface it crosses: no heat of its drag.
+    # What is left out is the weight of the rain times its way from layer to layer, and to the ground at 0.
     rain = out["falling rain"]
     flux = xp.concatenate([xp.zeros_like(rain.mass[:1]), xp.cumsum(-rain.mass, axis=0)])        # at the interfaces
     crossing = flux * planet.g0 * air.z
