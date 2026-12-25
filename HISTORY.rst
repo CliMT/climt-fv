@@ -78,6 +78,8 @@ Unreleased
   ``jax.grad`` with respect to the parameters works. ``budget`` returns the
   heat, water and energy that the ledger leaves unexplained, and Nusselt
   numbers, in moist air those of b + gamma q.
+* **Changed** — ``climt_fv.benard.max_stable_dt`` and ``run`` refuse infinite
+  parameters by name, but for ``tau``, with which it never rains.
 * **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box`` and ``rainy``,
   two-dimensional moist convection, and ``REFERENCES``, growth rates, critical
   Rayleigh numbers and Nusselt numbers, each a ``Reference`` with its source.
