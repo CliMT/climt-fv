@@ -1,0 +1,1 @@
+colella_sekora terminator, day 12: error of X + 2 X2, l2 8.00e-05 linf 2.73e-03; largest linf over the run 2.21e-02; X / total -0.0122 to 1, 2 X2 / total 8e-06 to 1.01; 96 s

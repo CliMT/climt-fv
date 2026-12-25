@@ -1,0 +1,1 @@
+huynh test 1-2: ok l1 0.1581 l2 0.1844 linf 0.4347 range -0.0164 to 1.0046; 96 s
