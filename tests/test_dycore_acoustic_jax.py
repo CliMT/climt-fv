@@ -11,10 +11,12 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv._xp import tree_map  # noqa: E402
 from climt_fv.dycore.config import DycoreConfig  # noqa: E402
-from climt_fv.dycore.energy import total_energy  # noqa: E402
+from climt_fv.dycore.energy import balanced_heights, total_energy  # noqa: E402
 from climt_fv.dycore.model import max_stable_dt, step  # noqa: E402
+from climt_fv.dycore.state import Column, DycoreState  # noqa: E402
+from climt_fv.dycore.thermo import sigma  # noqa: E402
 from climt_fv.planet import Planet  # noqa: E402
-from tests.dycore_helpers import held_source, rough_state  # noqa: E402
+from tests.dycore_helpers import held_source, resting_state, rough_state  # noqa: E402
 
 PLANET = Planet.earth()
 
@@ -71,3 +73,74 @@ def test_the_gradient_is_finite():
     print(f"gradient {gradient}, difference {difference}")
     assert np.isfinite(gradient) and gradient != 0
     assert float(gradient) == pytest.approx(float(difference), rel=1e-5)
+
+
+def test_the_limit_under_jit_and_grad():
+    """In air at rest no layer passes on mass: the term of the exchange is 0, and the gradient stays finite."""
+    config = DycoreConfig((4, 3, 5), 2e3, n_acoustic=4)
+    state, column = resting_state(config, PLANET)
+    at_rest = tree_map(jnp.asarray, state)
+
+    def limit(state, config, planet, column):
+        return max_stable_dt(state, config, planet, column=column)
+
+    want = limit(state, config, PLANET, column)
+    assert float(jax.jit(limit, static_argnums=1)(at_rest, config, PLANET, column)) == pytest.approx(want, rel=1e-13)
+    gradient = jax.grad(limit)(at_rest, config, PLANET, column)
+    assert all(np.isfinite(a).all() for a in _fields(gradient))
+
+
+# ------------------------------------------------------------------ noise in a wind, at the limit and beyond it
+
+
+on_the_noise_boxes = pytest.mark.parametrize("shape, lattice", [((10, 1, 12), "squares"), ((10, 12, 12), "squares"),
+                                                                ((10, 12, 12), "hexagons")])
+
+
+def _noisy_wind(shape, lattice):
+    """(config, state, column, limit): 10 layers of equal mass under a lid at 10 hPa, 288 K, cells of 1 km, a wind of
+    20 m/s along x and y (on hexagons the third direction is the second less the first) with noise of 1e-6 m/s. The
+    ``limit`` is that of the wind without the noise, with no margin."""
+    config = DycoreConfig(shape, 1e3, lattice, n_acoustic=4)
+    interfaces = np.linspace(1e3, 1e5, shape[0] + 1)[:, None, None]
+    column = Column(1e3, np.full((shape[0], 1, 1), 1 / shape[0]))
+    zero = np.zeros(shape)
+    mass = np.diff(interfaces, axis=0) / PLANET.g0 + zero
+    entropy = mass * sigma(288., .5 * (interfaces[1:] + interfaces[:-1]), mass, (), PLANET)
+    z = balanced_heights(mass, entropy, (), 0., PLANET, column)
+    speeds = (20., 20., 0.)[:len(config.geometry.shifts)]
+    state = DycoreState(tuple(zero + u for u in speeds), mass, entropy, (), z, zero)
+    limit = max_stable_dt(state, config, PLANET, safety=1., column=column)
+    rng = np.random.default_rng(0)
+    state = state._replace(wind=tuple(u + rng.uniform(-1e-6, 1e-6, shape) for u in state.wind))
+    return config, tree_map(jnp.asarray, state), column, limit
+
+
+def _noise(state):
+    return max(float(jnp.abs(u - u.mean()).max()) for u in state.wind)
+
+
+def _growth_of_the_noise(shape, lattice, factor, steps):
+    """The noise after ``steps`` of ``factor`` x the limit, over that at the start."""
+    config, state, column, limit = _noisy_wind(shape, lattice)
+    jitted, start = jax.jit(step, static_argnums=1), _noise(state)
+    for _ in range(steps):
+        state, _ = jitted(state, config, PLANET, column, factor * limit)
+    ratio = _noise(state) / start
+    print(f"{lattice} {shape}: {steps} steps of {factor} x {limit:.3f} s, noise end/start {ratio:.3g}, "
+          f"per step {ratio**(1 / steps):.4f}")
+    return ratio
+
+
+@pytest.mark.slow
+@on_the_noise_boxes
+def test_noise_does_not_grow_at_the_limit(shape, lattice):
+    assert _growth_of_the_noise(shape, lattice, 1., 400) < 1
+
+
+@pytest.mark.slow
+@on_the_noise_boxes
+def test_noise_grows_beyond_the_limit(shape, lattice):
+    """Negative control, through ``step``, as ``run`` refuses such a step. In three dimensions the run blows up before
+    100 steps, so it stops at 50."""
+    assert _growth_of_the_noise(shape, lattice, 1.5, 50) > 10

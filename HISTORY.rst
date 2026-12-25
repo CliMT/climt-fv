@@ -9,8 +9,11 @@ Unreleased
   ``Frozen``), ``sub_step`` (which also returns a ``Moved``) and
   ``wind_departure``, the acoustic sub-steps of the non-hydrostatic model. With
   ``DycoreConfig.n_acoustic``, ``dycore.step`` moves sound in them, implicitly
-  in the vertical. ``run`` and ``max_stable_dt`` still have the limit of the
-  explicit step.
+  in the vertical.
+* **Added** — ``column`` of ``dycore.max_stable_dt``. With
+  ``DycoreConfig.n_acoustic`` it returns the limit of the step with sub-steps,
+  which the depth of the layers does not enter, and ``dycore.run`` refuses a
+  longer step. Without ``n_acoustic`` nothing changes.
 * **Added** — ``climt_fv.dycore``: ``DycoreConfig.n_acoustic`` (the number of
   acoustic sub-steps in the last stage; ``None``, the default, is the explicit
   step) and ``DycoreConfig.off_centring``, the weight of the new values in

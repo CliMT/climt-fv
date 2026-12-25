@@ -11,12 +11,12 @@ from climt_fv.dycore.budgets import totals
 from climt_fv.dycore.cases.slice import hill
 from climt_fv.dycore.config import DycoreConfig, face_mean
 from climt_fv.dycore.energy import balanced_heights
-from climt_fv.dycore.model import max_stable_dt, step, tendency
+from climt_fv.dycore.model import max_stable_dt, run, step, tendency
 from climt_fv.dycore.motion import divergence
 from climt_fv.dycore.thermo import mixture, pressure_temperature, sigma
 from climt_fv.integrate import ws_rk3
 from climt_fv.planet import Planet
-from tests.dycore_helpers import held_source, rough_state
+from tests.dycore_helpers import held_source, resting_state, rough_state
 from tests.dycore_modes import Modes, climts_layers, stage_terms
 
 PLANET = Planet.earth()
@@ -244,3 +244,89 @@ def test_rest_over_a_hill_stays():
         largest = max(largest, np.abs(state.wind[0]).max())
     print(f"largest wind {largest:.3f} m/s")
     assert largest < .70        # the bar of the explicit step, tests/test_dycore_gates.py
+
+
+# ------------------------------------------------------------------ how long the step may be
+
+
+def largest_sound(state):
+    _, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
+    R, cp = mixture(state.mass, state.water, PLANET)
+    return np.sqrt(cp / (cp - R) * R * T).max()
+
+
+def exchange_per_mass(state, config, shares):
+    """The largest share of a layer's mass that the flux between two layers carries in a second."""
+    across = [face_mean(state.mass, shift) * u for u, shift in zip(state.wind, config.geometry.shifts)]
+    lost = divergence(across, config.geometry)
+    down = -np.cumsum(lost - shares * lost.sum(axis=0), axis=0)[:-1]
+    return (np.abs(down) / np.minimum(state.mass[1:], state.mass[:-1])).max()
+
+
+@pytest.mark.parametrize("shape, lattice, inverse_squares", [((4, 1, 6), "squares", 1.),
+                                                             ((4, 4, 6), "squares", 2.),
+                                                             ((4, 6, 6), "hexagons", 1.5)])
+def test_the_limit_with_sub_steps(shape, lattice, inverse_squares):
+    """w does not count. Without the column, each layer's share is that of the box's mass."""
+    explicit = DycoreConfig(shape, 2e3, lattice)
+    state, column = rough_state(explicit, PLANET, 2, hills=100.)
+    of_the_box = state.mass.sum(axis=(1, 2), keepdims=True) / state.mass.sum()
+    sound, wind = largest_sound(state), max(np.abs(u).max() for u in state.wind)
+    for n in (2, 4):
+        config = replace(explicit, n_acoustic=n)
+        limits = []
+        for given, shares in ((column, column.shares), (None, of_the_box)):
+            along = (sound + wind) * np.sqrt(inverse_squares) / 2e3 / min(n, 2.8)
+            down = exchange_per_mass(state, config, shares)
+            assert down > .01 * along       # the exchange counts
+            want = 1 / (along + down)
+            limits.append(max_stable_dt(state, config, PLANET, safety=1., column=given))
+            assert limits[-1] == pytest.approx(want, rel=1e-13)
+            assert max_stable_dt(state, config, PLANET, column=given) == pytest.approx(.8 * want, rel=1e-13)
+        assert abs(limits[0] / limits[1] - 1) > 1e-6
+    # the explicit step does not read the column
+    assert max_stable_dt(state, explicit, PLANET, column="none") == max_stable_dt(state, explicit, PLANET)
+
+
+@pytest.mark.parametrize("spacing, times", [(1e3, 50.), (1e4, 500.)])
+def test_thin_layers_no_longer_limit_the_step(spacing, times):
+    modes = Modes(climts_layers(), spacing, wind=20.)
+    config = replace(modes.config, n_acoustic=4)
+    split = max_stable_dt(modes.state, config, PLANET, column=modes.column)
+    explicit = max_stable_dt(modes.state, modes.config, PLANET)
+    print(f"cells of {spacing:g} m: {split:.3g} s, {split / explicit:.0f} times the explicit {explicit:.3g} s")
+    assert split > times * explicit
+
+
+def test_more_sub_steps_do_not_lengthen_the_step():
+    config = DycoreConfig((4, 4, 5), 2e3, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    four, twelve = [max_stable_dt(state, replace(config, n_acoustic=n), PLANET, column=column) for n in (4, 12)]
+    assert four == twelve
+
+
+def test_exchange_between_layers_shortens_the_step():
+    """An overturning wind of 200 m/s, as in ``tests.test_dycore_model.overturned``."""
+    config = DycoreConfig((10, 1, 12), 2e3, n_acoustic=4)
+    nz, _, nx = config.shape
+    state, column = resting_state(config, PLANET)
+    x, height = np.arange(nx) / nx, ((np.arange(nz) + .5) / nz)[:, None, None]
+    state = state._replace(wind=(200. * np.cos(np.pi * height) * np.sin(2 * np.pi * x) + 0 * state.mass,))
+    along = (largest_sound(state) + np.abs(state.wind[0]).max()) / 2e3 / 2.8
+    down = exchange_per_mass(state, config, column.shares)
+    limit = max_stable_dt(state, config, PLANET, safety=1., column=column)
+    print(f"sound and wind alone {1 / along:.3g} s, with the exchange {limit:.3g} s")
+    assert limit == pytest.approx(1 / (along + down), rel=1e-13)
+    assert limit < .8 / along
+
+
+def test_run_refuses_a_longer_step():
+    """The message names the call that gives its number, with the column, and both numbers."""
+    config = DycoreConfig((4, 3, 5), 2e3, n_acoustic=4)
+    state, column = rough_state(config, PLANET, 2)
+    limit = max_stable_dt(state, config, PLANET, safety=1., column=column)
+    with pytest.raises(ValueError) as error:
+        run(state, config, PLANET, column, 1.01 * limit, 1)
+    assert "max_stable_dt(state, config, planet, safety=1, column=column)" in str(error.value)
+    assert f"= {limit:.6g} s" in str(error.value) and f"dt <= {.8 * limit:.6g} s" in str(error.value)
+    run(state, config, PLANET, column, .8 * limit, 1)
