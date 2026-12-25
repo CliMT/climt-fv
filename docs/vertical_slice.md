@@ -144,9 +144,9 @@ the energy budget stays exact: *measured* 4×10⁻¹⁷ of its terms on squares 
 
 With it, **and with the lid at 200 hPa, no mode grows in any of eight configurations**, with or without viscosity (at most 3×10⁻¹¹ per hour).
 
-### Known limitation: with uneven layers some modes still grow
+### Layers of uneven thickness, and a known limitation
 
-This is a set of measurements, not an explanation: **the cause is not fully known**. The first scan varied only the lid. The non-hydrostatic package is linearised as in
+The first scan is a set of measurements made **before the cure below**, and it varied only the lid. The non-hydrostatic package is linearised as in
 `tests/test_dycore_stability.py`: isothermal air of 288 K at rest over flat ground, a slice of 8 columns, `centred2` faces, no time step. The scan has 10 and 20 layers of equal mass or
 equal depth, cells of 250 m, 500 m, 1 km and 2 km, and 13 lid pressures from 400 to 10 hPa. **From 400 to 150 hPa nothing grows.** Under higher lids two families of waves do:
 
@@ -202,8 +202,36 @@ grows by 6.6 to 10 per hour.
 The hydrostatic rate is exactly proportional to 1/spacing: 2.3, 0.11 and 0.023 per hour in cells of 1, 20 and 100 km. *Runs* from noise of 10⁻³ m/s in u, lowest layer split, lid at 200 hPa: in cells of 1 km `upwind3` reaches 1.7 (non-hydrostatic)
 and 2.0 m/s (hydrostatic) within 12 h, `centred2` 72 and 180 m/s; in cells of 20 km hydrostatic `upwind3` reaches 2.0 m/s within 240 h. Layers of equal depth stayed below 5×10⁻³ m/s for 12 h (cells of 500 m; lids at 200 and 10 hPa).
 
-*Part of the cause:* the entropy carried through an interface is the plain mean of the two layers' values, whatever their thickness. With a mean that is linear in ln p, the growth with the lowest layer split falls by 34 to 42 % (hydrostatic) and the
-gravity wave of 10 layers of equal mass is gone. So something else contributes.
+**The cause is the pressure between two layers.** The force along x is written with the pressure on each interface, p_i, times the slope of the interface. The package took the plain mean of the two layers' pressures. In balance the pressure
+in the middle of a layer of mass M is that of its upper interface plus ½gM, so
+
+    ½(p_above + p_below) = p_i + ¼ g (M_below − M_above)
+
+The mean is exact between equal layers and wrong where the thickness jumps: for layers of 80 and 20 hPa beside an interface at 920 hPa it gives 905. The force on a sloping interface is then not the one that the energy asks for. As at the ground
+(section 2), the budgets do not show it: momentum and energy close for any p_i. The value that is linear in mass is exact in balance,
+
+    p_i = (M_below p_above + M_above p_below) / (M_above + M_below)
+
+*How it was found.* For the hydrostatic model the growth is that of a column problem: a wave of wavenumber k has the speeds c with c² an eigenvalue of one matrix, and grows by k |Im c|. With the lowest layer split into 4 the two slowest waves have
+c² = complex conjugates, |c| = 0.82 m/s and |Im c| = 0.31 m/s, which is why the growth goes as 1/spacing. Changing one term at a time: without the returned heat |Im c| stays 0.31; with the entropy between layers linear in mass it is 0.22; with p_i linear in mass it is
+**0**, and the slow waves have 0.41 and 1.14 m/s, the same as with the energy's own force in place of the flux form.
+
+E-foldings per hour with p_i linear in mass, `centred2`, cells of 1 km, after the damping by the default time step (before it in brackets):
+
+| layers | lid | non-hydrostatic | hydrostatic |
+|---|---|---|---|
+| 10 of equal mass, lowest split into 4 or 10 | 200 hPa | 0 (2.0, 1.4) | 0 (2.3, 1.7) |
+| the same, split into 4 | 10 hPa | 0.42, gravity (2.4) | 0 (2.9) |
+| the same, second layer split into 4 | 10 hPa | 0 (13.9) | 0 (0) |
+| the same, top layer split into 4 | 10 hPa | 0 (0.45) | 0 (0) |
+| 28 of `climt.get_grid` | 0.2 hPa | 0.21, gravity (6.9, sound) | 0 (0) |
+| 10, 20 of equal mass | 10 hPa | 0.29, 0.40, gravity (the same) | 0 (0) |
+
+*Runs* of the non-hydrostatic model with climt's 28 layers, cells of 1 km, from noise of 10⁻³ m/s in u, for 12 h: `upwind3` reached 100 m/s before and stays below 5×10⁻³ m/s now, `centred2` 59 and 6×10⁻³ m/s.
+
+**Known limitation: a deep top layer.** The gravity waves that remain need a top layer that is deep in ln p, the non-hydrostatic model and cells of 2 km or less. With climt's layers they are gone in cells of 4 km, and with the lid at 10 hPa.
+**The cause is not fully known.** Two clues: without the returned heat the growth is gone with 10 layers of equal mass and falls by half or more with 20 and with climt's 28; and letting that heat move the interfaces, as in a balanced column, makes it
+faster. At rest the exchange between a deep layer and its neighbour returns heat in proportion to the flux, since the heights and pressures of layers of finite depth do not match exactly (17 % of the step in ln p at the top with 10 layers and the lid at 10 hPa).
 
 ## 4. Scores
 
@@ -249,8 +277,24 @@ interfaces (section 3).
 
 | | T′ | u | w |
 |---|---|---|---|
-| hydrostatic | 0.100, 0.028, 0.0068 | 0.133, 0.039, 0.010 | – |
-| non-hydrostatic | 0.078, 0.023, 0.0064 | 0.113, 0.039, 0.011 | 0.256, 0.111, 0.030 |
+| hydrostatic | 0.131, 0.036, 0.0089 | 0.164, 0.047, 0.012 | – |
+| the same, plain mean of the pressure | 0.100, 0.028, 0.0068 | 0.133, 0.039, 0.010 | – |
+| non-hydrostatic | 0.091, 0.027, 0.0072 | 0.129, 0.048, 0.013 | 0.275, 0.137, 0.038 |
+| the same, plain mean of the pressure | 0.078, 0.023, 0.0064 | 0.113, 0.039, 0.011 | 0.256, 0.111, 0.030 |
+
+*Why the cure of section 3 makes these errors larger.* The waves travel too slowly, and the plain mean hid part of it. Temperature sits in the middle of the layers, and the force on them needs it on the interfaces, so it is averaged. A
+hydrostatic wave with vertical wavenumber m, whose speed is about N/m, then has about the speed (N Δz/2)/tan(m Δz/2) ≈ (N/m)(1 − (m Δz)²/12). In layers of equal depth, whose mass grows downward, the plain mean of the pressure is a little
+too large everywhere. That stiffens the air and speeds up every wave by nearly the same fraction, which also falls as Δz². Speeds of the discretised column against the exact ones, hydrostatic, 10 layers of equal depth:
+
+| exact speed | 59.6 m/s | 31.1 m/s | 20.9 m/s |
+|---|---|---|---|
+| −(m Δz)²/12 | −0.8 % | −3.3 % | −7.4 % |
+| with the cure | −0.96 % | −3.45 % | −7.64 % |
+| plain mean | −0.54 % | −3.03 % | −7.25 % |
+
+*Check:* the exact solution with nothing changed but these speeds has rms errors in T′ of 0.097 with the cure and 0.058 with the plain mean; runs with 10 layers and cells of 250 m gave 0.096 and 0.061. In layers of equal mass, where the two are the
+same, runs in cells of 1000 m gave 0.160 with either. The plain mean was a second error that happened to have the opposite sign in this test, not a more accurate force. The bars of `tests/test_dycore_gates.py` are 1.25 times the
+prototype's errors, which had the plain mean; that of T′ in the hydrostatic model with 10 layers was raised for this reason from 0.130 to 0.14.
 
 **Air at rest** over the same hill, 10 layers, largest wind after 1 and 3 hours: 0.82, 0.63 m/s hydrostatic; 0.56, 0.51 m/s non-hydrostatic.
 
@@ -260,12 +304,13 @@ interfaces (section 3).
     dissipative only:   u_face = (u₋₁ + u₀)/2 + sign(F) (u₁ − 3u₀ + 3u₋₁ − u₋₂)/12
 
 with u₋₁, u₀ the cells on the two sides of the face. The first is third-order upwind; the second, the prototype's, keeps only its damping part on top of the plain mean.
-The second column of each pair was run by patching it into the package in a scratch script (not committed).
+The second column of each pair was run by patching it into the package in a scratch script (not committed). The package's fronts at 400 and 200 m are with the cure of section 3, which moved them by 13 and 1 m;
+the rest of the table is from before it.
 
 | spacing | front, package | front, dissipative only | lowest θ′, package | lowest θ′, dissipative only |
 |---|---|---|---|---|
-| 400 m | 15 433 m | 15 131 m | −9.74 K | −8.50 K |
-| 200 m | 15 479 m | 15 289 m | −10.36 K | −9.24 K |
+| 400 m | 15 420 m | 15 131 m | −9.74 K | −8.50 K |
+| 200 m | 15 478 m | 15 289 m | −10.36 K | −9.24 K |
 | 100 m | 15 345 m | 15 289 m | −9.69 K | −9.38 K |
 | 50 m | 15 278 m | 15 265 m | −9.59 K | −9.53 K |
 
@@ -283,7 +328,7 @@ error is first order, and the ratio tends to 2 at short steps. The bar of more t
 ## 5. What this does not show
 
 - The linear analysis is for isothermal air at rest over flat ground, in two dimensions, with 8 columns. Growth in a sheared or moving flow is untested.
-- **It shows no growth only for layers of nearly even thickness.** Where the thickness jumps, both models can grow at rest, and why is not fully known (section 3).
+- **Below a deep top layer the non-hydrostatic model can still grow at rest** in cells of 2 km or less, and why is not fully known (section 3).
 - Three hours is the longest run over a hill. The convection box and the sphere prototype have the old exchange in their non-hydrostatic form, so their longer non-hydrostatic runs are suspect until they are repeated. Their hydrostatic runs are not affected.
 - Moist air: the budgets hold (section 3); waves and rest were run dry.
 - The mechanism in section 3 is an inference from what the repair cures, not a derivation of the growth rate.
