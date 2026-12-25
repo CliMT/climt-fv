@@ -1,6 +1,7 @@
-"""The benchmarks of the box with four acoustic sub-steps, at steps about four times those of the explicit gates.
+"""The benchmarks of the box with four acoustic sub-steps, at longer steps than the explicit gates.
 
-The steps are those of docs/acoustic_substeps.md, section 4. The bars on errors are those of the explicit gates
+The steps are about four times the explicit ones and are those of docs/acoustic_substeps.md, section 4, except for
+the waves with 40 layers (see ``test_waves``). The bars on errors are those of the explicit gates
 (tests/test_dycore_gates.py) and those on the unaccounted energy, the change of total energy less the integrated
 energy that the sources state, are 1.25 x the losses of the prototype there; most of that loss is from off-centring.
 Where a run is compared with the explicit step's, that is run here at its own longest step. ``-s`` shows the scores.
@@ -24,8 +25,8 @@ from climt_fv.dycore.energy import total_energy  # noqa: E402
 from climt_fv.dycore.model import run  # noqa: E402
 from climt_fv.dycore.sources import raining_out  # noqa: E402
 from tests.dycore_modes import PLANET, Modes, climts_layers  # noqa: E402
-from tests.test_dycore_gates import (WAVE_BARS, _accounted, _advance, _bubble_on, _condensation,  # noqa: E402
-                                     _current_scores, _stating, _steps, _to_jax, _wave_errors)
+from tests.test_dycore_gates import (_accounted, _advance, _assert_waves, _bubble_on, _condensation,  # noqa: E402
+                                     _current_scores, _rest, _stating, _steps, _to_jax, _wave_errors)
 
 
 def _split(case):
@@ -42,7 +43,9 @@ def _energy_change(start, end, config, planet, column):
 def test_waves():
     """The step of 40 layers is half of what halving the cells alone would give, for accuracy, not stability: at 1.5 s
     the errors of T', u and w are .0081, .0148 and .0441, over the bars of u and w, and T' falls by only 2.92 from 20
-    layers. Off-centring is first order in time, and the scheme's error in space falls faster."""
+    layers. Off-centring is first order in time, and the scheme's error in space falls faster. At .75 s u still passes
+    at 40 layers with no margin (.01374 against .01375), as the explicit step's own error is .0134: a small change of
+    the scheme can trip it."""
     pytest.importorskip("scipy")
     errors = []
     for nz, dt in ((10, 6.), (20, 3.), (40, .75)):
@@ -53,18 +56,13 @@ def test_waves():
         print(f"waves {nz} layers, step {dt} s: rms error T', u, w = "
               + ", ".join(f"{e:.5f}" for e in errors[-1])
               + f"; unaccounted {_energy_change(_to_jax(state), end, config, planet, column):.2e} J/m2")
-    for nz, got in zip((10, 20, 40), errors):
-        assert all(e < bar for e, bar in zip(got, WAVE_BARS[False][nz], strict=True)), (nz, got)
-    for coarse, fine in zip(errors, errors[1:]):
-        assert coarse[0] > 3 * fine[0]
+    _assert_waves(errors, False)
 
 
 def test_rest_for_three_hours():
     case = _split(hill(10))
     config, planet, column, state = case
-    hour, _, _ = _advance(case, 3600., dt=6.)
-    three, _, _ = _advance((config, planet, column, hour), 7200., dt=6.)
-    first, last = (float(jnp.abs(s.wind[0]).max()) for s in (hour, three))
+    three, first, last = _rest(case, dt=6.)
     print(f"rest, step 6 s: largest |u| {first:.3f} m/s after 1 h, {last:.3f} after 3 h; unaccounted "
           f"{_energy_change(_to_jax(state), three, config, planet, column):.2e} J/m2")
     assert first < .70 and last < .70

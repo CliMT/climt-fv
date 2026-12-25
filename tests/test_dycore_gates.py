@@ -37,8 +37,9 @@ def _steps(state, config, planet, duration, column=None, dt=None):
     """(dt, n): the longest step, at most ``dt`` or else that of ``max_stable_dt``, that reaches ``duration`` s in a
     whole number. ``column`` is for the limit of a step with acoustic sub-steps."""
     if dt is None:
-        dt = max_stable_dt(state, config, planet, column=column)
-    n = int(np.ceil(duration / dt - 1e-9))
+        n = int(np.ceil(duration / max_stable_dt(state, config, planet, column=column)))
+    else:
+        n = int(np.ceil(duration / dt - 1e-9))      # a given step that fits a whole number of times is kept
     return duration / n, n
 
 
@@ -84,6 +85,14 @@ def _wave_errors(end, case, hydrostatic):
     return [float(np.sqrt(((a - r)**2).mean() / (r**2).mean())) for a, r in pairs]
 
 
+def _assert_waves(errors, hydrostatic):
+    """The errors of 10, 20 and 40 layers are under ``WAVE_BARS`` and that of T' falls by more than 3 per halving."""
+    for nz, got in zip((10, 20, 40), errors, strict=True):
+        assert all(e < bar for e, bar in zip(got, WAVE_BARS[hydrostatic][nz], strict=True)), (nz, got)
+    for coarse, fine in zip(errors, errors[1:]):
+        assert coarse[0] > 3 * fine[0]
+
+
 @pytest.mark.parametrize("hydrostatic", (False, True))
 def test_waves_converge(hydrostatic):
     pytest.importorskip("scipy")
@@ -96,20 +105,22 @@ def test_waves_converge(hydrostatic):
         errors.append(_wave_errors(end, case, hydrostatic))
         print(f"waves {'' if hydrostatic else 'non'}hydrostatic {nz}x{nx}: rms error T', u, w = "
               + ", ".join(f"{e:.4f}" for e in errors[-1]))
-    for nz, got in zip((10, 20, 40), errors):
-        assert all(e < bar for e, bar in zip(got, WAVE_BARS[hydrostatic][nz], strict=True)), (nz, got)
-    for coarse, fine in zip(errors, errors[1:]):
-        assert coarse[0] > 3 * fine[0]
+    _assert_waves(errors, hydrostatic)
+
+
+def _rest(case, dt=None):
+    """(state, first, last): the state after 1 h and then 2 h more, and the largest |u| (m/s) after 1 and 3 h."""
+    config, planet, column, _ = case
+    hour, _, _ = _advance(case, 3600., dt=dt)
+    three, _, _ = _advance((config, planet, column, hour), 7200., dt=dt)
+    first, last = (float(jnp.abs(s.wind[0]).max()) for s in (hour, three))
+    return three, first, last
 
 
 @pytest.mark.parametrize("hydrostatic", (False, True))
 def test_rest_for_three_hours(hydrostatic):
     bar = 1.03 if hydrostatic else .70       # 1.25 x the prototype's largest wind, 0.82 and 0.56 m/s
-    case = hill(10, hydrostatic=hydrostatic)
-    config, planet, column, _ = case
-    hour, _, _ = _advance(case, 3600.)
-    three, _, _ = _advance((config, planet, column, hour), 7200.)
-    first, last = (float(jnp.abs(s.wind[0]).max()) for s in (hour, three))
+    _, first, last = _rest(hill(10, hydrostatic=hydrostatic))
     print(f"rest {'' if hydrostatic else 'non'}hydrostatic: largest |u| {first:.3f} m/s after 1 h, "
           f"{last:.3f} after 3 h")
     assert first < bar and last < bar
