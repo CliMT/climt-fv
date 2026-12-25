@@ -613,7 +613,7 @@ Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whe
 times longer steps. The Rayleigh–Bénard box can start on this box.
 
 *Prototype of the acoustic sub-steps, 2026-12-25* (`docs/acoustic_substeps.md`). Off-centring 0.1 in the vertical solve is needed; damping of the divergence is not. The heat that the exchange between layers returns belongs in the
-sub-steps. With 4 sub-steps the step is 6 s per km of cell width, on the box's benchmarks and on climt's 28 layers. Open, for the maintainer: off-centring removes energy (0.35 W/m² in the density current at 400 m), to be accepted or returned as heat.
+sub-steps. With 4 sub-steps the step is 6 s per km of cell width in a slice, on the box's benchmarks and on climt's 28 layers. In wind c Δt √(Σ 1/Δx²) must stay below 2.8 however many the sub-steps, so in three dimensions the step is shorter. Open, for the maintainer: off-centring removes energy (0.35 W/m² in the density current at 400 m), to be accepted or returned as heat.
 Next: the plan for the package.
 
 **Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.

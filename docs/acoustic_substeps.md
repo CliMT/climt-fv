@@ -4,8 +4,8 @@
 
 **The problem.** The box steps explicitly, so sound may not cross a layer in one step. The lowest of the 28 layers of `climt.get_grid` is 46 m deep, which limits the step to 0.09 s, however wide the cells.
 
-**The answer.** Sound is stepped apart from the rest: implicitly in the vertical, and with short forward–backward sub-steps along. With 4 sub-steps the whole step can then be 6 s per km of cell width. *Measured* on climt's layers:
-6 s with cells of 1 km (64 times the explicit step) and 60 s with cells of 10 km (680 times). Two choices were open in the design:
+**The answer.** Sound is stepped apart from the rest: implicitly in the vertical, and with short forward–backward sub-steps along. With 4 sub-steps the whole step can then be 6 s per km of cell width in a slice. *Measured* on climt's layers:
+6 s with cells of 1 km (64 times the explicit step) and 60 s with cells of 10 km (680 times). **In three dimensions the limit is lower,** about 4.5 s per km with the package's margin of 0.8, and more sub-steps do not raise it (section 3). Two choices were open in the design:
 
 - **Off-centring:** 0.1 in the vertical solve is needed: without it sound grows in wind. In cells of 1 km and wider it is also enough, except on one extremely uneven grid. On climt's layers with cells of 250 m sound still grows a little,
   0.02 e-foldings per hour at rest.
@@ -89,9 +89,30 @@ The columns are (off-centring, damping). At 100 km only damping without off-cent
 - *Centred advection.* With `centred2` in wind (10 equal layers, 1 km), gravity waves grow by 0.02 per hour at 20 m/s and 0.1 at 60 m/s with off-centring 0.1, and by 0.6 with 0.3. More off-centring is worse there. `upwind3`, the default, damps them.
 - *The extremely uneven grid* still fails, by 0.3 per hour at 250 m whatever the choice. The sub-steps do not cure it.
 
-## 3. The box's benchmarks
+## 3. The longest step
 
-Off-centring 0.1, no damping, 4 sub-steps unless stated. "Energy lost" is not accounted for by the sources, as a rate per area.
+Everything above is a slice with steps of 6 s per km, that is c Δt/Δx = 2.0. How much longer may the step be? `sound_limit.py` keeps only sound and `upwind3` advection in one layer, with no vertical. *Measured* there, the largest
+c Δt/Δx at which no wave grows, for winds of 5, 20 and 60 m/s:
+
+| | sub-steps | no damping | damping 0.1 |
+|---|---|---|---|
+| wind and waves along x | 4 | 2.8, 2.8, 2.8 | 3.6, 3.4, 3.2 |
+| | 8 | 3.0, 3.0, 3.0 | 7.2, 7.0, 4.0 |
+| squares, wind along both | 4 | 2.0, 2.0, 2.0 | 2.4, 2.4, 2.0 |
+| | 8 | 2.0, 2.0, 2.0 | 5.0, 5.0, 2.4 |
+
+- *In still air* sound allows c Δt/Δx up to the number of sub-steps. Any wind ends that near 3.
+- *Why 3:* the shortest wave of sound has the frequency 2c/Δx, or 2√2 c/Δx on squares. It goes round once per step at c Δt/Δx = π, or π/√2 = 2.2. The advection is held over a stage, so there it can push the wave in step with itself. That the limit is this resonance is
+  a conjecture; that it does not move with the number of sub-steps fits it.
+- *So more than 4 sub-steps gain little,* and the step must obey c Δt √(Σ 1/Δx²) < 2.8, the sum over the directions.
+- *Damping raises the limit,* most with many sub-steps and weak wind. At 60 m/s with 4 sub-steps it gains nothing on squares.
+
+The vertical is missing here, and nothing in the full model has been run in three dimensions.
+
+## 4. The box's benchmarks
+
+Off-centring 0.1, no damping, 4 sub-steps unless stated. **The rows with 6 and 8 sub-steps lie beyond the limit of section 3** (c Δt/Δx = 3.5 to 4.2). There the shortest waves should grow by 0.01 to 0.1 e-foldings per step; runs of 100 to 225 steps from smooth states were too short to
+show it. Do not take them as steps to use. "Energy lost" is not accounted for by the sources, as a rate per area.
 
 | case | step | against the explicit step | score, explicit → split | energy lost, W/m², explicit → split |
 |---|---|---|---|---|
@@ -118,7 +139,7 @@ Mass changes by round-off where there is no rain. A split step with 4 sub-steps 
 
 "Noise" is the standard deviation. The first row also holds with `centred2`.
 
-## 4. The energy that off-centring takes
+## 5. The energy that off-centring takes
 
 The split step loses more energy than the explicit one. In the density current at 400 m with steps of 2.4 s the loss is
 
@@ -133,21 +154,21 @@ With rain 81 of the 137 J/m² are lost without any off-centring. Probably the so
 
 Returning the loss as heat looks possible: the trapezoidal rule conserves the quadratic energy of the linear system, so the loss of a sub-step is a sum of squares per layer. Not tried.
 
-## 5. Not tested
+## 6. Not tested
 
-- Water in the linear scans; hills there; three dimensions and hexagons under the split step.
+- Water in the linear scans; hills there; three dimensions and hexagons under the split step (their limit is that of section 3, without the vertical).
 - A limiter on water with the split step. The prototype takes the package's limited face values, but the sub-steps change the mass and the fluxes after those values are fixed, so the bounds need their own test.
 - Wind with shear. The violent start with nearly pure vapour, whose energy error the handover of 2026-12-24 suspects to be sound.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve.
-- Other numbers of sub-steps than 4, 6 and 8, and how close to sound's limit along the longest step may come.
+- The limit of section 3 in the full model.
 
-## 6. For the package
+## 7. For the package
 
-1. Off-centring 0.1 as the default, a field of the configuration; no divergence damping.
+1. Off-centring 0.1 as the default, a field of the configuration; no divergence damping; 4 sub-steps; the step limited by section 3 and not by the length of a sub-step.
 2. The returned heat in the sub-steps, with the test that a step at rest equals its sub-steps.
 3. The scans of section 2 as a test on climt's layers, on a split top layer and on a split lowest layer, and the benchmarks at the explicit step's bars.
 4. `ws_rk3(..., fast_step=...)` fits: `aux` is the prototype's `Frozen`; `flux` must be the whole mass flux, where the prototype returns the departure alone. A tridiagonal solver is still to be written.
-5. A decision on the energy of section 4: accept it, or return it as heat.
+5. A decision on the energy of section 5: accept it, or return it as heat.
 
 ## Running it
 
@@ -157,7 +178,8 @@ From the root of the repository, with it and the folder of the code on `PYTHONPA
 |---|---|
 | `check.py` | the fast terms against the linearised model; a step at rest against its sub-steps |
 | `rest.py`, `wind.py` | the scans of section 2, one grid and spacing per call |
-| `box.py` | the benchmarks of section 3 |
+| `sound_limit.py` | the longest step of section 3 |
+| `box.py` | the benchmarks of section 4 |
 | `long.py` | the runs on climt's layers |
 
 `acoustic.py` is the step itself, `amplify.py` the matrices of the scans.
