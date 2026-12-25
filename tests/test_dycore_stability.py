@@ -26,12 +26,13 @@ LAYERS = (("mass", 10, 2e3), ("mass", 20, 500.), ("depth", 10, 500.), ("depth", 
 layers_of = pytest.mark.parametrize("layers", LAYERS, ids=lambda x: f"{x[0]}-{x[1]}-{x[2]:.0f}m")
 
 
-def growth(layers, hydrostatic, rates_of, columns=8, p_top=None, split=1):
+def growth(layers, hydrostatic, rates_of, columns=8, p_top=None, split=1, split_top=1):
     """Largest real part of the eigenvalues, 1/s, of ``rates_of(state, config, column)`` for a slice of columns.
 
     ``layers``: of equal "mass" or "depth" or, as climt has them, with a mass that goes as a "sine", their number and
-    the cells' width in m. ``p_top``: at the lid, Pa; P_TOP if None. ``split``: the number of layers of equal depth
-    that the lowest one is split into.
+    the cells' width in m. A tuple of the interfaces' pressures in hPa in place of the name gives any layers.
+    ``p_top``: at the lid, Pa; P_TOP if None. ``split``: the number of layers of equal depth that the lowest one is
+    split into. ``split_top``: the number of layers of equal mass that the highest one is.
     """
     equal, nz, spacing = layers
     p_top = P_TOP if p_top is None else p_top
@@ -40,7 +41,11 @@ def growth(layers, hydrostatic, rates_of, columns=8, p_top=None, split=1):
         share = np.concatenate([[0.], np.cumsum(np.sin(np.linspace(.1, np.pi - .1, nz)))])
         share = share / share[-1]
     p = P_GROUND * (p_top / P_GROUND)**(1 - share) if equal == "depth" else p_top + share * (P_GROUND - p_top)
+    if isinstance(equal, tuple):
+        p = 100. * np.array(equal)
+        p_top = p[0]
     p = np.concatenate([p[:-1], p[-2] * (p[-1] / p[-2])**(np.arange(1, split + 1) / split)])
+    p = np.concatenate([p[0] + (p[1] - p[0]) * np.arange(split_top) / split_top, p[1:]])
     nz = p.size - 1
     config = DycoreConfig((nz, 1, columns), spacing, "squares", hydrostatic, "centred2", "centred2")
     column = Column(p_top, (np.diff(p) / (P_GROUND - p_top))[:, None, None])
@@ -103,14 +108,35 @@ def test_uneven_layers_grow_with_the_plain_mean_of_the_pressure(monkeypatch):
     assert growth(("mass", 10, 1e3), True, whole_motion, split=4) * 3600 > 1.
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="known limitation, cause not fully known: a gravity "
-                   "wave (0.018 rad/s) grows by 0.2 to 0.3 per hour below a deep top layer (docs/vertical_slice.md, "
-                   "section 3)")
-@pytest.mark.parametrize("layers, p_top", ((("mass", 10, 1e3), 1e3), (("sine", 28, 1e3), 20.)),
-                         ids=("equal-mass-10hPa", "climt-0.2hPa"))
-def test_no_mode_grows_at_rest_below_a_deep_top_layer(layers, p_top):
+@pytest.mark.parametrize("layers, p_top, split_top", ((("mass", 10, 1e3), 1e3, 1), (("sine", 28, 1e3), 20., 1),
+                                                      (("mass", 10, 1e3), 1e3, 4)),
+                         ids=("equal-mass-10hPa", "climt-0.2hPa", "equal-mass-10hPa-top-split"))
+def test_no_mode_grows_at_rest_below_a_deep_top_layer(layers, p_top, split_top):
     """8 cells of 1 km, centred2, non-hydrostatic."""
-    assert growth(layers, False, whole_motion, p_top=p_top) * 3600 < 1e-8
+    assert growth(layers, False, whole_motion, p_top=p_top, split_top=split_top) * 3600 < 1e-8
+
+
+# random thicknesses; 126.9 hPa lies on 10.7 hPa
+EXTREME = (2., 56.7, 94.2, 173.1, 198.6, 247.5, 288.7, 353.8, 405.9, 671.2, 798.3, 925.2, 935.9, 970.9, 1000.)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="known limitation: a wave three cells long, faster "
+                   "than gravity waves, grows between extremely uneven layers (docs/vertical_slice.md, section 3)")
+def test_no_mode_grows_at_rest_in_extremely_uneven_layers():
+    """12 cells of 1 km, centred2, non-hydrostatic; 8 cells hold no wave three cells long."""
+    assert growth((EXTREME, 14, 1e3), False, whole_motion, columns=12) * 3600 < 1e-8
+
+
+def test_a_deep_top_layer_grows_with_the_plain_mean_of_the_entropy(monkeypatch):
+    """Negative control: the entropy between two layers as their mean, whatever their depths."""
+    monkeypatch.setattr(M, "_by_height", lambda levels, c, depth, limiter: levels)
+    assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3) * 3600 > .1
+
+
+def test_a_split_top_layer_grows_with_the_heat_of_the_exchange_halved(monkeypatch):
+    """Negative control: half of the heat to each of the two layers, whatever their masses."""
+    monkeypatch.setattr(M, "_by_mass", lambda heat, mass: M.layer_mean(M.with_ends(heat)))
+    assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3, split_top=4) * 3600 > .05
 
 
 def test_the_hydrostatic_model_does_not_grow_under_a_lid_at_10_hpa():
@@ -123,7 +149,8 @@ def test_the_linear_growth_test_can_fail(layers):
     def naive_motion(state, config, column):
         rates = whole_motion(state, config, column)
         fluxes, _ = M._mass_fluxes(state, 0 * state.mass, config.geometry, column)
-        carried = [M._transport(state.entropy, state.mass, fluxes, config, None)]
+        carried = [M._transport(state.entropy, state.mass, fluxes, config, None,
+                                depth=state.z[:-1] - state.z[1:])]
         p, T = pressure_temperature(state.mass, state.entropy, (), state.z[:-1] - state.z[1:], PLANET)
         lift = slopes(state, config, PLANET, column).z[:-1] / interface_mass(state.mass)
         balanced, with_the_mass = M._exchange_of_heights(state, fluxes, carried, p, T, lift, PLANET)

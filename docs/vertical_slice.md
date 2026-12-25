@@ -229,9 +229,33 @@ E-foldings per hour with p_i linear in mass, `centred2`, cells of 1 km, after th
 
 *Runs* of the non-hydrostatic model with climt's 28 layers, cells of 1 km, from noise of 10⁻³ m/s in u, for 12 h: `upwind3` reached 100 m/s before and stays below 5×10⁻³ m/s now, `centred2` 59 and 6×10⁻³ m/s.
 
-**Known limitation: a deep top layer.** The gravity waves that remain need a top layer that is deep in ln p, the non-hydrostatic model and cells of 2 km or less. With climt's layers they are gone in cells of 4 km, and with the lid at 10 hPa.
-**The cause is not fully known.** Two clues: without the returned heat the growth is gone with 10 layers of equal mass and falls by half or more with 20 and with climt's 28; and letting that heat move the interfaces, as in a balanced column, makes it
-faster. At rest the exchange between a deep layer and its neighbour returns heat in proportion to the flux, since the heights and pressures of layers of finite depth do not match exactly (17 % of the step in ln p at the top with 10 layers and the lid at 10 hPa).
+**The gravity wave below a deep top layer.** With p_i cured, gravity waves near the buoyancy frequency still grew in the non-hydrostatic model, in cells of 2 km or less. Three things together caused it.
+
+1. *A push that is not mutual.* For small waves the winds obey d²(u, w)/dt² = −C (u, w). If (mass × C) is symmetric, the energy of the waves is conserved and none can grow. Every term of the package is symmetric except the exchange of mass between
+   layers, which keeps each layer's share of its column. *Test:* with the exchange switched off, so that the layers move freely, the asymmetry is 0 and so is the growth, for 10 and 20 layers of equal mass and climt's 28.
+2. *Nearly equal frequencies.* In small cells all gravity waves with little vertical structure have frequencies near N. The two highest with climt's layers are 0.018259 and 0.018203 rad/s. A weak asymmetry can then lock two of them together.
+   *Test:* the growth has a threshold. With 0, ¼ and ½ of the asymmetry the layers of equal mass do not grow; with all of it, by 0.24 and 0.40 per hour.
+3. *A uniform temperature,* which gives N the same value at every height. In a troposphere of 300 K at the ground with 6.5 K/km and 210 K above, no grid of the scan below grew even before the cure.
+
+**The cure** gives the two things that cross with the mass their natural weights. Both were shared evenly.
+
+- The *entropy* at an interface is interpolated by height between the middles of the two layers, of depths d: (d_below s_above + d_above s_below)/(d_above + d_below). The plain mean is right only between layers of equal depth.
+- The *heat* that closes the energy budget of the exchange goes to the two layers in proportion to their masses, so that each kilogram is warmed alike.
+
+This does not make C symmetric. It lowers the asymmetry below the threshold, so it is not a proof for all grids. Largest growth per hour after the damping by the default time step, cells of 0.5, 1 and 2 km, isothermal, `centred2`:
+
+| layers | before | entropy only | both |
+|---|---|---|---|
+| 20, 28, 40 of `climt.get_grid`, lid at 0.2 hPa | 0.31, 0.21, 0.15 | 0 | 0 |
+| 10, 20 of equal mass, lid at 10 hPa | 0.57, 0.42 | 0 | 0 |
+| 10 of equal mass, a middle or the lowest layer split into 4, lid at 10 hPa | 0.70, 0.66 | 0 | 0 |
+| the same, top layer split into 4 | 0 | 0.13 | 0 |
+
+A wider scan had 22 grids, 8 of them with random thicknesses, and cells of 250 m, 1 km and 4 km. Before, 9 grids grew in isothermal air and 3 below a warm stratosphere; now 1 does, in both. Weights by ln p instead of height, or by mass, left growth on several grids.
+Damping w is no way out: it has to act everywhere with a time scale of about an hour.
+
+**Known limitation: extremely uneven layers.** The grid that still grows has 14 random layers and the lid at 2 hPa; one layer of 127 hPa lies on one of 11 hPa. The wave is another one, faster than gravity waves. In isothermal air it grew only in
+cells of 1 km and only with a length of three cells, by 0.4 per hour; below a warm stratosphere at several lengths in cells of 2 km or less, by up to 7.6 (35 before). Its cause was not looked for.
 
 ## 4. Scores
 
@@ -296,7 +320,7 @@ too large everywhere. That stiffens the air and speeds up every wave by nearly t
 same, runs in cells of 1000 m gave 0.160 with either. The plain mean was a second error that happened to have the opposite sign in this test, not a more accurate force. The bars of `tests/test_dycore_gates.py` are 1.25 times the
 prototype's errors, which had the plain mean; that of T′ in the hydrostatic model with 10 layers was raised for this reason from 0.130 to 0.14.
 
-**Air at rest** over the same hill, 10 layers, largest wind after 1 and 3 hours: 0.82, 0.63 m/s hydrostatic; 0.56, 0.51 m/s non-hydrostatic.
+**Air at rest** over the same hill, 10 layers, largest wind after 1 and 3 hours: 0.82, 0.65 m/s hydrostatic; 0.50, 0.54 m/s non-hydrostatic (0.63 and 0.56, 0.51 with the entropy and heat shared evenly).
 
 **Density current,** after 900 s. The face value of a momentum component u on a face, upwind of which the flux F points, can be written as
 
@@ -304,13 +328,13 @@ prototype's errors, which had the plain mean; that of T′ in the hydrostatic mo
     dissipative only:   u_face = (u₋₁ + u₀)/2 + sign(F) (u₁ − 3u₀ + 3u₋₁ − u₋₂)/12
 
 with u₋₁, u₀ the cells on the two sides of the face. The first is third-order upwind; the second, the prototype's, keeps only its damping part on top of the plain mean.
-The second column of each pair was run by patching it into the package in a scratch script (not committed). The package's fronts at 400 and 200 m are with the cure of section 3, which moved them by 13 and 1 m;
+The second column of each pair was run by patching it into the package in a scratch script (not committed). The package's fronts at 400 and 200 m are with the two cures of section 3, which moved them by 27 and 5 m;
 the rest of the table is from before it.
 
 | spacing | front, package | front, dissipative only | lowest θ′, package | lowest θ′, dissipative only |
 |---|---|---|---|---|
-| 400 m | 15 420 m | 15 131 m | −9.74 K | −8.50 K |
-| 200 m | 15 478 m | 15 289 m | −10.36 K | −9.24 K |
+| 400 m | 15 406 m | 15 131 m | −9.74 K | −8.50 K |
+| 200 m | 15 474 m | 15 289 m | −10.36 K | −9.24 K |
 | 100 m | 15 345 m | 15 289 m | −9.69 K | −9.38 K |
 | 50 m | 15 278 m | 15 265 m | −9.59 K | −9.53 K |
 
@@ -327,8 +351,8 @@ error is first order, and the ratio tends to 2 at short steps. The bar of more t
 
 ## 5. What this does not show
 
-- The linear analysis is for isothermal air at rest over flat ground, in two dimensions, with 8 columns. Growth in a sheared or moving flow is untested.
-- **Below a deep top layer the non-hydrostatic model can still grow at rest** in cells of 2 km or less, and why is not fully known (section 3).
+- The linear analysis is for air at rest over flat ground, in two dimensions, with 8 or 12 columns, and isothermal except where stated. Growth in a sheared or moving flow is untested.
+- **With extremely uneven layers the non-hydrostatic model can still grow at rest** (section 3), and why was not looked for. The cure lowers the asymmetry of the exchange; it does not remove it.
 - Three hours is the longest run over a hill. The convection box and the sphere prototype have the old exchange in their non-hydrostatic form, so their longer non-hydrostatic runs are suspect until they are repeated. Their hydrostatic runs are not affected.
 - Moist air: the budgets hold (section 3); waves and rest were run dry.
 - The mechanism in section 3 is an inference from what the repair cures, not a derivation of the growth rate.

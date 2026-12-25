@@ -128,7 +128,7 @@ def test_density_current():
         assert abs(mass) < 1e-13
 
 
-@pytest.mark.parametrize("spacing, position", ((400., 15433.), (200., 15479.)))
+@pytest.mark.parametrize("spacing, position", ((400., 15406.), (200., 15474.)))
 def test_density_current_front_has_not_moved(spacing, position):
     """A regression value, this package's own front, not a benchmark: the published range is too wide to see a
     missing or doubled viscosity or another momentum scheme."""

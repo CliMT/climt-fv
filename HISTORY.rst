@@ -74,13 +74,17 @@ Unreleased
 * **Added** — ``docs/dycore_box.md``, how to use the box and write a process
   (its code runs in the tests); ``examples/density_current.py``; and the
   package's scores beside the prototype's in ``docs/vertical_slice.md``. Known
-  limitation: in the non-hydrostatic model with cells of 2 km or less, air at
-  rest below a deep top layer can slowly start to move by itself.
+  limitation: in the non-hydrostatic model air at rest can start to move by
+  itself between extremely uneven layers.
 * **Fixed** — ``climt_fv.dycore``: air at rest no longer starts to move where
   the thickness of the layers jumps. The pressure between two layers, which
   pushes along the slope of their interface, was the plain mean of the two; it
   is now linear in mass, so that in balance it is the weight above. Layers of
   equal mass give the same results; with others they change slightly.
+* **Fixed** — ``climt_fv.dycore``: a gravity wave no longer grows in air at
+  rest below a deep top layer. The entropy between two layers is interpolated
+  by height, and the heat that the exchange of mass between layers returns is
+  shared by mass; both were shared evenly.
 * **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
   doubly periodic box, hydrostatic or not, dry or with vapour that rains out,
   the Rainy-Benard model of Vallis, Parker and Tobias (2019).
