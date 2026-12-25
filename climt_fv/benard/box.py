@@ -45,7 +45,7 @@ class BoxConfig:
 
 
 class Ledger(NamedTuple):
-    """Time integrals of box means, per unit area; what comes into the air is positive."""
+    """Time integrals of box means, per unit area: ``rain`` is positive into the ground, the others into the air."""
 
     radiation: Any          # J/m2
     lid_heat: Any           # J/m2
@@ -115,7 +115,8 @@ def _fall_rate(air):
     """The largest fall speed over depth (1/s) of the rain; 0 without rain, and for air without rain."""
     xp = namespace(air.mass, *air.water, air.z)
     if len(air.water) < 2:
-        return xp.zeros(())
+        # Of the state, so that under jax.vmap it is batched as the other health value is (climt_fv.driver.run).
+        return 0 * xp.sum(air.entropy)
     depth = air.z[:-1] - air.z[1:]
     rain = air.water[1]
     return xp.max(xp.where(rain > 0, fall_speed(rain / depth, air.mass / depth) / depth, 0.))
@@ -123,10 +124,9 @@ def _fall_rate(air):
 
 def _limits(air, config, params):
     """The longest steps (s), keyed by what sets them; ``air`` is balanced if the run is hydrostatic."""
-    planet = air_planet(config.kind, params.planet)
     xp = namespace(air.mass, air.entropy, *air.water, air.z, *params, *params.planet)
     limits = {"sound (max_stable_dt of the dycore)":
-              dycore.max_stable_dt(air, config.dycore, planet, safety=1.)}
+              dycore.max_stable_dt(air, config.dycore, air_planet(config.kind, params.planet), safety=1.)}
     if config.kind != "dry":
         limits["tau, the condensation time"] = params.tau
     if config.kind == "full":
@@ -136,8 +136,8 @@ def _limits(air, config, params):
         depth = air.z[:-1] - air.z[1:]
         nu = params.viscosity / xp.min(air.mass / depth)
         # Heat diffuses c / prandtl times as fast as momentum.
-        planet = params.planet
-        c = 1. if config.dycore.hydrostatic else planet.cp_dry / (planet.cp_dry - planet.r_dry)
+        cp, R = params.planet.cp_dry, params.planet.r_dry
+        c = 1. if config.dycore.hydrostatic else cp / (cp - R)
         nu = nu * xp.maximum(1., c / params.prandtl)
         lattice = config.dycore.geometry
         # A quarter of the largest eigenvalue of the lattice's Laplacian, as in dycore.max_stable_dt.

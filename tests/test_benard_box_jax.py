@@ -60,3 +60,18 @@ def test_the_gradient_of_a_run_that_starts_without_rain_is_its_finite_difference
     difference = float(measure(value + h) - measure(value - h)) / (2 * h)
     assert abs(value * difference) > 1e-4         # about what evaporates in the 5 s
     assert jax.grad(measure)(value) == pytest.approx(difference, rel=1e-7)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_runs_vmap_over_params(kind):
+    """Also without rain, where the health check's fall speed is 0."""
+    config, column, state = start(kind, (5, 4, 4), wind=2.)
+    start_ = on_jax(state)
+
+    def energy(value):
+        return box.run(start_, config, PARAMS._replace(exchange=value), column, .5, 3).state.slab.energy
+
+    values = (.01, .1)
+    got = jax.vmap(energy)(jax.numpy.array(values))
+    for one, value in zip(got, values):
+        np.testing.assert_allclose(one, energy(value), rtol=1e-13)
