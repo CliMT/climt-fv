@@ -24,7 +24,8 @@ def test_shapes_match_s2fft():
     expect = {"gl": (8, 15), "mw": (8, 15), "mwss": (9, 16), "dh": (16, 15)}
     for s, shape in expect.items():
         g = LatLonGrid.from_sampling(s, 8)
-        assert (g.nlat, g.nlon) == shape
+        assert (g.nlat, g.nlon) == g.shape == shape
+        assert LatLonGrid.from_sampling(s, 8, nlev=3).shape == (3, *shape)
         assert g.lat.shape == (shape[0],) and g.lon.shape == (shape[1],)
         assert g.lat_edges.shape == (shape[0] + 1,)
 

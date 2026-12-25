@@ -22,9 +22,15 @@ from climt_fv.reconstruct import edge_pairs
 WALLS = ("lower_order", "extrapolate")
 
 
-def _check_limiter(limiter, q, ndim):
-    """Refuse a tuple of limiters unless ``q`` has one axis more than the ``ndim`` of the air, one tracer per name."""
-    if isinstance(limiter, (tuple, list)) and (np.ndim(q) != ndim + 1 or q.shape[0] != len(limiter)):
+def _check_limiter(limiter, q, grid, *air):
+    """Refuse a tuple of limiters unless ``q`` has one axis more than the air, one tracer per name.
+
+    The air has as many axes as the grid, or more if one of ``air``, its mass and fluxes, has: a flux may have fewer,
+    being the same on all levels, and levels must not be taken for tracers."""
+    if not isinstance(limiter, (tuple, list)):
+        return
+    ndim = max(len(getattr(grid, "shape", ())), *(np.ndim(a) for a in air))
+    if np.ndim(q) != ndim + 1 or q.shape[0] != len(limiter):
         raise ValueError(f"limiter must be one name, or have one name for each tracer along one leading axis of q: "
                          f"got {len(limiter)} names {tuple(limiter)} and q of shape {np.shape(q)}, where the air has "
                          f"{ndim} axes")
@@ -52,8 +58,8 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
     0. ``q`` is the mixing ratio, not the tracer mass.
 
     ``limiter`` is one name of ``limiters.apply_limiter`` or, if ``q`` has one
-    leading axis of tracers that ``mass_flux`` does not have, a tuple or list
-    with one name for each tracer. **Tracers whose sum matters, such as the
+    leading axis of tracers besides those of ``grid``, a tuple or list with
+    one name for each tracer. **Tracers whose sum matters, such as the
     species of a chemical family, must share "monotone" or None;** the code
     cannot check this.
 
@@ -62,8 +68,8 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
 
     - "lower_order": the stencil shrinks to the cells between the walls. An
       upwind or WENO scheme is first order where the flow leaves the cell at a
-      wall: the face gets that cell's mean, half a cell away. The limiter's
-      bounds hold.
+      wall: the face gets that cell's mean, half a cell away. The bounds
+      of "monotone" and "positive" hold.
     - "extrapolate": three cells beyond the wall lie on the straight line
       through the last two, and the stencil stays. Second order next to the
       wall, but for "upwind1", which always takes a cell's mean. **The
@@ -71,7 +77,7 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
       maximum there goes on beyond the wall and is no longer seen as one. Do
       not use it for a tracer that must not become negative;
       ``positive=True`` of ``mol_step`` restores the lower bound 0 only."""
-    _check_limiter(limiter, q, np.ndim(mass_flux))
+    _check_limiter(limiter, q, grid, mass_flux)
     qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
     return upwind_value(qL, qR, mass_flux, axis=axis, periodic=grid.is_periodic(axis))
 
@@ -89,8 +95,8 @@ def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=
     q = tracer_mass / mass
     tendency = 0.0
     fluxes = []
+    _check_limiter(limiter, q, grid, mass, *mass_fluxes)
     for axis, M in zip(axes, mass_fluxes):
-        _check_limiter(limiter, q, np.ndim(M))
         periodic = grid.is_periodic(axis)
         qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
         F = upwind_flux(qL, qR, M, axis=axis, periodic=periodic)
@@ -170,8 +176,8 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     check functions on the host, on NumPy copies of their inputs."""
     if (courant is None) == (mass_flux is None):
         raise ValueError("give exactly one of courant and mass_flux")
-    _check_limiter(limiter, q, np.ndim(mass))
     drive = courant if mass_flux is None else mass_flux
+    _check_limiter(limiter, q, grid, mass, drive)
     xp = namespace(mass, q, drive)
     periodic = grid.is_periodic(axis)
     if xp is np and check:

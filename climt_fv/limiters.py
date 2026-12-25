@@ -128,8 +128,11 @@ def colella_sekora(q, qL, qR, *, axis=-1):
        first of them, or 0 where a sign differs (eqs. 69–75).
     3. Other cells have the overshoot rule of ``ppm_monotone`` (eq. 27).
 
-    At a smooth peak the second differences agree and nothing is cut. ``q`` is
-    padded by ``HALO`` along ``axis``.
+    At a well-resolved peak the second differences agree and nothing is cut.
+    Waves of fewer than about 16 cells still lose some, less than with
+    "monotone": the edges of a wave of 8 cells move by up to 0.12 of its
+    amplitude, against 0.21, those of 16 cells by 0.002, against 0.05. ``q``
+    is padded by ``HALO`` along ``axis``.
 
     What it does not hold, unlike "monotone":
 

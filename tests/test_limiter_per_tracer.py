@@ -124,6 +124,33 @@ def test_a_tuple_that_does_not_fit_is_refused(case):
             call(field, limiter=limiter)
 
 
+def _wind_with_fewer_axes(name):
+    """call(q, limiter), and the shape of the air: 5 levels or rows, where the wind is the same on all of them."""
+    rng = np.random.default_rng(7)
+    if name == "mol_step":
+        mass, winds = np.ones(BOX.shape), (np.zeros((6, 7)), rng.standard_normal((6, 7)))
+        return lambda q, limiter: mol_step(q * mass, mass, winds, BOX, .01, axes=(-2, -1), scheme="upwind3",
+                                           limiter=limiter), BOX.shape
+    if name == "ffsl_sweep":
+        mass, flux = np.ones((6, 7)), rng.uniform(-.3, .3, (6, 7))
+        return lambda q, limiter: ffsl_sweep(mass, q, BOX, -1, mass_flux=flux, limiter=limiter)[1], BOX.shape
+    grid, shape = (SLICE, SLICE.shape) if name == "face_value" else (DEEP, (5, DEEP.nlat, DEEP.nlon))
+    flux = rng.standard_normal(shape[1:])
+    return lambda q, limiter: face_value(q, flux, grid, axis=-1, scheme="upwind3", limiter=limiter), shape
+
+
+@pytest.mark.parametrize("name", ("mol_step", "ffsl_sweep", "face_value", "face_value on a sphere with levels"))
+def test_a_wind_with_fewer_axes_does_not_turn_levels_into_tracers(name):
+    call, shape = _wind_with_fewer_axes(name)
+    q = tracers(shape)
+    with pytest.raises(ValueError, match="limiter.*one name for each tracer"):
+        call(q[0], limiter=NAMES)
+    if name != "ffsl_sweep":                                     # which needs the whole air mass
+        together = call(q, limiter=NAMES)
+        for i, limiter in enumerate(NAMES):
+            np.testing.assert_array_equal(together[i], call(q[i], limiter=limiter))
+
+
 def test_an_unknown_name_in_a_tuple_is_refused(case):
     call, q = case
     for limiter in (("monotone", "minmod") + NAMES[2:], ("minmod",) * 5):

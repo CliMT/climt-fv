@@ -16,6 +16,7 @@ Unreleased
   ``ffsl_sweep``, ``vertical_ffsl`` and ``split_sweeps`` also takes a tuple with
   one name for each tracer: ``("monotone", "monotone", "colella_sekora")``.
   Tracers whose sum matters must share ``"monotone"`` or ``None``.
+* **Added** — ``LatLonGrid.shape``, with the levels if the grid has them.
 * **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
   with ``Planet.earth`` and ``Planet.diluted`` (vapour with the gas constant and
   heat capacity of dry air, condensate with its heat capacity).

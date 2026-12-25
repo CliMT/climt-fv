@@ -1,9 +1,9 @@
 """Run a DCMIP 2012 transport test on height levels (spec 2026-12-13 §5.2, suite 2).
 
-As in ``validation.run``: Gauss–Legendre grid nearest CAM-FV's spacing, ``centred4`` with the monotone limiter against
-its shape-preserving runs, analytic winds at the middle of each step taken to faces by ``faces_from_centres``, sweep
-order reversed every other step. Levels are fixed in height, index increasing upward; a cell holds the air
-ρ(z_k)·area·Δz and the vertical mass flux is ρ·w·area·Δt on its top and bottom.
+As in ``validation.run``: Gauss–Legendre grid nearest CAM-FV's spacing, ``centred4`` with the monotone limiter (by
+default) against its shape-preserving runs, analytic winds at the middle of each step taken to faces by
+``faces_from_centres``, sweep order reversed every other step. Levels are fixed in height, index
+increasing upward; a cell holds the air ρ(z_k)·area·Δz and the vertical mass flux is ρ·w·area·Δt on its top and bottom.
 """
 
 from __future__ import annotations

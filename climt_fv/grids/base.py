@@ -11,6 +11,8 @@ from climt_fv.stencil import OpenCells
 
 
 class Grid(Protocol):
+    shape: tuple
+    """Number of cells along each axis of the grid, without axes of tracers."""
     cell_measure: object
     """Length (1-D), area (2-D) or volume (3-D); broadcasts to cell arrays."""
 
