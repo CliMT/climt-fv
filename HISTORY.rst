@@ -205,6 +205,13 @@ Unreleased
   ``BoxConfig(entropy=True)`` adds their time integrals to the ledger and
   ``entropy`` to ``box.budget``; ``box.zero_ledger`` gives the ledger to start
   from. ``climt_fv.benard`` exports the module ``entropy``.
+* **Added** — cases of the compressible Bénard box in
+  ``climt_fv.benard.cases``: ``compressible_box``, convection over a slab or a
+  fixed ground in dry, dilute or "full" air; ``thin_layer``, dry rolls between
+  plates that approach the Boussinesq ones, with
+  ``superadiabatic_nusselt``; and ``pauluis_held``, the equilibrium of Pauluis
+  and Held (2002). ``box.run`` and ``box.max_stable_dt`` refuse plates without
+  a ``viscosity``, ``prandtl`` and ``t_lid`` above 0.
 
 0.2.0
 -----

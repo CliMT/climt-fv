@@ -107,6 +107,21 @@ def _check(state, config):
     _check_ledger(state.ledger.entropy, config)
 
 
+def _check_plates(config, params):
+    """Raise ValueError naming the first parameter of the plates, if there are any, that is not > 0. Under ``jax.jit`` a
+    parameter has no value to compare, and is let through."""
+    if config.surface != "plates":
+        return
+    for name in ("viscosity", "prandtl", "t_lid"):
+        value = getattr(params, name)
+        try:
+            valid = bool(value > 0)
+        except TypeError:
+            continue
+        if not valid:
+            raise ValueError(f'{name} must be > 0 with surface="plates", got {_number(value)}')
+
+
 def step(state, config, params, column, dt):
     """The :class:`BoxState` after one step of ``dt`` seconds. Raises ValueError for a state that is not of
     ``config``."""
@@ -176,8 +191,11 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
 
     The 2 is the limit of a forward Euler step, not that of RK3, because conduction and viscosity are held over the
     step; c is there because heat from a source warms air of fixed volume (cp/cv as fast) without hydrostatic balance.
+
+    Between plates raises ValueError unless ``viscosity``, ``prandtl`` and ``t_lid`` are > 0.
     """
     _check(state, config)
+    _check_plates(config, params)
     air = _balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column)
     limits = list(_limits(air, config, params).values())
     xp = namespace(*limits)
@@ -232,13 +250,14 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic run, ``g0`` and the column's ``p_top``. ``vmap`` over
     :func:`step` works for all of them.
 
-    Raises ValueError before stepping for a state that is not of ``config``, unless 0 < ``dt``, or for a ``dt`` above a
-    limit of ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every
-    ``check_every`` steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer
-    in a step.
+    Raises ValueError before stepping for a state that is not of ``config``, between plates unless ``viscosity``,
+    ``prandtl`` and ``t_lid`` are > 0, unless 0 < ``dt``, or for a ``dt`` above a limit of
+    ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every ``check_every``
+    steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer in a step.
     """
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config)
+    _check_plates(config, params)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
     state = state._replace(air=_balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column))
