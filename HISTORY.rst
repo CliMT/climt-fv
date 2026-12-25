@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.tridiagonal.solve``, which solves one tridiagonal
+  system along the first axis for every column, with NumPy or JAX arrays.
 * **Added** — ``limiter="colella_sekora"`` in the transport functions, after
   Colella and Sekora (2008), which leaves smooth peaks alone where
   ``"monotone"`` flattens them. At 1 degree the error of the Gaussian hills

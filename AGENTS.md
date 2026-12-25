@@ -2,7 +2,7 @@
 
 Rules for anyone, person or agent, who adds to climt-fv. The design behind them is §6 of
 `docs/superpowers/specs/2026-12-23-compressible-dycore-design.md`. Some things named here are not written yet
-(`climt_fv.tridiagonal`, the dycore's fast step and `estimate`); the rule says where the code goes when it is. The
+(the dycore's fast step and `estimate`); the rule says where the code goes when it is. The
 climt adapter follows [climt's AGENTS.md](https://github.com/CliMT/climt/blob/develop/AGENTS.md).
 
 ## Layers and imports
