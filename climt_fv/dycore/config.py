@@ -15,7 +15,7 @@ from ..reconstruct import HALO, SCHEMES, edge_pairs
 
 _LATTICES = ("squares", "hexagons")
 _SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")  # weno5js needs an eps, which the configuration lacks
-_LIMITERS = (None, "monotone")  # "positive" would not suit the entropy, which has either sign
+_LIMITERS = (None, "monotone", "colella_sekora")  # "positive" would not suit the entropy, which has either sign
 
 
 class Lattice(NamedTuple):
@@ -49,7 +49,8 @@ class DycoreConfig:
 
     ``shape`` is (nz, ny, nx) and ``spacing`` the distance between cell centres in m. ``lattice`` is "squares"
     (with ny = 1 a slice in x and height) or "hexagons". The schemes are those of ``reconstruct.SCHEMES`` except
-    "weno5js". ``limiter`` is None or "monotone", and acts on entropy and water only, not on momentum.
+    "weno5js". ``limiter`` is None, "monotone" or "colella_sekora", which spares smooth peaks but lets water become
+    slightly negative, or a pair of these: one for entropy and one for water. It does not act on momentum.
     It does not hold bounds in the layers next to the lid and the ground: the values beyond the ends are extrapolated
     linearly, so an extremum there is not seen as one, and a dry end layer beside moist air can become negative.
     """
@@ -60,7 +61,7 @@ class DycoreConfig:
     hydrostatic: bool = False
     scalar_scheme: str = "upwind3"
     momentum_scheme: str = "upwind3"
-    limiter: str = None
+    limiter: str | tuple = None
 
     def __post_init__(self):
         shape = tuple(self.shape)
@@ -84,8 +85,16 @@ class DycoreConfig:
                 raise ValueError(f"{field}: weno5js needs an eps, which DycoreConfig does not have; use weno5z")
             if scheme not in _SCHEMES:
                 raise ValueError(f"{field} must be one of {_SCHEMES}, got {scheme!r}")
-        if self.limiter not in _LIMITERS:
-            raise ValueError(f"limiter must be one of {_LIMITERS}, got {self.limiter!r}")
+        if isinstance(self.limiter, list):
+            object.__setattr__(self, "limiter", tuple(self.limiter))
+        if len(self.limiters) != 2 or any(name not in _LIMITERS for name in self.limiters):
+            raise ValueError(f"limiter must be one of {_LIMITERS} or a pair of them, for entropy and for water, got "
+                             f"{self.limiter!r}")
+
+    @property
+    def limiters(self):
+        """The names of the limiters of (entropy, water)."""
+        return self.limiter if isinstance(self.limiter, tuple) else (self.limiter, self.limiter)
 
     @property
     def geometry(self):

@@ -343,7 +343,7 @@ def test_the_limiter_keeps_a_step_of_water_within_its_bounds(shape, lattice, alo
     x, height = np.arange(nx) / nx, ((np.arange(nz) + .5) / nz)[:, None, None]
     inside = (x > .3) & (x < .7) if along == "x" else height > .5
     beyond = {}
-    for limiter in (None, "monotone"):
+    for limiter in (None, "monotone", (None, "monotone")):
         config = DycoreConfig(shape, 2e3, lattice, limiter=limiter)
         state, column = resting_state(config, PLANET, q=(.002 + .01 * inside,))
         wind = 20. if along == "x" else 20. * np.cos(np.pi * height) * np.sin(2 * np.pi * x)     # overturns the air
@@ -353,7 +353,7 @@ def test_the_limiter_keeps_a_step_of_water_within_its_bounds(shape, lattice, alo
         beyond[limiter] = max(.002 - q.min(), q.max() - .012)
         assert np.abs(q[-1] - q[0]).max() > 1e-3        # the steps move
     assert beyond[None] > 1e-4
-    assert beyond["monotone"] < 1e-12
+    assert beyond["monotone"] < 1e-12 and beyond[None, "monotone"] < 1e-12
 
 
 def calls(state, config, column):
