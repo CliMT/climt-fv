@@ -19,13 +19,13 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
-from climt_fv.dycore.cases.slice import density_current, diffusion, hill  # noqa: E402
+from climt_fv.dycore.cases.slice import density_current, diffusion, hill, wave  # noqa: E402
 from climt_fv.dycore.energy import total_energy  # noqa: E402
 from climt_fv.dycore.model import run  # noqa: E402
 from climt_fv.dycore.sources import raining_out  # noqa: E402
 from tests.dycore_modes import PLANET, Modes, climts_layers  # noqa: E402
-from tests.test_dycore_gates import (_accounted, _advance, _bubble_on, _condensation,  # noqa: E402
-                                     _current_scores, _stating, _steps, _to_jax)
+from tests.test_dycore_gates import (WAVE_BARS, _accounted, _advance, _bubble_on, _condensation,  # noqa: E402
+                                     _current_scores, _stating, _steps, _to_jax, _wave_errors)
 
 
 def _split(case):
@@ -37,6 +37,26 @@ def _split(case):
 def _energy_change(start, end, config, planet, column):
     """J/m2."""
     return float(total_energy(end, config, planet, column) - total_energy(start, config, planet, column))
+
+
+def test_waves():
+    """The step of 40 layers is half of what halving the cells alone would give, for accuracy, not stability: at 1.5 s
+    the errors of T', u and w are .0081, .0148 and .0441, over the bars of u and w, and T' falls by only 2.92 from 20
+    layers. Off-centring is first order in time, and the scheme's error in space falls faster."""
+    pytest.importorskip("scipy")
+    errors = []
+    for nz, dt in ((10, 6.), (20, 3.), (40, .75)):
+        case = _split(wave(nz))
+        config, planet, column, state = case
+        end, _, _ = _advance(case, 1200., dt=dt)
+        errors.append(_wave_errors(end, case, False))
+        print(f"waves {nz} layers, step {dt} s: rms error T', u, w = "
+              + ", ".join(f"{e:.5f}" for e in errors[-1])
+              + f"; unaccounted {_energy_change(_to_jax(state), end, config, planet, column):.2e} J/m2")
+    for nz, got in zip((10, 20, 40), errors):
+        assert all(e < bar for e, bar in zip(got, WAVE_BARS[False][nz], strict=True)), (nz, got)
+    for coarse, fine in zip(errors, errors[1:]):
+        assert coarse[0] > 3 * fine[0]
 
 
 def test_rest_for_three_hours():
