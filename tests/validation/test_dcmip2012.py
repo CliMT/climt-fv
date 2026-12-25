@@ -5,7 +5,7 @@ As in suite 1, a failure is a finding: it stays red and goes into the report (sp
 
 import csv
 import functools
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +15,7 @@ from validation.build_camfv import suite2_rows
 from validation.diagnostics import normalised_norms
 from validation.mixing import NAMES, mixing_diagnostics
 from validation.reference import REFERENCE_DIR, judge, load_bars
-from validation.run import append_result, results_path
+from validation.run import append_result, record, results_path
 from validation.run3d import Run3D, base_step, run_3d
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,18 +78,14 @@ def _params():
         yield pytest.param(bar, marks=marks, id=f"{bar.test}-{bar.quantity}-{bar.resolution_deg:g}")
 
 
-def _record(bar, out, verdict):
-    return {"bar": asdict(bar), "ours": ours(bar, out), "verdict": verdict, "cmax": out["cmax"], "steps": out["steps"],
-            "dt": out["dt"], "wall_s": out["wall_s"]}
-
-
 @pytest.mark.parametrize("bar", list(_params()))
 def test_suite2(bar):
     out = run(config(bar))
     assert out["status"] == "ok", out["reason"]
-    record = _record(bar, out, judge(ours(bar, out), bar))
-    append_result(record, results_path(ROOT))
-    assert record["verdict"] == "pass", f"ours {record['ours']:.4g} vs CAM-FV {bar.value:.4g} ({bar.source})"
+    number = ours(bar, out)
+    verdict = judge(number, bar)
+    append_result(record(bar, number, verdict, out, dt=out["dt"]), results_path(ROOT))
+    assert verdict == "pass", f"ours {number:.4g} vs CAM-FV {bar.value:.4g} ({bar.source})"
 
 
 @pytest.mark.validation
@@ -103,4 +99,5 @@ def test_half_the_step(test, dl):
     assert out["status"] == "ok", out["reason"]
     path = results_path(ROOT)
     for bar in bars:
-        append_result(_record(bar, out, "not judged"), path.with_name(f"{path.stem}-half-step.json"))
+        append_result(record(bar, ours(bar, out), "not judged", out, dt=out["dt"]),
+                      path.with_name(f"{path.stem}-half-step.json"))

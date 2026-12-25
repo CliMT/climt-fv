@@ -8,7 +8,7 @@ from climt_fv.dycore.config import DycoreConfig, ahead, behind, face_value, leve
 from tests.dycore_helpers import rotated, rotated_faces
 
 SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
-LIMITERS = (None, "monotone")
+LIMITERS = (None, "monotone", "colella_sekora")
 
 
 def config(**kwargs):
@@ -35,6 +35,15 @@ def test_config_is_hashable():
     assert listed.shape == (4, 6, 6)
     assert hash(listed) == hash(config())
     assert listed == config()
+
+
+def test_one_limiter_serves_both_and_a_pair_is_for_entropy_and_water():
+    for name in LIMITERS:
+        assert config(limiter=name).limiters == (name, name)
+    listed = config(limiter=["colella_sekora", "monotone"])     # as read from JSON
+    assert listed.limiter == listed.limiters == ("colella_sekora", "monotone")
+    assert hash(listed) == hash(config(limiter=("colella_sekora", "monotone")))
+    assert config().limiters == (None, None)
 
 
 def test_shifts_point_ahead_and_behind():
@@ -129,6 +138,12 @@ def test_ends_are_zero():
     ("hydrostatic must be True or False", {"hydrostatic": None}),
     ("limiter", {"limiter": "positive"}),
     ("limiter", {"limiter": "minmod"}),
+    ("limiter", {"limiter": ("monotone", "monotone", "monotone")}),
+    ("limiter", {"limiter": ("monotone",)}),
+    ("limiter", {"limiter": ()}),
+    ("limiter", {"limiter": ("positive", None)}),
+    ("limiter", {"limiter": (None, "minmod")}),
+    ("limiter", {"limiter": (None, ("monotone", None))}),
 ))
 def test_bad_configurations_name_the_field(field, kwargs):
     with pytest.raises(ValueError, match=field):

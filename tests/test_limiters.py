@@ -1,6 +1,8 @@
 import numpy as np
+import pytest
 
 from climt_fv import limiters as L
+from climt_fv.flux import flux_divergence, swept_flux_courant
 from climt_fv.reconstruct import HALO, edge_pairs
 from tests.reference import limiters as R
 
@@ -75,3 +77,68 @@ def test_smooth_monotone_untouched():
     np.testing.assert_allclose(nL, eL, rtol=1e-14)  # measured max rel change 0.0
     np.testing.assert_allclose(nR, eR, rtol=1e-14)  # measured max rel change 0.0
     assert np.array_equal(L.apply_limiter(q, eL, eR, None)[0], eL) and qbar.size == 20
+
+
+def _limited(q, limiter="colella_sekora"):
+    return L.apply_limiter(q, *edge_pairs(q, "centred4"), limiter)
+
+
+def _periodic(q):
+    return np.concatenate([q[-HALO:], q, q[:HALO]])
+
+
+ROWS = {
+    "noise": np.random.default_rng(3).standard_normal(40 + 2 * HALO),
+    "blocks": np.repeat(np.random.default_rng(4).random(10 + 2 * HALO), 4)[3 * HALO: 40 + 5 * HALO],
+    "sine": np.sin(2 * np.pi * np.arange(40 + 2 * HALO) / 13),
+}
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_colella_sekora_matches_reference(row):
+    q = ROWS[row]
+    eL, eR = edge_pairs(q, "centred4")
+    limited = L.colella_sekora(q, eL, eR)
+    assert not np.allclose(limited, (eL, eR), atol=1e-6)         # the row makes the limiter act
+    for a, b in zip(limited, R.colella_sekora_ref(q, eL, eR)):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-13)
+
+
+def test_colella_sekora_along_another_axis():
+    q = np.random.default_rng(5).standard_normal((40 + 2 * HALO, 3))
+    eL, eR = edge_pairs(q, "centred4", axis=0)
+    limited = L.apply_limiter(q, eL, eR, "colella_sekora", axis=0)
+    for i in range(3):
+        for a, b in zip(limited, _limited(q[:, i])):
+            assert np.array_equal(a[:, i], b)
+
+
+def test_colella_sekora_leaves_a_smooth_peak_alone():
+    q = _periodic(np.cos(2 * np.pi * np.arange(32) / 32))
+    np.testing.assert_allclose(_limited(q), edge_pairs(q, "centred4"), rtol=0, atol=1e-15)
+    assert not np.allclose(_limited(q, "monotone"), edge_pairs(q, "centred4"), rtol=0, atol=1e-3)
+
+
+def test_colella_sekora_treats_linear_functions_alike():
+    q = ROWS["noise"]
+    np.testing.assert_allclose(_limited(3 - 2 * q), 3 - 2 * np.stack(_limited(q)), rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("left", (0., 1.))
+def test_colella_sekora_beside_a_jump(left):
+    q = np.pad(np.repeat([left, 1 - left], 8), HALO, mode="edge")
+    qL, qR = _limited(q)
+    assert np.array_equal(qL, q[HALO:-HALO]) and np.array_equal(qR, q[HALO:-HALO])
+
+
+def test_colella_sekora_is_third_order_at_a_peak():
+    def error(n):
+        x = 2 * np.pi * np.arange(n + 1) / n
+        start = q = -np.diff(np.cos(x)) / np.diff(x)
+        for _ in range(2 * n):                                   # once around at Courant number 0.5
+            flux = swept_flux_courant(q, *_limited(_periodic(q)), np.full(n, .5), 1., periodic=True)
+            q = q - flux_divergence(flux, periodic=True)
+        return np.max(abs(q - start))
+
+    order = np.log2([error(32) / error(64), error(64) / error(128)])
+    assert np.all(order > 2.8)                                   # measured 3.12, 3.06

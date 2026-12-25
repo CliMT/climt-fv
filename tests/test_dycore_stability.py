@@ -123,7 +123,7 @@ def test_the_linear_growth_test_can_fail(layers):
     def naive_motion(state, config, column):
         rates = whole_motion(state, config, column)
         fluxes, _ = M._mass_fluxes(state, 0 * state.mass, config.geometry, column)
-        carried = [M._transport(state.entropy, state.mass, fluxes, config)]
+        carried = [M._transport(state.entropy, state.mass, fluxes, config, None)]
         p, T = pressure_temperature(state.mass, state.entropy, (), state.z[:-1] - state.z[1:], PLANET)
         lift = slopes(state, config, PLANET, column).z[:-1] / interface_mass(state.mass)
         balanced, with_the_mass = M._exchange_of_heights(state, fluxes, carried, p, T, lift, PLANET)

@@ -48,7 +48,7 @@ def test_exchange_moves_the_heights_as_in_a_balanced_column(species):
     state, column = rough_state(config, PLANET, species, hills=200.)
     state = DycoreState(*jax.tree_util.tree_map(jnp.asarray, tuple(state)))
     fluxes, _ = M._mass_fluxes(state, 0 * state.mass, config.geometry, column)
-    carried = [M._transport(total, state.mass, fluxes, config) for total in (state.entropy, *state.water)]
+    carried = [M._transport(total, state.mass, fluxes, config, None) for total in (state.entropy, *state.water)]
     p, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
 
     def depth(mass, entropy, water, p):

@@ -17,15 +17,17 @@ from tests.dycore_helpers import resting_state, rotated, rotated_faces, rough_st
 
 PLANET = Planet.earth()
 SHAPES = (((5, 6, 7), "squares"), ((5, 6, 7), "hexagons"), ((5, 1, 7), "squares"))
-SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"))
+PAIR = ("colella_sekora", "monotone")       # for entropy and for water
+SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"), ("upwind3", PAIR))
 CONFIGS = [DycoreConfig(shape, 2e3, lattice, hydrostatic, scheme, scheme, limiter)
            for shape, lattice in SHAPES for hydrostatic in (False, True) for scheme, limiter in SCHEMES]
 
 
 def name(config):
+    limiter = "+".join(config.limiter) if config.limiter == PAIR else config.limiter or "unlimited"
     return "-".join((config.lattice if config.shape[1] > 1 else "slice",
                      "hydrostatic" if config.hydrostatic else "nonhydrostatic",
-                     config.scalar_scheme, config.limiter or "unlimited"))
+                     config.scalar_scheme, limiter))
 
 
 every_config = pytest.mark.parametrize("config", CONFIGS, ids=name)
@@ -69,6 +71,20 @@ def test_energy_is_exact(species, config):
     rates, heat = move(state, column, source, config)
     assert np.abs(heat).max() > 0
     assert energy_imbalance(state, rates, source, column, config) < 1e-14
+
+
+@pytest.mark.parametrize("shape, lattice", SHAPES)
+def test_entropy_and_water_have_their_own_limiters(shape, lattice):
+    """Without the heat, which depends on the face values of both."""
+    def rates(limiter):
+        config = DycoreConfig(shape, 2e3, lattice, limiter=limiter)
+        state, column, source = rough(config)
+        return move(state, column, source, config, return_heat=False)[0]
+
+    pair, first, second = (rates(limiter) for limiter in (PAIR, *PAIR))
+    np.testing.assert_array_equal(pair.entropy, first.entropy)
+    np.testing.assert_array_equal(pair.water, second.water)
+    assert not np.array_equal(first.entropy, second.entropy) and not np.array_equal(first.water, second.water)
 
 
 @every_config
