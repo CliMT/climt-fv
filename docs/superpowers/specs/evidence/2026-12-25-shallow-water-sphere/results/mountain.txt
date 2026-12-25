@@ -1,0 +1,17 @@
+test 5 after 15 days: energy, winds' angular momentum, potential enstrophy, short waves in u; l2 of h+b against the finest
+  am centred      32 rows  -9.8e-05  -1.5e-01  +4.8e-03  1.8e-03  3764 m
+  am centred      64 rows  -2.9e-05  -1.8e-01  +5.1e-02  1.5e-04  3712 m
+    32 rows against 64: l2 9.92e-03
+  am upwind       32 rows  -5.6e-02  -1.5e-01  -2.7e-03  2.7e-06  3766 m
+  am upwind       64 rows  -1.1e-02  -1.8e-01  +1.1e-04  2.9e-07  3720 m
+    32 rows against 64: l2 9.74e-03
+  vi energy       32 rows  -9.8e-05  -1.7e-01  -4.3e-04  7.6e-04  3752 m
+  vi energy       64 rows  -2.9e-05  -1.9e-01  -2.8e-04  4.5e-06  3714 m
+    32 rows against 64: l2 9.18e-03
+  vi enstrophy    32 rows  +1.1e-02  -1.7e-01  +4.6e-05  1.5e-04  3743 m
+  vi enstrophy    64 rows  +3.1e-03  -1.9e-01  +1.6e-05  2.4e-06  3709 m
+    32 rows against 64: l2 5.14e-03
+  finest am centred against vi energy: l2 9.54e-04
+  finest am upwind against vi energy: l2 8.89e-04
+  finest vi energy against vi energy: l2 0.00e+00
+  finest vi enstrophy against vi energy: l2 1.91e-03
