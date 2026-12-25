@@ -183,7 +183,12 @@ Unreleased
   compressible Bénard box: ``BoxParams``, ``air_planet``,
   ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and
   ``evaporation_rate``, and ``in_air``, which gives the sources of radiation,
-  condensation, evaporating and falling rain.
+  condensation, evaporating and falling rain. Its fitted constants are
+  ``FALL_SPEED``, ``FALL_CONTENT``, ``FALL_DENSITY``, ``MIN_CONTENT``,
+  ``EVAPORATION``, ``EVAPORATION_CONTENT``, ``EVAPORATION_DENSITY``,
+  ``DROP_LATENT_HEAT``, ``DROP_CONDUCTIVITY``, ``FULLER``,
+  ``FULLER_EXPONENT``, ``FULLER_VOLUMES``, ``FULLER_MOLAR_MASSES`` and
+  ``FULLER_PRESSURE``.
 
 0.2.0
 -----

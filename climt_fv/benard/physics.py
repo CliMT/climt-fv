@@ -115,7 +115,7 @@ def in_air(state, kind, config, params):
     ``Fallen`` is the rain that reaches the ground; dilute rain leaves at once and takes no energy or momentum. In a
     hydrostatic run the caller has balanced ``state.z``.
     """
-    xp = namespace(state.mass)
+    xp = namespace(state.mass, *state.water, *params, *params.planet)
     planet = air_planet(kind, params.planet)
     mass = state.mass
     depth = state.z[:-1] - state.z[1:]

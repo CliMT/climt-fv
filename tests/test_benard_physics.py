@@ -96,6 +96,10 @@ def test_air_at_the_boiling_point_and_pure_vapour_saturate_at_one(kind):
     vapour = (mass,) if kind == "dilute" else (mass, 0 * mass)
     p = np.full_like(mass, PARAMS.e_ref)        # e_s == p at t_ref
     assert np.all(saturation(p, T, mass, vapour, kind, PARAMS) == 1.)
+    assert np.all(saturation(.5 * p, T, mass, vapour, kind, PARAMS) == 1.)
+    # Below boiling: pure vapour saturates at e_s/p; dilute vapour has the gas constant of dry air.
+    ratio = PARAMS.planet.r_dry / PARAMS.planet.r_vap if kind == "dilute" else 1.
+    np.testing.assert_allclose(saturation(4 * p, T, mass, vapour, kind, PARAMS), ratio / 4, rtol=1e-14)
 
 
 @pytest.mark.parametrize("lattice", LATTICES)
@@ -130,6 +134,27 @@ def test_the_drops_fit():
                             planet.r_vap)
     assert rate / content == pytest.approx(6e-3, rel=.1)
     assert evaporation_rate(-content, 1., T, p, 1700., planet.r_vap) == 0.
+
+
+def test_the_drops_fit_in_cold_thin_air():
+    content, density, T, p, e_s, r_vap = 3e-5, .5, 220., 3.2e4, 2.7, 461.5
+    latent = 2.47e6
+    diffusivity = (1e-7 * 220.**1.75 * (1 / 18.015 + 1 / 28.97)**.5
+                   / (3.2e4 / 101325. * (13.1**(1 / 3) + 19.7**(1 / 3))**2))
+    resistance = (latent / (461.5 * 220.) - 1) * latent / (.025 * 220.) + 461.5 * 220. / (diffusivity * 2.7)
+    np.testing.assert_allclose(evaporation_rate(content, density, T, p, e_s, r_vap),
+                               4.42e3 * 3e-5**.6742 * .5**.194 / resistance, rtol=1e-12)
+
+
+@pytest.mark.jax
+@pytest.mark.parametrize("kind", KINDS)
+def test_traced_parameters_with_a_numpy_state(kind):
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    state, _, config = make(kind)
+    traced = jax.jit(lambda params: in_air(state, kind, config, params))(PARAMS)
+    for one, other in zip(jax.tree.leaves(traced), jax.tree.leaves(in_air(state, kind, config, PARAMS))):
+        np.testing.assert_allclose(one, other, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize("lattice", LATTICES)
