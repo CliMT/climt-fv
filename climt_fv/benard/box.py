@@ -226,6 +226,12 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     A NumPy state runs a Python loop, a JAX state a jitted scan; ``config`` is compiled in, and runs that differ only
     in ``params``, ``column`` or ``dt`` share the compiled code.
 
+    ``jax.vmap`` of ``run`` over states or ``dt`` fails with a TracerBoolConversionError, because the checks before the
+    first step need values. So does ``vmap`` over the parameters that a limit on ``dt`` depends on: with water ``tau``;
+    between plates ``viscosity`` and ``prandtl``; and of ``planet`` those of the sound speed (gas constants, heat
+    capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic run, ``g0`` and the column's ``p_top``. ``vmap`` over
+    :func:`step` works for all of them.
+
     Raises ValueError before stepping for a state that is not of ``config``, unless 0 < ``dt``, or for a ``dt`` above a
     limit of ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every
     ``check_every`` steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer
