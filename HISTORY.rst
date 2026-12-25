@@ -5,6 +5,18 @@ History
 Unreleased
 ----------
 
+* **Added** — ``limiter="colella_sekora"`` in the transport functions, after
+  Colella and Sekora (2008), which leaves smooth peaks alone where
+  ``"monotone"`` flattens them. At 1 degree the error of the Gaussian hills
+  after one period is a quarter of that with ``"monotone"``. In return, values
+  can leave the initial range near sharp edges (by up to 7 % of it in the
+  slotted cylinders), a tracer can become slightly negative, and sums of
+  tracers are kept to about 1e-4 instead of rounding.
+* **Added** — ``limiter`` of ``face_value``, ``mol_tendency``, ``mol_step``,
+  ``ffsl_sweep``, ``vertical_ffsl`` and ``split_sweeps`` also takes a tuple with
+  one name for each tracer: ``("monotone", "monotone", "colella_sekora")``.
+  Tracers whose sum matters must share ``"monotone"`` or ``None``.
+* **Added** — ``LatLonGrid.shape``, with the levels if the grid has them.
 * **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
   with ``Planet.earth`` and ``Planet.diluted`` (vapour with the gas constant and
   heat capacity of dry air, condensate with its heat capacity).

@@ -21,7 +21,7 @@ def centres(n):
 
 
 @pytest.mark.parametrize("wind", (1., -1.))
-@pytest.mark.parametrize("limiter", (None, "monotone"))
+@pytest.mark.parametrize("limiter", (None, "monotone", "colella_sekora"))
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_a_straight_line_is_exact_on_every_face(scheme, limiter, wind):
     n = 8

@@ -1,9 +1,9 @@
 """Run a DCMIP 2012 transport test on height levels (spec 2026-12-13 §5.2, suite 2).
 
-As in ``validation.run``: Gauss–Legendre grid nearest CAM-FV's spacing, ``centred4`` with the monotone limiter against
-its shape-preserving runs, analytic winds at the middle of each step taken to faces by ``faces_from_centres``, sweep
-order reversed every other step. Levels are fixed in height, index increasing upward; a cell holds the air
-ρ(z_k)·area·Δz and the vertical mass flux is ρ·w·area·Δt on its top and bottom.
+As in ``validation.run``: Gauss–Legendre grid nearest CAM-FV's spacing, ``centred4`` with the monotone limiter (by
+default) against its shape-preserving runs, analytic winds at the middle of each step taken to faces by
+``faces_from_centres``, sweep order reversed every other step. Levels are fixed in height, index
+increasing upward; a cell holds the air ρ(z_k)·area·Δz and the vertical mass flux is ρ·w·area·Δt on its top and bottom.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import numpy as np
 
 from climt_fv import LatLonGrid, split_sweeps
 from validation.cases.dcmip2012 import A, CASES, Z_TOP, density, levels
-from validation.run import LIMITERS, SCHEME, grid_L
+from validation.run import SETTING, grid_L
 
 STEP_AT_1_DEGREE = 1800.0  # s; assumed: the paper gives no step. CAM-FV's usual physics step at 1°
 
@@ -95,7 +95,7 @@ def run_3d(cfg: Run3D) -> dict:
             cmax[axis] = max(cmax[axis], float(np.abs(c).max()))
         try:
             m, q = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, vertical_mass_flux=up, reverse=bool(n % 2),
-                                scheme=SCHEME, limiter=LIMITERS[cfg.variant],
+                                scheme=SETTING["scheme"], limiter=SETTING[cfg.variant],
                                 max_whole_cells_z=int(np.ceil(2 * cmax["z"])) + 1)
         except ValueError as err:
             return done("not runnable", f"step {n}: {err}", n)
