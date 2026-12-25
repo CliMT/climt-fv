@@ -264,6 +264,19 @@ def test_a_failure_of_the_first_block_says_that_there_is_no_state(script, tmp_pa
     assert not list((tmp_path / "out").iterdir())
 
 
+def test_the_message_of_a_failed_run_keeps_a_relative_path_as_it_is(script, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    failing(script, monkeypatch, [FloatingPointError("no longer finite")] * 4)
+    with pytest.raises(SystemExit) as stop:
+        script.main(arguments("out", 1, "dry"))
+    assert stop.value.code.endswith("no longer finite. There is no state yet.")
+    script.main(arguments("out", 1, "dry"))
+    failing(script, monkeypatch, [FloatingPointError("no longer finite")] * 4)
+    with pytest.raises(SystemExit) as stop:
+        script.main(arguments("out", 2, "dry"))
+    assert stop.value.code.endswith("no longer finite. The state in out/state.npz is that of the block before.")
+
+
 @pytest.mark.slow
 def test_lines_beyond_the_state_are_dropped(script, tmp_path):
     """As in a folder copied during a run: the state is that of an earlier block than the last line."""

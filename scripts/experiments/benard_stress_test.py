@@ -13,11 +13,11 @@ three times; then the line says that the run failed. --quick makes a tiny run th
 and writes to quick.jsonl.
 
 A box rung runs on the grid and forcing of ``cases.compressible_box``. Every run of a rung and model starts from one
-state, spun up for 18 h with "upwind3" and kept as spinup-<rung>-<model>.npz beside the results; the run that finds none
+state, spun up for 18 h with "upwind3" and kept as debug_data/benard/spinup-<rung>-<model>.npz; the run that finds none
 makes it, and --spin-up makes it and nothing else. A run takes 2 h with its own scheme, averages over 4 h in two halves,
-and goes on for 200 s from the end with dt and with dt/2. A wind that outgrows the step restarts it from the spun-up
-state, as above. With --quick: a tiny grid, minutes of model time, and the spin-up in the folder of --output (in a
-temporary one, if that is debug_data/benard).
+and goes on for 200 s from the end with dt and with dt/2. A wind that outgrows the step, or a step that ``box.run``
+refuses as too long, restarts it from the spun-up state, as above. With --quick: a tiny grid, minutes of model time,
+and the spin-up in the folder of --output (in a temporary one, if that is debug_data/benard).
 
     PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --rung box-full --spin-up
     PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --rung box-full --scheme upwind3 --hydrostatic
@@ -224,12 +224,16 @@ def box_advance(state, config, params, column, unit, units, steps, **options):
 
 
 def restarted(attempt, steps):
-    """``attempt(steps)``, with twice the steps after each FloatingPointError, at most RESTARTS times:
+    """``attempt(steps)``, with twice the steps after each FloatingPointError or refusal of a step as too long, at most
+    RESTARTS times:
     (result or None, the steps of the last attempt, restarts, the last error or None)."""
     for restarts in range(RESTARTS + 1):
         try:
             return attempt(steps), steps, restarts, None
-        except FloatingPointError as error:
+        except (FloatingPointError, ValueError) as error:
+            # box.run refuses a step that has become too long with a ValueError that starts "dt = ".
+            if isinstance(error, ValueError) and not str(error).startswith("dt = "):
+                raise
             if restarts == RESTARTS:
                 return None, steps, restarts, error
             steps *= 2
@@ -357,7 +361,8 @@ def box_stress(rung, scheme, limiter, hydrostatic, quick, folder):
             "cells": list(config.dycore.shape), "quick": quick, "dt": times.unit / steps, "restarts": restarts,
             **({"failed": str(error)} if error else result)}
     return {**line, "seconds": round(time.time() - started, 1), "commit": _commit(),
-            "spin_up_seconds": about["seconds"], "spin_up_commit": about["commit"]}
+            "spin_up_seconds": about["seconds"], "spin_up_commit": about["commit"],
+            "spin_up_restarts": about["restarts"], "spin_up_dt": about["dt"]}
 
 
 def _number(value, form):
@@ -426,18 +431,18 @@ def _averaged(values, form):
 # Heading and content of the box's columns of measured values: heat in W/m2, rain as latent heat, productions and the
 # entropy gap times 300 K.
 BOX_COLUMNS = {
-    "heat from the ground": lambda line: _averaged(line["heat_from_ground"], ".1f"),
-    "rain": lambda line: _averaged(line["rain"], ".1f"),
-    "returned heat": lambda line: _averaged(line["returned_heat"], "+.2f"),
-    "change of energy": lambda line: _averaged(line["energy_change"], "+.1f"),
-    "scheme: mixing x 300 K": lambda line: _averaged(line["mixing_production"], "+.2f"),
-    "scheme's share": lambda line: _averaged(line["scheme_share"], "+.3f"),
-    "largest w": lambda line: _number(line["largest_w"], ".1f"),
-    "energy gap at dt, dt/2": lambda line: _pair(line["energy_gap"], "+.1e"),
-    "entropy gap x 300 K": lambda line: _number(line["entropy_gap"], "+.1e"),
-    "mass gap": lambda line: f"{line['mass_gap']:+.0e}",
-    "most negative vapour": lambda line: _number(line["min_vapour"], ".1e"),
-    "negative vapour mass": lambda line: _number(line["negative_vapour_mass"], ".1e"),
+    "heat from the ground (W/m2)": lambda line: _averaged(line["heat_from_ground"], ".1f"),
+    "rain (W/m2)": lambda line: _averaged(line["rain"], ".1f"),
+    "returned heat (W/m2)": lambda line: _averaged(line["returned_heat"], "+.2f"),
+    "change of energy (W/m2)": lambda line: _averaged(line["energy_change"], "+.1f"),
+    "scheme: mixing x 300 K (W/m2)": lambda line: _averaged(line["mixing_production"], "+.2f"),
+    "scheme's share (1)": lambda line: _averaged(line["scheme_share"], "+.3f"),
+    "largest w (m/s)": lambda line: _number(line["largest_w"], ".1f"),
+    "energy gap at dt, dt/2 (W/m2)": lambda line: _pair(line["energy_gap"], "+.1e"),
+    "entropy gap x 300 K (W/m2)": lambda line: _number(line["entropy_gap"], "+.1e"),
+    "mass gap (kg/m2)": lambda line: f"{line['mass_gap']:+.0e}",
+    "most negative vapour (1)": lambda line: _number(line["min_vapour"], ".1e"),
+    "negative vapour mass (kg/m2)": lambda line: _number(line["negative_vapour_mass"], ".1e"),
 }
 
 
@@ -453,7 +458,7 @@ def _box_table(lines):
         rows.append([BOX_RUNGS[line["rung"]], "hydrostatic" if line["hydrostatic"] else "full",
                      " ".join(filter(None, (line["scheme"], line["limiter"]))), "x".join(map(str, line["cells"])),
                      *measured, f"{line['dt']:.3f}", str(line["restarts"]), f"{line['seconds']:.0f}"])
-    return _markdown(["rung", "model", "scheme", "cells", *BOX_COLUMNS, "dt", "restarts", "seconds"], rows)
+    return _markdown(["rung", "model", "scheme", "cells", *BOX_COLUMNS, "dt (s)", "restarts", "seconds"], rows)
 
 
 def table(lines):

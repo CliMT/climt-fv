@@ -284,6 +284,9 @@ def test_a_quick_box_run_appends_the_numbers_of_its_run(script, tmp_path, capsys
     assert first == {}
     assert (line["rung"], line["scheme"], line["limiter"], line["hydrostatic"]) == (rung, scheme, limiter, hydrostatic)
     assert line["cells"] == [8, 6, 6] and line["quick"] and line["restarts"] == 0 and line["seconds"] > 0
+    with np.load(tmp_path / f"quick-spinup-{rung}-{'hydrostatic' if hydrostatic else 'full'}.npz") as saved:
+        about = json.loads(str(saved["about"]))
+    assert (line["spin_up_restarts"], line["spin_up_dt"]) == (about["restarts"], about["dt"])
 
     # The spin-up: upwind3 without limiter and entropy budget, whatever the run has.
     config, params, column, state = quick_box(kind, "upwind3", hydrostatic)
@@ -360,7 +363,7 @@ def test_a_quick_box_run_appends_the_numbers_of_its_run(script, tmp_path, capsys
     output.write_text(json.dumps(line) + "\n")
     script.main(["--table", "--output", str(output)])
     header, _, row = capsys.readouterr().out.splitlines()
-    assert "heat from the ground" in header and f"| {kind} |" in row and "8x6x6" in row
+    assert "heat from the ground (W/m2)" in header and f"| {kind} |" in row and "8x6x6" in row
 
 
 @pytest.mark.slow
@@ -421,6 +424,57 @@ def test_a_box_run_that_fails_restarts_from_the_spin_up_with_half_the_step(scrip
     assert "centred2" in row and "failed: step 7: too fast" in row
 
 
+def refusing(script, monkeypatch, refused):
+    """``box.run`` that is given 100 times the step in the calls whose numbers ``refused`` holds, so that it refuses it
+    with its own message; (state, dt) of every call."""
+    calls = []
+    original = script.box.run
+
+    def run(state, config, params, column, dt, nsteps, **options):
+        calls.append((state, dt))
+        return original(state, config, params, column, dt * (100 if len(calls) in refused else 1), nsteps, **options)
+
+    monkeypatch.setattr(script.box, "run", run)
+    return calls
+
+
+@pytest.mark.slow
+def test_a_step_refused_in_the_middle_of_a_run_restarts_it(script, tmp_path, monkeypatch):
+    """A run is settling, two halves and two runs for the gap: the third call is the second half."""
+    output = tmp_path / "results.jsonl"
+    script.main(box_arguments("box-dry", output))
+    calls = refusing(script, monkeypatch, {3})
+    script.main(box_arguments("box-dry", output, "upwind3"))
+    line, = lines(output)
+    assert line["restarts"] == 1 and "failed" not in line and len(calls) == 3 + 5
+    (start, dt), (again, half) = calls[0], calls[3]
+    assert half == line["dt"] == dt / 2
+    np.testing.assert_array_equal(again.air.entropy, start.air.entropy)         # from the spun-up state
+
+
+@pytest.mark.slow
+def test_a_run_whose_step_is_refused_four_times_is_a_failed_line(script, tmp_path, monkeypatch):
+    output = tmp_path / "results.jsonl"
+    script.main(box_arguments("box-dry", output))
+    calls = refusing(script, monkeypatch, {1, 2, 3, 4})
+    with pytest.raises(SystemExit, match="exceeds"):
+        script.main(box_arguments("box-dry", output, "upwind3"))
+    line, = lines(output)
+    assert len(calls) == 4 and line["restarts"] == 3 and line["failed"].startswith("dt = ")
+
+
+def test_another_value_error_ends_the_run(script):
+    calls = []
+
+    def attempt(steps):
+        calls.append(steps)
+        raise ValueError("state.air.mass has shape (1,)")
+
+    with pytest.raises(ValueError, match="has shape"):
+        script.restarted(attempt, 4)
+    assert calls == [4]
+
+
 def test_a_quick_box_run_leaves_the_results_folder_alone(script, monkeypatch, tmp_path):
     monkeypatch.setattr(script, "RESULTS", tmp_path)
     folders = []
@@ -463,16 +517,22 @@ def test_box_lines_make_a_second_table(script):
     first, second = script.table([full, bouss, dilute]).split("\n\n")
     assert first == script.table([bouss])
     header, _, *rows = second.splitlines()
+    assert [name.strip() for name in header.split("|")[5:-1]] == [
+        "heat from the ground (W/m2)", "rain (W/m2)", "returned heat (W/m2)", "change of energy (W/m2)",
+        "scheme: mixing x 300 K (W/m2)", "scheme's share (1)", "largest w (m/s)", "energy gap at dt, dt/2 (W/m2)",
+        "entropy gap x 300 K (W/m2)", "mass gap (kg/m2)", "most negative vapour (1)", "negative vapour mass (kg/m2)",
+        "dt (s)", "restarts", "seconds"]
     assert len(rows) == 2 and "dilute" in rows[0] and "full" in rows[1]
     assert {row.count("|") for row in (header, *rows)} == {header.count("|")}
     names = [c.strip() for c in header.split("|")]
     wet = dict(zip(names, (c.strip() for c in rows[1].split("|"))))
-    assert wet["heat from the ground"] == "100.0 (99.0, 101.0)" and wet["returned heat"] == "-0.50 (-0.40, -0.60)"
-    assert wet["scheme: mixing x 300 K"] == "+1.25 (+1.00, +1.50)"
-    assert wet["scheme's share"] == "+0.100 (+0.110, +0.090)"
-    assert wet["energy gap at dt, dt/2"] == "+2.0e-02, -5.0e-03" and wet["scheme"] == "upwind3 monotone"
-    assert wet["cells"] == "16x24x24" and wet["largest w"] == "12.5"
+    assert wet["heat from the ground (W/m2)"] == "100.0 (99.0, 101.0)"
+    assert wet["returned heat (W/m2)"] == "-0.50 (-0.40, -0.60)"
+    assert wet["scheme: mixing x 300 K (W/m2)"] == "+1.25 (+1.00, +1.50)"
+    assert wet["scheme's share (1)"] == "+0.100 (+0.110, +0.090)"
+    assert wet["energy gap at dt, dt/2 (W/m2)"] == "+2.0e-02, -5.0e-03" and wet["scheme"] == "upwind3 monotone"
+    assert wet["cells"] == "16x24x24" and wet["largest w (m/s)"] == "12.5"
     dry = dict(zip(names, (c.strip() for c in rows[0].split("|"))))
     assert dry["model"] == "hydrostatic"
-    assert dry["scheme: mixing x 300 K"] == dry["scheme's share"] == dry["entropy gap x 300 K"] == "–"
-    assert dry["largest w"] == "–"
+    assert dry["scheme: mixing x 300 K (W/m2)"] == dry["scheme's share (1)"] == dry["entropy gap x 300 K (W/m2)"] == "–"
+    assert dry["largest w (m/s)"] == "–"

@@ -221,8 +221,9 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out):
         except (FloatingPointError, ValueError) as error:
             if isinstance(error, ValueError) and not str(error).startswith("dt = "):
                 raise
-            kept = f"{state_file} is that of the block before" if state_file.exists() else "there is no state yet"
-            sys.exit(f"block {number} failed with {RESTARTS} restarts: {error}. {kept[0].upper() + kept[1:]}.")
+            kept = (f"The state in {state_file} is that of the block before" if state_file.exists()
+                    else "There is no state yet")
+            sys.exit(f"block {number} failed with {RESTARTS} restarts: {error}. {kept}.")
         measured = measure(before, result, config, params, column, block)
         state = result.state
         line = json.dumps({"block": number, "days": number * block / 86400, "kind": kind, **measured,
