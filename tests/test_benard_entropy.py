@@ -82,6 +82,30 @@ def test_exchange_and_production_make_up_the_change(kind, surface, lattice, hydr
                                rtol=1e-13)
 
 
+def test_total_has_its_slopes_also_where_vapour_is_negative():
+    """Else a budget keeps a part that does not shrink with the step."""
+    air = rough("full")[0].air
+    below = np.random.default_rng(4).random(air.mass.shape) < .2
+    air = air._replace(water=(np.where(below, -1e-6 * air.mass, air.water[0]), air.water[1]))
+    X_mass, X_water = entropy._slopes(air, ROUGH)
+    cells = np.argwhere(below)[::12]
+    assert len(cells) >= 5
+    for cell in map(tuple, cells):
+        delta = 1e-7 * air.mass[cell]
+
+        def moved(name, sign):
+            field = air.mass if name == "mass" else air.water[name]
+            field = field.copy()
+            field[cell] += sign * delta
+            water = [field if name == i else w for i, w in enumerate(air.water)]
+            changed = air._replace(mass=field if name == "mass" else air.mass, water=tuple(water))
+            return entropy.total(changed, ROUGH) * air.mass[0].size
+
+        for name, slope in (("mass", X_mass), (0, X_water[0]), (1, X_water[1])):
+            difference = (moved(name, 1) - moved(name, -1)) / (2 * delta)
+            assert abs(difference - slope[cell]) < 1e-3, (name, cell)
+
+
 @pytest.mark.parametrize("kind", ("dry", "full"))
 def test_total_has_the_slopes_it_is_built_from(kind):
     air = rough(kind)[0].air

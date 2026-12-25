@@ -10,8 +10,9 @@ productions: "scheme: returned heat", the heat that the dycore returns over T, a
 change, of either sign. Design, section 6.1.
 
 For dry and "full" air: the budget of dilute air is not closed (design, choice 9). Arrays are (level, y, x), level 0 at
-the top. No function divides by the vapour, which transport can leave slightly negative; its logarithm is that of
-_SHARE_FLOOR there.
+the top. No function divides by the vapour, which transport can leave slightly negative: there it counts as none, and
+its logarithm is that of _SHARE_FLOOR. In such cells this floor sets the size of "scheme: mixing" and of "rain
+evaporating".
 """
 
 from typing import Any, NamedTuple
@@ -55,12 +56,15 @@ def _slopes(air, params):
     The entropy is homogeneous of degree 1 in mass, ``entropy`` and water, so their products with these add up to it.
     """
     planet = params.planet
+    xp = namespace(air.mass, *air.water, params.e_ref, *planet)
     R, _ = dycore.thermo.mixture(air.mass, air.water, planet)
     q = [w / air.mass for w in air.water]
+    if q:
+        # R of the gas without negative vapour: with that in it, these would not be the derivatives of ``total`` there.
+        R = R + xp.maximum(-q[0], 0.) * planet.r_vap
     by_mass = -planet.r_dry * _log((1 - sum(q)) * planet.r_dry / R)
     if not q:
         return by_mass, ()
-    xp = namespace(air.mass, params.e_ref, *planet)
     constant = planet.latent_ref / planet.t_ref + planet.r_vap * xp.log(params.e_ref / planet.p_ref)
     vapour = -planet.r_vap * _log(q[0] * planet.r_vap / R) + constant
     return by_mass, (vapour - by_mass, -by_mass)
