@@ -22,6 +22,14 @@ from climt_fv.reconstruct import edge_pairs
 WALLS = ("lower_order", "extrapolate")
 
 
+def _check_limiter(limiter, q, ndim):
+    """Refuse a tuple of limiters unless ``q`` has one axis more than the ``ndim`` of the air, one tracer per name."""
+    if isinstance(limiter, (tuple, list)) and (np.ndim(q) != ndim + 1 or q.shape[0] != len(limiter)):
+        raise ValueError(f"limiter must be one name, or have one name for each tracer along one leading axis of q: "
+                         f"got {len(limiter)} names {tuple(limiter)} and q of shape {np.shape(q)}, where the air has "
+                         f"{ndim} axes")
+
+
 def _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls):
     """Edge pair ``(qL, qR)`` of ``q`` along ``axis``: pad, reconstruct, limit."""
     if walls not in WALLS:
@@ -43,6 +51,12 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
     the mean of the two edge values, and on the walls of a bounded axis it is
     0. ``q`` is the mixing ratio, not the tracer mass.
 
+    ``limiter`` is one name of ``limiters.apply_limiter`` or, if ``q`` has one
+    leading axis of tracers that ``mass_flux`` does not have, a tuple or list
+    with one name for each tracer. **Tracers whose sum matters, such as the
+    species of a chemical family, must share "monotone" or None;** the code
+    cannot check this.
+
     ``walls`` says how the order is kept, or not, next to the walls of a
     bounded axis:
 
@@ -57,6 +71,7 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
       maximum there goes on beyond the wall and is no longer seen as one. Do
       not use it for a tracer that must not become negative;
       ``positive=True`` of ``mol_step`` restores the lower bound 0 only."""
+    _check_limiter(limiter, q, np.ndim(mass_flux))
     qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
     return upwind_value(qL, qR, mass_flux, axis=axis, periodic=grid.is_periodic(axis))
 
@@ -69,12 +84,13 @@ def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=
     upwind selection of the (limited) edge pair times the face mass flux
     (per second, ``mass_fluxes`` in the order of ``axes``). ``mass`` is held
     fixed over the step. Returns ``(−Σ flux_divergence, fluxes)`` with
-    ``fluxes`` a tuple in the order of ``axes``. ``walls`` is that of
-    ``face_value``."""
+    ``fluxes`` a tuple in the order of ``axes``. ``limiter`` and ``walls`` are
+    those of ``face_value``."""
     q = tracer_mass / mass
     tendency = 0.0
     fluxes = []
     for axis, M in zip(axes, mass_fluxes):
+        _check_limiter(limiter, q, np.ndim(M))
         periodic = grid.is_periodic(axis)
         qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
         F = upwind_flux(qL, qR, M, axis=axis, periodic=periodic)
@@ -93,8 +109,8 @@ def mol_step(tracer_mass, mass, mass_fluxes, grid, dt, *, axes, scheme, limiter=
     With ``positive=True`` the integrator's step flux is renormalised
     (``positivity.renormalise_outflow``, Skamarock 2006) against the tracer
     mass at the start of the step, and the result is
-    old − dt·Σ flux_divergence(renormalised). ``walls`` is that of
-    ``face_value``."""
+    old − dt·Σ flux_divergence(renormalised). ``limiter`` and ``walls`` are
+    those of ``face_value``."""
     def rhs(s):
         return mol_tendency(s, mass, mass_fluxes, grid, axes=axes, scheme=scheme,
                             limiter=limiter, eps=eps, p=p, walls=walls)
@@ -139,7 +155,9 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     The tracer edges are ``edge_pairs(scheme)`` and ``apply_limiter(limiter)``;
     the tracer flux is ``swept_flux_mass``; the step ends with
     ``two_field_update``. ``q`` may carry leading tracer axes that broadcast
-    against ``mass``. With ``scheme="weno5js"`` the same ``eps`` is used for
+    against ``mass``; with exactly one, ``limiter`` may be a tuple or list with
+    one name for each tracer, as in ``face_value``. The air mass always has
+    "positive". With ``scheme="weno5js"`` the same ``eps`` is used for
     δp and q, although its units are those of the field squared.
 
     Returns ``(mass⁺, q⁺, mass_flux)``, the last being the air-mass flux used.
@@ -152,6 +170,7 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     check functions on the host, on NumPy copies of their inputs."""
     if (courant is None) == (mass_flux is None):
         raise ValueError("give exactly one of courant and mass_flux")
+    _check_limiter(limiter, q, np.ndim(mass))
     drive = courant if mass_flux is None else mass_flux
     xp = namespace(mass, q, drive)
     periodic = grid.is_periodic(axis)
@@ -203,7 +222,7 @@ def vertical_ffsl(mass, q, grid, vertical_mass_flux, *, axis=-3, scheme="centred
     be 0 on both end faces. Up to the static ``max_whole_cells`` whole cells
     are swept. A walled 1-D grid with ``axis=-1`` works the same way. On NumPy
     it runs ``check_mass_flux`` and raises ``ValueError``; under JAX it never
-    checks. Returns ``(mass, q)``."""
+    checks. ``limiter`` is that of ``ffsl_sweep``. Returns ``(mass, q)``."""
     mass, q, _ = ffsl_sweep(mass, q, grid, axis, mass_flux=vertical_mass_flux, scheme=scheme,
                             limiter=limiter, eps=eps, p=p, max_whole_cells=max_whole_cells)
     return mass, q
@@ -226,8 +245,11 @@ def split_sweeps(mass, q, grid, *, courant_x, courant_y, reverse=False, scheme="
     The caller alternates ``reverse`` between steps, which makes the splitting
     error O(Δt²) over a pair of steps. ``courant_x`` lives on the x-faces and
     ``courant_y`` on the y-faces (index direction, 0 on closed faces), as the
-    grid's ``courant`` methods give them. ``q`` may carry leading tracer axes;
-    the returned mass keeps the shape of ``mass``. On NumPy each sweep runs
+    grid's ``courant`` methods give them. ``q`` may carry leading tracer axes,
+    and with exactly one ``limiter`` may name one limiter for each tracer:
+    ``limiter=("monotone", "monotone", "colella_sekora")`` for two species of a
+    chemical family and a passive tracer (see ``face_value``). The returned
+    mass keeps the shape of ``mass``. On NumPy each sweep runs
     ``check_courant`` and raises ``ValueError``; under JAX the caller runs it on
     the host (see ``ffsl_sweep``).
 

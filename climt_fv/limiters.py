@@ -11,6 +11,8 @@ every input, so JAX gradients never become NaN.
 
 import functools
 
+import numpy as np
+
 from ._xp import namespace
 from .reconstruct import HALO
 
@@ -171,13 +173,37 @@ def colella_sekora(q, qL, qR, *, axis=-1):
     return xp.moveaxis(qbar + newL, -1, axis), xp.moveaxis(qbar + newR, -1, axis)
 
 
+def _apply_each(q, qL, qR, names, axis):
+    """``apply_limiter`` with ``names[i]`` on tracer i: one call for the tracers that share a name."""
+    if len(names) != q.shape[0] or axis in (0, -q.ndim):
+        raise ValueError(f"limiter must have one name for each tracer along the first axis of q: got {len(names)} "
+                         f"names {names} for shape {q.shape}, limited along axis {axis}")
+    groups = {}
+    for i, name in enumerate(names):
+        groups.setdefault(name, []).append(i)
+    if len(groups) == 1:
+        return apply_limiter(q, qL, qR, names[0], axis=axis)
+    xp = namespace(q, qL, qR)
+    indices = [np.array(i) for i in groups.values()]
+    parts = [apply_limiter(q[i], qL[i], qR[i], name, axis=axis) for name, i in zip(groups, indices)]
+    back = np.argsort(np.concatenate(indices))
+    return tuple(xp.concatenate(edges)[back] for edges in zip(*parts))
+
+
 def apply_limiter(q, qL, qR, limiter, *, axis=-1):
     """Apply ``limiter`` ∈ {None, "monotone", "positive", "colella_sekora"} to edge pairs.
 
     ``q`` is padded by ``HALO`` along ``axis``. "monotone" clips the edges to
     the neighbouring means, then applies ``ppm_monotone``; "positive" applies
     ``positive_parabola``; "colella_sekora" applies ``colella_sekora``, which
-    spares smooth peaks."""
+    spares smooth peaks.
+
+    A tuple or list has one name for each tracer, in the order of the first
+    axis of ``q``, which must not be ``axis``: each tracer gets exactly what
+    it would get alone with its own limiter. **Tracers whose sum matters must
+    share "monotone" or None;** nothing checks this."""
+    if isinstance(limiter, (tuple, list)):
+        return _apply_each(q, qL, qR, tuple(limiter), axis)
     if limiter is None:
         return qL, qR
     if limiter == "colella_sekora":
