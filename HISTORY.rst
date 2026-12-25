@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.dycore``: ``DycoreConfig.n_acoustic`` (the number of
+  acoustic sub-steps in the last stage; ``None``, the default, is the explicit
+  step) and ``DycoreConfig.off_centring``, which ``step`` does not use yet;
+  ``thermo.pressure_slopes`` with ``thermo.PressureSlopes``, the derivatives of
+  the pressure; and ``motion.motion_and_parts`` with ``motion.Parts``, which
+  also returns what ``motion`` computes on the way.
 * **Added** — ``climt_fv.tridiagonal.solve``, which solves one tridiagonal
   system along the first axis for every column, with NumPy or JAX arrays.
 * **Added** — ``limiter="colella_sekora"`` in the transport functions, after
