@@ -144,9 +144,9 @@ the energy budget stays exact: *measured* 4×10⁻¹⁷ of its terms on squares 
 
 With it, **and with the lid at 200 hPa, no mode grows in any of eight configurations**, with or without viscosity (at most 3×10⁻¹¹ per hour).
 
-### Known limitation: under a higher lid some modes still grow
+### Known limitation: with uneven layers some modes still grow
 
-This is a set of measurements, not an explanation: **the cause is not known**, and no cure has been tried. The non-hydrostatic package is linearised as in
+This is a set of measurements, not an explanation: **the cause is not fully known**. The first scan varied only the lid. The non-hydrostatic package is linearised as in
 `tests/test_dycore_stability.py`: isothermal air of 288 K at rest over flat ground, a slice of 8 columns, `centred2` faces, no time step. The scan has 10 and 20 layers of equal mass or
 equal depth, cells of 250 m, 500 m, 1 km and 2 km, and 13 lid pressures from 400 to 10 hPa. **From 400 to 150 hPa nothing grows.** Under higher lids two families of waves do:
 
@@ -184,8 +184,26 @@ quarter of the default step some of the sound waves grow again.
 | `upwind3`, squares, 4 × 4 cells | peaks at 0.07 m/s |
 | `upwind3`, hexagons, lid at 200 hPa | at or below 10⁻³ m/s for 120 h |
 
-So the growth that runs have shown is that of the gravity waves. The hydrostatic model never grew, nor did cells of 20 and 100 km. The rejected rule, +W/ρ, is no way out: at 10 hPa with layers of equal mass and cells up to 1 km it
+So the growth that these runs show is that of the gravity waves. With these layers the hydrostatic model never grew, nor did cells of 20 and 100 km. The rejected rule, +W/ρ, is no way out: at 10 hPa with layers of equal mass and cells up to 1 km it
 grows by 6.6 to 10 per hour.
+
+**It is not the lid but jumps in the thickness of the layers.** A second scan split one layer into 4 of equal depth. E-foldings per hour, `centred2`, cells of 1 km, the non-hydrostatic ones after the damping by the default time step:
+
+| layers | lid | non-hydrostatic | hydrostatic |
+|---|---|---|---|
+| 10 of equal mass | 10 hPa | 0.29, gravity | 0 |
+| the same, top layer split | 10 hPa | 0.45, sound (5.2 in cells of 500 m) | 0 |
+| the same, lowest layer split | 10 hPa | 2.4 | 2.9 |
+| 10 of equal mass, lowest layer split | 200 hPa | 2.0 | 2.3 |
+| the same, split into 2 | 200 hPa | 0 | 0 |
+| 20, depth × 0.9, 1.05 or 1.1 from each to the one above | 10 hPa | 0 | – |
+| the same, × 1.2 | 10 hPa | 11.7, sound | – |
+
+The hydrostatic rate is exactly proportional to 1/spacing: 2.3, 0.11 and 0.023 per hour in cells of 1, 20 and 100 km. *Runs* from noise of 10⁻³ m/s in u, lowest layer split, lid at 200 hPa: in cells of 1 km `upwind3` reaches 1.7 (non-hydrostatic)
+and 2.0 m/s (hydrostatic) within 12 h, `centred2` 72 and 180 m/s; in cells of 20 km hydrostatic `upwind3` reaches 2.0 m/s within 240 h. Layers of equal depth stayed below 5×10⁻³ m/s for 12 h (cells of 500 m; lids at 200 and 10 hPa).
+
+*Part of the cause:* the entropy carried through an interface is the plain mean of the two layers' values, whatever their thickness. With a mean that is linear in ln p, the growth with the lowest layer split falls by 34 to 42 % (hydrostatic) and the
+gravity wave of 10 layers of equal mass is gone. So something else contributes.
 
 ## 4. Scores
 
@@ -265,7 +283,7 @@ error is first order, and the ratio tends to 2 at short steps. The bar of more t
 ## 5. What this does not show
 
 - The linear analysis is for isothermal air at rest over flat ground, in two dimensions, with 8 columns. Growth in a sheared or moving flow is untested.
-- **It shows no growth only for the lids of 150 to 400 hPa.** Under a higher lid the non-hydrostatic model can grow at rest, and why is not known (section 3).
+- **It shows no growth only for layers of nearly even thickness.** Where the thickness jumps, both models can grow at rest, and why is not fully known (section 3).
 - Three hours is the longest run over a hill. The convection box and the sphere prototype have the old exchange in their non-hydrostatic form, so their longer non-hydrostatic runs are suspect until they are repeated. Their hydrostatic runs are not affected.
 - Moist air: the budgets hold (section 3); waves and rest were run dry.
 - The mechanism in section 3 is an inference from what the repair cures, not a derivation of the growth rate.

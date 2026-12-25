@@ -2,7 +2,7 @@
 
 `climt_fv.dycore` (experimental) solves the compressible equations for moist air in a box with periodic sides, on flat ground or over hills, under a lid
 of constant pressure. It runs on NumPy or JAX, on squares, hexagons or a slice in x and height, hydrostatic or not. **The box does not rotate:** `Planet` has a rotation rate `omega`, but nothing here reads it.
-**Keep the lid at 150 hPa or lower down** in a non-hydrostatic run with cells of 2 km or less: under a higher lid air at rest can start to move by itself ([known limitation](#known-limitation-a-high-lid)).
+**Keep the thickness of the layers even, or change it gently with height:** where it jumps, air at rest can start to move by itself, in the hydrostatic model too ([known limitation](#known-limitation-uneven-layers)).
 
 **The idea.** One function gives the energy of the air, `energy.total_energy`. The pressure force, the hydrostatic balance and the budgets are differences
 and derivatives of that one function. A process (rain, radiation, drag) does not state a heating. It states what it brings to each layer, mass, water, momentum and
@@ -198,17 +198,18 @@ print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s
 So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
 hydrostatic model (`hydrostatic=True`) has no vertical limit.
 
-## Known limitation: a high lid
+## Known limitation: uneven layers
 
-The non-hydrostatic model should leave air at rest alone. *Measured* for isothermal air over flat ground, it does so with the lid at 150 to 400 hPa. Under a higher lid (a lower pressure there), with cells of 2 km or less, some
-disturbances grow by themselves. **The cause is not known**, and there are two families:
+The model should leave air at rest alone. *Measured* for isothermal air over flat ground, it does not always do so when neighbouring layers differ much in thickness, and **the cause is not fully known**:
 
-- **Gravity waves**, with layers of equal mass and the lid at 20 hPa or higher up (from 50 hPa with 20 layers). This is the family that runs have shown: with `centred2` faces, 10 layers, cells of 1 km and the lid at 10 hPa, noise of
-  10⁻³ m/s became 28 m/s after 36 h. No time step prevents it. The default `upwind3` held the same noise at or below 0.13 m/s for 120 h, which is not a proof that it is safe elsewhere.
-- **Sound waves at the grid scale**, for some lids higher up than 150 hPa and not for others. The time step of `max_stable_dt` damps all that were found; half or a quarter of it does not always, so here a shorter step is not a safer one.
+- **Thin layers near the ground**, in both models and under any lid tried. With 10 layers of equal mass, the lid at 200 hPa and the lowest layer split into 4 of equal depth, noise of 10⁻³ m/s grows by 2.0 (non-hydrostatic) and
+  2.3 (hydrostatic) e-foldings per hour in cells of 1 km. With the default `upwind3` it reaches about 2 m/s within 12 h, with `centred2` more than 50. The hydrostatic rate goes as 1/spacing, so larger cells only delay it: in
+  cells of 20 km the wind reached 2 m/s within 10 days. Splitting the lowest layer in 2 gave no growth.
+- **A deep top layer**, in the non-hydrostatic model with cells of 1 km or less: layers of equal mass with the lid at 20 hPa or higher up (from 50 hPa with 20 layers). Splitting the top layer removes these gravity waves and brings
+  growing sound waves instead, some too fast for the time step to damp.
 
-The hydrostatic model (`hydrostatic=True`) never grew, nor did cells of 20 and 100 km. The numbers are in [the vertical slice](vertical_slice.md), section 3; a strict expected failure in
-`tests/test_dycore_stability.py` holds one of them.
+**What stayed quiet:** layers of equal mass with the lid at 150 to 400 hPa; layers of equal depth, whose sound waves the default time step damps, with the lid as high as 10 hPa; and 20 layers whose depth changes by 10 % from one to the next.
+The numbers are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` hold three of them.
 
 ## Scores
 

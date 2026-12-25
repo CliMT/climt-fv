@@ -1,8 +1,8 @@
 """Air at rest in stable stratification should have no growing mode in the discrete model either.
 
 Eigenvalues of the dycore's rates, linearised about isothermal air at rest over flat ground (docs/vertical_slice.md,
-section 3). None grows with the lid at 200 hPa, which is what the passing tests show. Under higher lids some do in the
-non-hydrostatic model, from an unknown cause: a known limitation, held by the expected failure."""
+section 3). None grows in layers of even thickness with the lid at 200 hPa, which is what the passing tests show. Where
+the thickness jumps some do, from a cause that is not fully known: a known limitation, held by the expected failures."""
 
 import numpy as np
 import pytest
@@ -26,16 +26,18 @@ LAYERS = (("mass", 10, 2e3), ("mass", 20, 500.), ("depth", 10, 500.), ("depth", 
 layers_of = pytest.mark.parametrize("layers", LAYERS, ids=lambda x: f"{x[0]}-{x[1]}-{x[2]:.0f}m")
 
 
-def growth(layers, hydrostatic, rates_of, columns=8, p_top=None):
+def growth(layers, hydrostatic, rates_of, columns=8, p_top=None, split=1):
     """Largest real part of the eigenvalues, 1/s, of ``rates_of(state, config, column)`` for a slice of columns.
 
     ``layers``: of equal "mass" or "depth", their number and the cells' width in m. ``p_top``: at the lid, Pa; P_TOP
-    if None.
+    if None. ``split``: the number of layers of equal depth that the lowest one is split into.
     """
     equal, nz, spacing = layers
     p_top = P_TOP if p_top is None else p_top
     share = np.linspace(0, 1, nz + 1)
     p = p_top + share * (P_GROUND - p_top) if equal == "mass" else P_GROUND * (p_top / P_GROUND)**(1 - share)
+    p = np.concatenate([p[:-1], p[-2] * (p[-1] / p[-2])**(np.arange(1, split + 1) / split)])
+    nz = p.size - 1
     config = DycoreConfig((nz, 1, columns), spacing, "squares", hydrostatic, "centred2", "centred2")
     column = Column(p_top, (np.diff(p) / (P_GROUND - p_top))[:, None, None])
     mass = np.diff(p)[:, None, None] / PLANET.g0 * np.ones(config.shape)
@@ -84,6 +86,14 @@ def test_no_mode_grows_at_rest_under_a_lid_at_10_hpa():
 
 def test_the_hydrostatic_model_does_not_grow_under_a_lid_at_10_hpa():
     assert growth(("mass", 10, 1e3), True, whole_motion, p_top=1e3) * 3600 < 1e-8
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="known limitation, cause not fully known: 2.0 and 2.3 "
+                   "e-foldings per hour where the thickness of the layers jumps (docs/vertical_slice.md, section 3)")
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_no_mode_grows_at_rest_with_thin_layers_at_the_ground(hydrostatic):
+    """10 layers of equal mass, the lowest split into 4, lid at 200 hPa, 8 cells of 1 km, centred2."""
+    assert growth(("mass", 10, 1e3), hydrostatic, whole_motion, split=4) * 3600 < 1e-8
 
 
 @layers_of

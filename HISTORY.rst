@@ -55,8 +55,8 @@ Unreleased
 * **Added** — ``docs/dycore_box.md``, how to use the box and write a process
   (its code runs in the tests); ``examples/density_current.py``; and the
   package's scores beside the prototype's in ``docs/vertical_slice.md``. Known
-  limitation: in the non-hydrostatic model air at rest can start to move under a
-  lid higher up than 150 hPa.
+  limitation: air at rest can start to move by itself where the thickness of
+  the layers jumps, hydrostatic or not.
 * **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
   doubly periodic box, hydrostatic or not, dry or with vapour that rains out,
   the Rainy-Benard model of Vallis, Parker and Tobias (2019).

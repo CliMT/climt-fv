@@ -197,8 +197,8 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     mass, m/s2, is the part of the weight that the pressure gradient does not carry, a net force downward. At rest
     ``lift`` is 0, the pressure changes as the weight above, and a column in balance stays in balance. *With the
     mass*: the interface moves by flux/density, as advection by the flux has it. The two agree in the limit of thin
-    layers, but with the second air at rest has growing sound waves. With the first it has none under a lid at 2e4 Pa;
-    under a higher lid some modes still grow, and why is not known (docs/vertical_slice.md, section 3).
+    layers, but with the second air at rest has growing sound waves. With the first it has none in layers of even
+    thickness; where the thickness jumps some modes still grow (docs/vertical_slice.md, section 3).
     """
     xp = namespace(state.mass, p, T, *planet)
     mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]
