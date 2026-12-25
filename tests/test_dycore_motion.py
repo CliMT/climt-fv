@@ -336,6 +336,15 @@ def test_rest_over_a_hill(nz, bar, hydrostatic):
     assert np.abs(rates.wind[0]).max() > .2
 
 
+def test_the_pressure_between_uneven_layers_is_the_weight_above():
+    """In balance, for layers of any thickness; the plain mean of the layers is up to 15 hPa off here."""
+    interfaces = np.array([2e2, 6e2, 3e4, 8.4e4, 9.2e4, 9.4e4, 1e5])[:, None, None]
+    p, mass = .5 * (interfaces[1:] + interfaces[:-1]), np.diff(interfaces, axis=0) / PLANET.g0
+    got = motion_module._interface_pressure(p, mass, interfaces[0, 0, 0], interfaces[-1])
+    np.testing.assert_allclose(got, interfaces, rtol=1e-14)
+    assert np.abs(.5 * (p[1:] + p[:-1]) - interfaces[1:-1]).max() > 1.5e3
+
+
 def smooth_slice_out_of_balance(nz):
     """(state, column, config): smooth fields in x and height, the interfaces up to 100 m from balance.
 
