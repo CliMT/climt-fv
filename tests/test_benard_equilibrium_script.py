@@ -3,6 +3,7 @@ table of its means."""
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -145,6 +146,7 @@ def test_a_run_that_has_got_there_does_nothing_and_a_longer_one_goes_on(script, 
 def test_other_arguments_do_not_go_on_from_a_state(script, tmp_path):
     script.main(arguments(tmp_path, 1, "dry"))
     before = (tmp_path / "state.npz").read_bytes(), (tmp_path / "blocks.jsonl").read_bytes()
+    found = sorted(os.listdir(tmp_path))
     for name, other in (("kind", arguments(tmp_path, 2, "full")),
                         ("hydrostatic", arguments(tmp_path, 2, "dry", "--non-hydrostatic")),
                         ("columns", arguments(tmp_path, 2, "dry", columns=18)),
@@ -154,6 +156,7 @@ def test_other_arguments_do_not_go_on_from_a_state(script, tmp_path):
             script.main(other)
         assert isinstance(stop.value.code, str) and f"{name} " in stop.value.code, stop.value.code
         assert ((tmp_path / "state.npz").read_bytes(), (tmp_path / "blocks.jsonl").read_bytes()) == before
+        assert sorted(os.listdir(tmp_path)) == found
 
 
 def test_lines_without_a_state_are_not_added_to(script, tmp_path):
@@ -162,6 +165,7 @@ def test_lines_without_a_state_are_not_added_to(script, tmp_path):
         script.main(arguments(tmp_path, 2, "dry"))
     assert "state.npz" in stop.value.code
     assert (tmp_path / "blocks.jsonl").read_text() == '{"block": 1}\n'
+    assert os.listdir(tmp_path) == ["blocks.jsonl"]
 
 
 def failing(script, monkeypatch, errors):
@@ -220,7 +224,7 @@ def interrupt(*args, **kwargs):
 
 
 def half_a_state(file, **arrays):
-    Path(file).write_bytes(b"PK half a file")
+    file.write(b"PK half a file")
     raise KeyboardInterrupt
 
 
@@ -249,6 +253,85 @@ def test_a_stop_while_writing_loses_at_most_the_block(script, tmp_path, monkeypa
     script.main(arguments(stopped, 3, "dry"))
     assert [line["block"] for line in lines(stopped)] == [1, 2, 3]
     assert_the_same_run(whole, stopped)
+
+
+def test_a_failure_of_the_first_block_says_that_there_is_no_state(script, tmp_path, monkeypatch):
+    failing(script, monkeypatch, [FloatingPointError("no longer finite")] * 4)
+    with pytest.raises(SystemExit) as stop:
+        script.main(arguments(tmp_path / "out", 2, "dry"))
+    assert "block 1" in stop.value.code and "no state yet" in stop.value.code
+    assert "block before" not in stop.value.code
+    assert not list((tmp_path / "out").iterdir())
+
+
+@pytest.mark.slow
+def test_lines_beyond_the_state_are_dropped(script, tmp_path):
+    """As in a folder copied during a run: the state is that of an earlier block than the last line."""
+    whole, copied = tmp_path / "whole", tmp_path / "copied"
+    script.main(arguments(whole, 4, "dry"))
+    script.main(arguments(copied, 2, "dry"))
+    old = (copied / "state.npz").read_bytes()
+    script.main(arguments(copied, 4, "dry"))
+    (copied / "state.npz").write_bytes(old)
+    with (copied / "blocks.jsonl").open("a") as file:
+        file.write('{"block": 5, "da')
+    script.main(arguments(copied, 2, "dry"))                             # got there: only the lines are put right
+    assert [line["block"] for line in lines(copied)] == [1, 2]
+    script.main(arguments(copied, 4, "dry"))
+    assert [line["block"] for line in lines(copied)] == [1, 2, 3, 4]
+    assert_the_same_run(whole, copied)
+
+
+def test_the_files_are_on_the_disk_before_they_count(script, tmp_path, monkeypatch):
+    """The state is synced, all of it, before it gets its name, and the lines after a line is appended."""
+    events = []
+    fsync, replace = os.fsync, os.replace
+
+    def synced(fd):
+        events.append(("fsync", os.fstat(fd).st_ino, os.fstat(fd).st_size))
+        fsync(fd)
+
+    def renamed(source, target):
+        events.append(("replace", os.stat(source).st_ino, os.stat(source).st_size))
+        replace(source, target)
+
+    monkeypatch.setattr(script.os, "fsync", synced)
+    monkeypatch.setattr(script.os, "replace", renamed)
+    script.main(arguments(tmp_path, 1, "dry"))
+    state, appended = os.stat(tmp_path / "state.npz"), os.stat(tmp_path / "blocks.jsonl")
+    assert events == [("fsync", state.st_ino, state.st_size), ("replace", state.st_ino, state.st_size),
+                      ("fsync", appended.st_ino, appended.st_size)]
+
+
+def test_the_commit_is_that_of_the_start_of_the_process(script, tmp_path, monkeypatch):
+    calls = []
+
+    def commit():
+        assert not (tmp_path / "state.npz").exists()                     # before the first block
+        calls.append(None)
+        return f"commit {len(calls)}"
+
+    monkeypatch.setattr(script, "_commit", commit)
+    script.main(arguments(tmp_path, 2, "dry"))
+    assert [line["commit"] for line in lines(tmp_path)] == ["commit 1"] * 2
+
+
+@pytest.mark.parametrize("missing", ("git", "repository"))
+def test_without_git_the_commit_is_unknown(script, tmp_path, monkeypatch, missing):
+    if missing == "git":
+        monkeypatch.setenv("PATH", str(tmp_path))
+    else:
+        monkeypatch.setattr(script, "ROOT", tmp_path)
+    script.main(arguments(tmp_path / "out", 1, "dry"))
+    assert lines(tmp_path / "out")[0]["commit"] == "unknown"
+
+
+def test_a_folder_that_cannot_be_made_stops_the_run_before_it_computes(script, tmp_path, monkeypatch):
+    calls = failing(script, monkeypatch, [])
+    (tmp_path / "file").write_text("")
+    with pytest.raises(OSError):
+        script.main(arguments(tmp_path / "file" / "out", 1, "dry"))
+    assert not calls
 
 
 def fake_line(block, value):
@@ -282,9 +365,35 @@ def test_the_table_of_dry_air_uses_its_temperature_and_needs_two_blocks(script, 
     with (tmp_path / "blocks.jsonl").open("w") as file:
         for block in (1, 2):
             file.write(json.dumps({**fake_line(block, 2.), "kind": "dry"}) + "\n")
-    script.main(["dry", "--out", str(tmp_path), "--table", "0-1"])
+    script.main(["dry", "--out", str(tmp_path), "--table", "0-0.5"])
     assert f"{298.15 * 2 / 1000:.2f}" in capsys.readouterr().out
-    for wrong in (["dry", "--table", "0-0.25"], ["full", "--table", "0-1"]):
+    for wrong in (["dry", "--table", "0-0.25"], ["full", "--table", "0-0.5"]):
         with pytest.raises(SystemExit) as stop:
             script.main([*wrong, "--out", str(tmp_path)])
         assert isinstance(stop.value.code, str)
+
+
+def write_lines(out, blocks, tail=""):
+    text = "".join(json.dumps(fake_line(block, 1.)) + "\n" for block in blocks)
+    (out / "blocks.jsonl").write_text(text + tail)
+
+
+@pytest.mark.parametrize("blocks, interval, last", (
+    ((1, 2, 3, 4), "0-2", "day 1"),                 # the lines do not reach day 2
+    ((1, 2, 4, 5), "0-1.25", "day 1.25"),           # block 3 is missing
+    ((3, 4, 5), "0-1.25", "day 1.25"),              # blocks 1 and 2 are
+    ((1, 2, 3, 3, 4), "0-1", "day 1"),              # block 3 is there twice
+    ((), "0-1", "no line"),
+))
+def test_a_table_is_only_of_the_whole_interval(script, tmp_path, capsys, blocks, interval, last):
+    write_lines(tmp_path, blocks)
+    with pytest.raises(SystemExit) as stop:
+        script.main(["full", "--out", str(tmp_path), "--table", interval])
+    assert last in stop.value.code, stop.value.code
+    assert not capsys.readouterr().out
+
+
+def test_the_table_ignores_a_line_that_is_being_written(script, tmp_path, capsys):
+    write_lines(tmp_path, (1, 2, 3, 4), '{"block": 5, "da')
+    script.main(["full", "--out", str(tmp_path), "--table", "0-1"])
+    assert "4 blocks" in capsys.readouterr().out

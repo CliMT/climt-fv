@@ -27,7 +27,8 @@ for blocks of 6 h): the largest horizontal wind and w (m/s; w only if not hydros
 fraction of vapour and the box mean of the negative vapour mass (kg/m2).
 
 --table A-B prints the means of the blocks that end after day A and by day B, and of their first and second half: heat
-in W/m2, exchanges and productions times a temperature, also W/m2:
+in W/m2, exchanges and productions times a temperature, also W/m2. It exits unless the lines hold each block of days
+A to B once:
 
     PYTHONPATH=$PWD python scripts/experiments/benard_equilibrium.py full --out DIR --table 40-60
 """
@@ -62,9 +63,13 @@ TEMPERATURE = {"full": 281.3, "dry": 298.15}       # K, of the table of the desi
 
 
 def _commit():
-    done = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude=*"], cwd=ROOT, capture_output=True,
-                          text=True)
-    return done.stdout.strip()
+    """The commit of ROOT, "unknown" without git or a repository."""
+    try:
+        done = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude=*"], cwd=ROOT, capture_output=True,
+                              text=True)
+    except OSError:
+        return "unknown"
+    return done.stdout.strip() if done.returncode == 0 else "unknown"
 
 
 def block_steps(state, config, params, column, block):
@@ -133,11 +138,19 @@ def _named(state):
     return {jax.tree_util.keystr(path): leaf for path, leaf in paths}, structure
 
 
+def _sync(out):
+    """Has what was written to the open file ``out`` on the disk."""
+    out.flush()
+    os.fsync(out.fileno())
+
+
 def save(file, state, arguments, block, line):
     """Writes ``file`` under another name and renames it, so that it is never half written."""
     half_written = file.with_name("state.tmp.npz")
-    np.savez(half_written, arguments=json.dumps(arguments), block=block, line=line,
-             **{name: np.asarray(leaf) for name, leaf in _named(state)[0].items()})
+    with half_written.open("wb") as out:
+        np.savez(out, arguments=json.dumps(arguments), block=block, line=line,
+                 **{name: np.asarray(leaf) for name, leaf in _named(state)[0].items()})
+        _sync(out)
     os.replace(half_written, file)
 
 
@@ -159,17 +172,26 @@ def load(file, template, arguments):
 def _append(file, line):
     with file.open("a") as out:
         out.write(line + "\n")
+        _sync(out)
+
+
+def _whole_lines(text):
+    """The lines of ``text`` that end in a newline."""
+    return text[:text.rfind("\n") + 1].splitlines(keepends=True)
 
 
 def repair(file, block, line):
-    """Drop a half-written last line of ``file``, and append ``line``, that of ``block``, if it is not there."""
+    """Drop from ``file`` a half-written last line and the lines of blocks after ``block``, that of the state, and
+    append ``line``, that of ``block``, if it is not there."""
     text = file.read_text() if file.exists() else ""
-    whole = text[:text.rfind("\n") + 1]
-    if whole != text:
+    kept = [one for one in _whole_lines(text) if json.loads(one)["block"] <= block]
+    if "".join(kept) != text:
         half_written = file.with_name("blocks.tmp.jsonl")
-        half_written.write_text(whole)
+        with half_written.open("w") as out:
+            out.write("".join(kept))
+            _sync(out)
         os.replace(half_written, file)
-    if not whole or json.loads(whole.splitlines()[-1])["block"] < block:
+    if not kept or json.loads(kept[-1])["block"] < block:
         _append(file, line)
 
 
@@ -186,6 +208,10 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out):
     elif lines_file.exists():
         sys.exit(f"{lines_file} is there, but state.npz is not: give another --out.")
     last = math.ceil(days * 86400 / block - 1e-9)
+    commit = _commit()
+    if done < last:
+        # A folder that cannot be made shows before the first block is computed.
+        out.mkdir(parents=True, exist_ok=True)
     state = jax.tree.map(jax.numpy.asarray, state)
     for number in range(done + 1, last + 1):
         started = time.time()
@@ -195,14 +221,13 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out):
         except (FloatingPointError, ValueError) as error:
             if isinstance(error, ValueError) and not str(error).startswith("dt = "):
                 raise
-            sys.exit(f"block {number} failed with {RESTARTS} restarts: {error}. {state_file} is that of the block "
-                     "before.")
+            kept = f"{state_file} is that of the block before" if state_file.exists() else "there is no state yet"
+            sys.exit(f"block {number} failed with {RESTARTS} restarts: {error}. {kept[0].upper() + kept[1:]}.")
         measured = measure(before, result, config, params, column, block)
         state = result.state
         line = json.dumps({"block": number, "days": number * block / 86400, "kind": kind, **measured,
                            "dt": block / steps, "restarts": restarts, "seconds": round(time.time() - started, 1),
-                           "commit": _commit()})
-        out.mkdir(parents=True, exist_ok=True)
+                           "commit": commit})
         save(state_file, state, arguments, number, line)
         _append(lines_file, line)
         print(f"block {number} of {last}: day {number * block / 86400:g}, dt {block / steps:.3g} s, "
@@ -211,8 +236,18 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out):
 
 def table(lines, first_day, last_day, temperature):
     """Markdown of the means of the ``lines`` of the blocks that end after ``first_day`` and by ``last_day``, and of
-    their halves: heat in W/m2, exchanges and productions times ``temperature`` (K)."""
+    their halves: heat in W/m2, exchanges and productions times ``temperature`` (K).
+
+    Exits unless the lines hold each of these blocks once."""
+    if not lines:
+        sys.exit("there is no line yet")
+    length = lines[0]["days"] / lines[0]["block"]                                  # days of a block
     chosen = [line for line in lines if first_day + 1e-9 < line["days"] <= last_day + 1e-9]
+    wanted = range(math.floor(first_day / length + 1e-6) + 1, math.floor(last_day / length + 1e-6) + 1)
+    end = max(line["days"] for line in lines)
+    if end < last_day - 1e-9 or [line["block"] for line in chosen] != list(wanted):
+        sys.exit(f"the lines do not hold every block of days {first_day:g} to {last_day:g} once: the last one there is "
+                 f"ends at day {end:g}")
     if len(chosen) < 2:
         sys.exit(f"days {first_day:g} to {last_day:g} hold {len(chosen)} blocks; the halves need 2")
     spans = [chosen, chosen[:len(chosen) // 2], chosen[len(chosen) // 2:]]
@@ -244,7 +279,8 @@ def main(arguments=None):
     options = parser.parse_args(arguments)
     if options.table:
         first_day, last_day = map(float, options.table.split("-"))
-        lines = [json.loads(line) for line in (options.out / "blocks.jsonl").read_text().splitlines()]
+        # A line that a run is writing has no newline yet.
+        lines = [json.loads(line) for line in _whole_lines((options.out / "blocks.jsonl").read_text())]
         if lines and lines[0]["kind"] != options.kind:
             sys.exit(f"the run in {options.out} is {lines[0]['kind']}, not {options.kind}")
         print(table(lines, first_day, last_day, options.temperature or TEMPERATURE[options.kind]))
