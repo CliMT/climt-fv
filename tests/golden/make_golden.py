@@ -1,12 +1,12 @@
 """Write the golden fixtures: ``python -m tests.golden.make_golden``.
 
-Four float64 .npz files beside this module hold the outputs of the
-shallow-water core, its C-grid operators (with their inputs), an LCS run and
-the RK3 integrators, for fixed inputs. A refactor that moves this code is
+Five float64 .npz files beside this module hold the outputs of the
+shallow-water core, its C-grid operators (with their inputs), an LCS run, the
+RK3 integrators and the compressible dycore, for fixed inputs. A refactor that moves this code is
 checked against them (``tests/test_golden.py``). Each file's ``commit`` entry
 is the hash of the code the fixtures were made from (HEAD at generation time).
-An existing file is never overwritten: do not regenerate a fixture to make a
-refactor pass.
+An existing file is never overwritten, only the missing ones are written: do
+not regenerate a fixture to make a refactor pass.
 
 The states are deliberately not balanced, so that no tendency is a small
 residual of large terms.
@@ -17,8 +17,13 @@ from pathlib import Path
 
 import numpy as np
 
+from climt_fv.dycore.config import DycoreConfig
+from climt_fv.dycore.model import max_stable_dt as dycore_max_stable_dt
+from climt_fv.dycore.model import step as dycore_step
+from climt_fv.dycore.model import tendency as dycore_tendency
 from climt_fv.integrate import ssp_rk3, ws_rk3
 from climt_fv.lcs import MODE1, Domain, h_from_p, run_modes
+from climt_fv.planet import Planet
 from climt_fv.shallow_water import (
     SpongeSpec,
     SWParams,
@@ -39,9 +44,10 @@ from climt_fv.shallow_water.operators import (
     pv_flux,
     viscous,
 )
+from tests.dycore_helpers import held_source, rough_state
 
 HERE = Path(__file__).resolve().parent
-NAMES = ("shallow_water", "operators", "lcs", "integrators")
+NAMES = ("shallow_water", "operators", "lcs", "integrators", "dycore")
 
 _N = 24
 _DAY = 86400.0
@@ -188,6 +194,40 @@ def integrators():
     return out
 
 
+# (config, number of waters)
+DYCORE_CASES = {
+    "slice": (DycoreConfig((6, 1, 8), 2e3, scalar_scheme="upwind3", momentum_scheme="upwind3"), 2),
+    "squares_dry": (DycoreConfig((6, 5, 8), 2e3, scalar_scheme="centred2", momentum_scheme="centred2"), 0),
+    "hexagons": (DycoreConfig((5, 6, 6), 2e3, "hexagons", scalar_scheme="weno5z", momentum_scheme="weno5z",
+                              limiter="monotone"), 2),
+    "hydrostatic": (DycoreConfig((6, 5, 8), 2e3, hydrostatic=True), 1),
+}
+
+
+def _state_arrays(prefix, state):
+    """The fields of a dycore state, named ``prefix`` and the field."""
+    out = {f"{prefix}_wind{i}": u for i, u in enumerate(state.wind)}
+    out.update({f"{prefix}_water{i}": m for i, m in enumerate(state.water)})
+    out.update({f"{prefix}_{field}": getattr(state, field) for field in ("mass", "entropy", "z", "w")})
+    return out
+
+
+def dycore():
+    """Per case: the tendency with its heat and one explicit step, both with held sources."""
+    planet = Planet.earth()
+    out = {}
+    for name, (config, species) in DYCORE_CASES.items():
+        state, column = rough_state(config, planet, species, hills=200.)
+        sources = held_source(state)
+        rates, heat = dycore_tendency(state, config, planet, column, sources)
+        dt = .5 * dycore_max_stable_dt(state, config, planet)
+        new, returned = dycore_step(state, config, planet, column, dt, sources)
+        arrays = {**_state_arrays("tend", rates), "heat": heat, **_state_arrays("step", new),
+                  "returned": np.asarray(returned, dtype=np.float64)}
+        out.update({f"{name}.{key}": value for key, value in arrays.items()})
+    return out
+
+
 def _head():
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, check=True,
                           capture_output=True, text=True).stdout.strip()
@@ -195,11 +235,11 @@ def _head():
 
 def main():
     paths = {name: HERE / f"{name}.npz" for name in NAMES}
-    existing = [str(path) for path in paths.values() if path.exists()]
-    if existing:
-        raise FileExistsError(f"refusing to overwrite golden fixtures: {', '.join(existing)}")
+    missing = {name: path for name, path in paths.items() if not path.exists()}
+    if not missing:
+        raise FileExistsError(f"refusing to overwrite golden fixtures: {', '.join(map(str, paths.values()))}")
     commit = _head()
-    for name, path in paths.items():
+    for name, path in missing.items():
         np.savez_compressed(path, commit=commit, **globals()[name]())
         print(f"wrote {path} ({path.stat().st_size} bytes)")
 
