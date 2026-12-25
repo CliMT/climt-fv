@@ -281,8 +281,8 @@ def test_the_limiter_keeps_a_dry_layer_nearly_dry(end):      # lowest q with "mo
 `reconstruct_linear_jax`, `reconstruct_weno`, `reconstruct_weno_jax`, `split_sweeps`, `split_sweeps_jax`, `stencil`,
 `tridiagonal`, `tridiagonal_jax`, `vertical`, `vertical_jax`, `walls`, `xp`, `xp_jax`
 
-- [ ] **Files that had started** when the run was stopped, and were left to finish: `dycore_model_jax`, `dycore_acoustic_gates`, `dycore_acoustic_jax`, `dycore_gates`, `benard_gates`, `benard_jax`. Run again those
-  without a result. `benard_dry` and `tests/validation` passed.
+- [ ] **Files that had started** when the run was stopped, and were left to finish: `dycore_model_jax`, `dycore_acoustic_gates`, `dycore_acoustic_jax`, `dycore_gates`, `benard_gates`, `benard_jax`. All but
+  `dycore_model_jax` have passed; it was still running at 21:20 and has to be run again if it left no result. `benard_dry` and `tests/validation` passed too.
 
 ## After this plan
 
