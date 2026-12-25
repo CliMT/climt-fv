@@ -356,6 +356,38 @@ def test_the_limiter_keeps_a_step_of_water_within_its_bounds(shape, lattice, alo
     assert beyond["monotone"] < 1e-12 and beyond[None, "monotone"] < 1e-12
 
 
+def overturned(limiter, end, layer, elsewhere, **options):
+    """Mass fractions of vapour over 40 steps of an overturning wind: ``layer`` in the layer ``end``, ``elsewhere`` in
+    the others."""
+    config = DycoreConfig((10, 1, 12), 2e3, limiter=limiter, **options)
+    nz, _, nx = config.shape
+    q = np.full(config.shape, elsewhere)
+    q[end] = layer
+    state, column = resting_state(config, PLANET, q=(q,))
+    x, height = np.arange(nx) / nx, ((np.arange(nz) + .5) / nz)[:, None, None]
+    wind = 20. * np.cos(np.pi * height) * np.sin(2 * np.pi * x)
+    state = state._replace(wind=(state.wind[0] + wind,))
+    return run(state, config, PLANET, column, max_stable_dt(state, config, PLANET), 40, save_every=1,
+               snapshot=lambda s: s.water[0] / s.mass).snapshots
+
+
+@pytest.mark.parametrize("end", (0, -1), ids=("lid", "ground"))
+@pytest.mark.parametrize("scheme", ("upwind3", "upwind5"))
+def test_a_dry_layer_at_the_lid_or_the_ground_does_not_become_negative(scheme, end):
+    options = {"scalar_scheme": scheme}
+    assert overturned(None, end, 0., .01, **options).min() < -1e-4                   # the test can fail
+    q = overturned("monotone", end, 0., .01, **options)
+    assert q.min() > -1e-16
+    assert q[-1].max() > 0 and np.abs(q[-1][end]).max() > 1e-4                        # moist air did arrive there
+
+
+@pytest.mark.parametrize("end", (0, -1), ids=("lid", "ground"))
+def test_a_moist_layer_at_the_lid_or_the_ground_can_exceed_its_bound(end):
+    """What the limiter does not hold there, as docs/dycore_box.md says."""
+    q = overturned("monotone", end, .01, 0.)
+    assert 1e-4 < q.max() - .01 < 1e-3 and q.min() > -1e-16
+
+
 def calls(state, config, column):
     """tendency, step and run of the state, each to be called."""
     return (lambda: tendency(state, config, PLANET, column), lambda: step(state, config, PLANET, column, .1),
