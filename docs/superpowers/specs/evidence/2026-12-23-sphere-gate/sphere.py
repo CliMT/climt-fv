@@ -47,13 +47,16 @@ class Sphere:
               "flux": the mass fluxes themselves and all tendencies of the winds are filtered
     upwind    0 for centred face values, 1 for third-order upwind ones; angular-momentum form only
     polar     False: plain face values and no treatment of the poles; angular-momentum form only
+    across    what the upwind flux of angular momentum between rows damps: "spin", differences of u/R, which leave rigid
+              rotation about the grid's axis alone; "wind", differences of u that leave rigid rotation about any axis alone
     third     v^2 next to the poles: "ring", a plain mean and one sum around the pole, or "weighted" by edge length
     corner    mean depth at a corner, by "area" or "plain"; vector-invariant forms only"""
 
     def __init__(self, n, r, omega, g, form="am", filtered="none", upwind=0., polar=True, third="ring", corner="area",
-                 b=0., nlon=None):
+                 b=0., nlon=None, across="spin"):
         self.n, self.nlon, self.r, self.omega, self.g, self.b = n, nlon or 2 * n, r, omega, g, b
         self.form, self.filtered, self.upwind, self.polar, self.third = form, filtered, upwind, polar, third
+        self.across = across
         self.dphi, self.dlam = np.pi / n, 2 * np.pi / self.nlon
         self.edges = -np.pi / 2 + np.arange(n + 1) * self.dphi
         self.rows, self.lon = self.edges[:-1] + .5 * self.dphi, np.arange(self.nlon) * self.dlam
@@ -118,9 +121,12 @@ class Sphere:
         if self.upwind:
             spin = u / R                                             # so that rigid rotation is not damped
             along = third_difference(west(spin), spin, east(spin), east(east(spin)))
-            across = third_difference(spin[:-3], spin[1:-2], spin[2:-1], spin[3:])     # not at the edges next to a pole
             flux_x = flux_x + self.upwind / 12 * abs(F_c) * R**2 * along
-            flux_y = flux_y.at[1:-1].add(self.upwind / 12 * abs(G_c * R1 * R2)[1:-1] * across)
+            if self.across == "spin":                                # not at the edges next to a pole
+                across = R1[1:-1] * R2[1:-1] * third_difference(spin[:-3], spin[1:-2], spin[2:-1], spin[3:])
+            else:                                                    # 0 for u = 1, sin(phi) and cos(phi)
+                across = .5 * (R1 + R2)[1:-1] * (u[3:] - u[:-3] - (1 + 2 * np.cos(self.dphi)) * (u[2:-1] - u[1:-2]))
+            flux_y = flux_y.at[1:-1].add(self.upwind / 12 * abs(G_c)[1:-1] * across)
         flux_y = poles(flux_y)
         Z_t = -(flux_x - west(flux_x)) - (flux_y[1:] - flux_y[:-1])
         push = -M_u * (p - west(p)) / self.dlam

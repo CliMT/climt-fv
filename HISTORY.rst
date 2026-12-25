@@ -5,6 +5,23 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.shallow_water.sphere``, shallow water on a rotating
+  sphere with ground: ``SphereConfig``, ``SphereState``, ``StepFlux``,
+  ``from_winds``, ``winds``, ``tendency``, ``step``, ``max_stable_dt``, ``run``,
+  ``energy``, ``total_angular_momentum``, ``vorticity`` and
+  ``potential_enstrophy``. It conserves volume and angular momentum to
+  round-off; the kinetic energy that its upwind face values remove is reported
+  and lost. ``docs/shallow_water_sphere.md`` says how to use it and what it
+  scores.
+* **Added** — ``climt_fv.angular_momentum``, the operators behind it, for one
+  layer or many and for any mass per cell: ``Rows``, ``u_mass``, ``v_mass``,
+  ``mass_fluxes``, ``outflow``, ``push``, ``advect``, ``Advection`` and
+  ``with_zeros``. Between rows the upwind part leaves rigid rotation about any
+  axis alone; acting on the angular velocity it pushed falsely on air that
+  crosses a pole.
+* **Added** — ``climt_fv.shallow_water.cases``: ``steady_flow``, ``mountain``,
+  ``rossby_haurwitz``, ``jet`` and ``noise``, each a ``Case``, with
+  ``height_error`` and ``short_waves``.
 * **Added** — ``limiter="colella_sekora"`` in the transport functions, after
   Colella and Sekora (2008), which leaves smooth peaks alone where
   ``"monotone"`` flattens them. At 1 degree the error of the Gaussian hills

@@ -128,17 +128,17 @@ def zonal_noise(u, n):
     return power[:, 2 * n // 3:].sum() / power.sum()
 
 
-def noise(spin, form, filtered, upwind, n=32, days=100):
+def noise(spin, form, filtered, upwind, across="spin", n=32, days=100):
     U = eddy = 30.
     r, omega, c = 6.371e6, 7.292e-5 * float(spin), 300.
     rows = -np.pi / 2 + (np.arange(n) + .5) * np.pi / n
     b = -(r * omega * U + .5 * U**2) / 9.81 * np.sin(rows)[:, None]**2
-    model = sp.Sphere(n, r, omega, 9.81, form, filtered, upwind=float(upwind), b=b)
+    model = sp.Sphere(n, r, omega, 9.81, form, filtered, upwind=float(upwind), b=b, across=across)
     y = sp.sample(model, lambda x: U * np.cross([0., 0., 1.], x) + eddy * sp.eddies(x, 1, 8.),
                   lambda x: c**2 / 9.81 + 0 * x[..., 0])
     steps = int(np.ceil(days * DAY / 330))
     end, lowest = sp.rk3(model, days * DAY / steps, steps)(y)
-    name = f"spin {spin}, {form}, filter on the {filtered}, upwind {upwind}, {n} rows"
+    name = f"spin {spin}, {form}, filter on the {filtered}, upwind {upwind} on {across}, {n} rows"
     if not float(lowest) > 0:
         return print(f"{name}: failed")
     (K, P), (K_e, P_e) = model.energy(y), model.energy(end)
@@ -150,11 +150,11 @@ def noise(spin, form, filtered, upwind, n=32, days=100):
           f"short waves {zonal_noise(u, n):.3f}, largest wind {wind:.0f}")
 
 
-def hot_jupiter(filtered, upwind, divisor):
+def hot_jupiter(filtered, upwind, divisor, across="spin"):
     """measure.strong() of the horizontal grids: HD 209458b, eddies of 1500 m/s, 36 rows, 10 days, 5 initial states."""
     planet = measure.PLANETS["HD 209458b"]
     a, omega, c, rigid, eddy = planet
-    model = sp.Sphere(36, a, omega, c**2, "am", filtered, upwind=float(upwind))
+    model = sp.Sphere(36, a, omega, c**2, "am", filtered, upwind=float(upwind), across=across)
     dt = np.sqrt(4 * np.pi / 2592) * a / 2.8 / (c + rigid + 2 * eddy) / float(divisor)
     steps = int(np.ceil(DAY / 4 / dt))
     quarter_day, days = sp.rk3(model, DAY / 4 / steps, steps), []
@@ -170,7 +170,7 @@ def hot_jupiter(filtered, upwind, divisor):
                 break
         else:
             days.append(f"ran, energy {float((sum(model.energy(y)) - sum(start)) / start[0]):+.0e}")
-    print(f"filter on the {filtered}, upwind {upwind}, step {DAY / 4 / steps:.0f} s: " + "; ".join(days))
+    print(f"filter on the {filtered}, upwind {upwind} on {across}, step {DAY / 4 / steps:.0f} s: " + "; ".join(days))
 
 
 FORMS = (("angular momentum", {}), ("vector-inv. energy, plain corner", dict(form="energy", corner="plain")),

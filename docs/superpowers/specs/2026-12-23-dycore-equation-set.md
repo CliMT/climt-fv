@@ -239,8 +239,10 @@ and third treatments, evaporation from the ground, radiation and drag (`lattice.
     forces. Energy is exact without returned heat, and heat is filtered like mass. Its step, and whether it works with the flux form of the torque, are untested here.
   - *Not the mass flux alone,* which this draft first took. *Measured:* entropy then sets the same limit, 334 and 85 s, and the heat returned beside each edge makes disturbances grow by 1.7
     e-foldings per day at 48 rows. Evidence: `docs/sphere_gate.md`, section 3, and `evidence/2026-12-23-polar-checks/`.
-- *Face values: third-order upwind-biased by default,* for σ, q, A and B. For A the upwind part acts on the angular velocity, so rigid rotation is untouched. The kinetic energy it removes is
-  returned as heat. *Measured* in shallow water: centred faces fill with grid-scale noise, upwind-biased ones do not, with angular momentum exact. On HD 209458b, with the flux
+- *Face values: third-order upwind-biased by default,* for σ, q, A and B. For A the upwind part acts along rows on the angular velocity
+  and between rows on the wind, through u₄ − u₁ − (1 + 2 cos Δφ)(u₃ − u₂) times the mean R of the two rows, so rigid rotation about any axis is untouched. *Changed 2026-12-25, approved by the
+  maintainer:* between rows it acted on the angular velocity too, which has no limit at a pole that air crosses. The false push there was (8/63) W²/(aΔφ) and doubled with each halving of the spacing
+  (`docs/sphere_gate.md`, section 4). The 3-D prototype still has the old term. The kinetic energy the upwind part removes is returned as heat. *Measured* in shallow water: centred faces fill with grid-scale noise, upwind-biased ones do not, with angular momentum exact. On HD 209458b, with the flux
   filtered, 5 of 5 runs finish against 1 of 5 with centred faces.
 - **Gate.** Passed in shallow water on the sphere, and for the space budgets in 3-D (`docs/sphere_gate.md`). Still open before 3-D model code depends on it: upwind-biased faces
   for B, and third-order ones for A, in the 3-D prototype; and long 3-D runs, with both budgets at round-off in space.
