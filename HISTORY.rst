@@ -179,6 +179,11 @@ Unreleased
 * **Fixed** — ``climt_fv.flux.upwind_flux`` with one cell on a bounded axis
   returns its two faces, which carry nothing. It returned an empty array, and
   so did ``mol_tendency``. Results for two or more cells are the same.
+* **Added** — ``climt_fv.benard.physics``, the processes in the air of the
+  compressible Bénard box: ``BoxParams``, ``air_planet``,
+  ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and
+  ``evaporation_rate``, and ``in_air``, which gives the sources of radiation,
+  condensation, evaporating and falling rain.
 
 0.2.0
 -----
