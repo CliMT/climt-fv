@@ -1,8 +1,7 @@
 # Cloud water that stays in the air: design
 
-Status: written on 26 December 2026; reviewed by the two other sessions. On the same day Joy asked why microphysics should lie in a
-dycore library, and approved the split below: phase changes and rain in climt, weight and budgets in climt-fv. This version has it and
-awaits Joy's approval. The condensation step exists as a prototype; nothing is built in either library. Issue 67.
+Status: approved by Joy on 26 December 2026, after two reviews by other sessions and after Joy asked why microphysics should lie in a
+dycore library; hence the split below. Plan: `docs/superpowers/plans/2026-12-26-cloud-water.md`. Issue 67.
 
 ## Why
 
@@ -149,15 +148,15 @@ a coarser bubble of 400 m and 6 minutes (`energy.py`) the air gains 0.39 W/m² w
 with half of that, and −0.001 with explicit sound and steps of 0.19 s. With condensation held over 20 s it gains as much there, 0.43.
 In the bubble of the table above it does not: straight to saturation gains 1.06 W/m² (0.51 with half the step), held condensation loses
 0.12. So the flow that this condensation makes can cost the dycore's step more. The gain halves with the length of a sub-step and comes
-late, with the strong updraft. Its cause is open; the session that owns the sub-steps files it as an issue. Until it is understood, runs
+late, with the strong updraft. Its cause is open (issue 125). Until it is understood, runs
 for training data watch the energy budget at their own spacing and step.
 
 ## What a user sees
 
 `BoxConfig(kind="cloudy", cloud=...)`, beside "dry", "dilute" and "full", with the two functions from climt, and their parameters in
 `BoxParams`. Its waters are (vapour, cloud, rain). Without `cloud` this kind is refused, with a message that says where to get one. climt
-also gives the box's `Planet` from its own constants, so that both sides have the same condensible. The other kinds keep their results
-bit for bit.
+also gives the box's `Planet` from its own constants, so that both sides have the same condensible. Dry and dilute air keep their results
+bit for bit, "full" to round-off.
 
 ## What changes in the code
 
@@ -172,8 +171,8 @@ bit for bit.
 The climt side is CliMT/climt#257, for after climt's version 1: it is built on a branch `post-v1`, out of `develop`. Until it exists, climt-fv is tested with the prototype's
 `condense` as a helper in `tests/`, and with a scheme that returns arbitrary amounts, which no budget may notice.
 
-"full" air has the fall speed and evaporation of rain on Earth built in. By the same argument they belong in climt. They stay for now,
-so that the box's published table can be reproduced, and get an issue.
+"full" air has the fall speed and evaporation of rain on Earth built in. By the same argument they leave the box's machinery: at Joy's
+word they become an argument too, and today's fits the numbers of the published case, so that its table can be reproduced (issue 126).
 
 **The danger is silence.** Three things would go wrong without an error, so they come first, before the new kind exists:
 
@@ -194,7 +193,7 @@ Then slopes repeat for each condensate, and only then the checks for at most two
 | what | bar |
 | --- | --- |
 | Condensate split in any way between two waters, no limiter: the run of one condensate | round-off |
-| Every kind that exists now | bit for bit |
+| Every kind that exists now | bit for bit; "full" to 10⁻¹² in a step, as its rain gets contents per volume |
 | Dry air and vapour alone still run; three waters are refused until the last step | |
 | A layer after condensation: saturated or without cloud; energy kept; entropy not destroyed | 10⁻¹², 10⁻¹² relative, −10⁻¹² J/kg/K |
 | Cloud without rain: no fall speed, no rain at the ground, no bound on the step from it. Rain without cloud: as in "full" | exact |
@@ -207,7 +206,7 @@ Then slopes repeat for each condensate, and only then the checks for at most two
 | Half the step in the bubble | updraft within 1 % |
 | NumPy and JAX; gradient against a difference, and finite without water | 10⁻¹²; 10⁻⁶ |
 | climt: the fits against the summed drops, water and methane; its saturation curve against the box's; its rain on Earth against "full" | 15 %; 10⁻¹²; 10 % |
-| Gate: the moist bubble of Bryan and Fritsch (2002), without rain | their published extremes; the numbers and the bar are taken from the paper before the code is run |
+| Gate: the moist bubble of Bryan and Fritsch (2002), without rain | w between −9.93 and 15.71 m/s, temperature excess up to 4.10 K; bars in the plan, set before the first run |
 | Negative control: a saturation pressure of another latent heat | destroys entropy |
 
 ## Before any training data: does the grid do the mixing?
