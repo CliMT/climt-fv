@@ -71,7 +71,7 @@ Rain keeps what it has: fall speed and evaporation from single drops. Two rates 
 The first is Kessler's (1969) with the numbers of the Kessler routine of DCMIP 2016, which cites equations 2.13a, b of Klemp and
 Wilhelmson (1978); the paper is still to be read before they are coded. The second follows from the box's own drops (`sweep.py`):
 the fit of the fall speed fixes how fast a drop of each size falls, and each drop takes all the cloud on its way. It agrees with
-Klemp and Wilhelmson's 2.2 q_rain^0.875 within 8 % at 1 g/kg near the ground, and is 30 to 40 % slower at 0.5 kg/m³.
+Klemp and Wilhelmson's 2.2 q_rain^0.875 within 8 % at 1 g/kg near the ground, and is 20 to 40 % slower at 0.5 kg/m³.
 
 q₀, k₁ and the share of cloud that a drop catches (1) are parameters. Both rates are held over a step and together take no more than
 cloud/dt. This alone does not keep cloud above zero, because the wind takes cloud from the same cell. Measured with both rates on under
