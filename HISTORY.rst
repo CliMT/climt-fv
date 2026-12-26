@@ -258,6 +258,9 @@ Unreleased
   the budgets. ``docs/benard_hierarchy.md`` has the 30 runs and says how to run
   the box: "upwind5" returns least heat in five of the six cases, and
   "centred2" destroys entropy.
+* **Added** — the compressible Bénard box takes the dycore's acoustic sub-steps
+  (``n_acoustic``) over a slab or a fixed ground, and refuses them between
+  plates, where they are unstable with conduction and viscosity.
 * **Added** — ``climt_fv.benard.physics``, the processes in the air of the
   compressible Bénard box: ``BoxParams``, ``air_planet``,
   ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and

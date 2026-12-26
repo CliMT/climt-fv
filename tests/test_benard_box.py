@@ -1,5 +1,7 @@
 """The compressible Bénard box: its state, step, time-step limit, run and budget."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -54,6 +56,13 @@ def test_the_config_is_hashable_and_refuses_unknown_names():
         box.BoxConfig(dycore, kind=kind, entropy=True)
     with pytest.raises(ValueError, match="dilute"):
         box.BoxConfig(dycore, kind="dilute", entropy=True)
+
+
+def test_plates_refuse_acoustic_sub_steps():
+    dycore_config = DycoreConfig((6, 1, 6), 1000., n_acoustic=4)
+    assert box.BoxConfig(dycore_config, surface="slab").dycore.n_acoustic == 4
+    with pytest.raises(ValueError, match="n_acoustic.*plates"):
+        box.BoxConfig(dycore_config, surface="plates")
 
 
 def test_one_step_books_what_the_processes_bring():
@@ -270,3 +279,19 @@ def test_the_balanced_heights_are_what_run_starts_from():
     z = box.run(off, config, PARAMS, column, 1., 0).state.air.z
     np.testing.assert_allclose(z, balanced_heights(state.air.mass, state.air.entropy, state.air.water, state.air.z[-1],
                                                    PARAMS.planet, column), rtol=1e-13)
+
+
+@pytest.mark.parametrize("kind", ("dry", "full"))
+def test_acoustic_sub_steps_allow_longer_steps_and_keep_the_budgets(kind):
+    config, column, state = developed(kind, STRONG)
+    split = replace(config, dycore=replace(config.dycore, n_acoustic=4))
+    limit = max_stable_dt(state.air, split.dycore, air_planet(kind, STRONG.planet), safety=1., column=column)
+    assert box.max_stable_dt(state, split, STRONG, column, safety=1.) == pytest.approx(limit, rel=1e-14)
+    assert limit > 2 * box.max_stable_dt(state, config, STRONG, column, safety=1.)
+    gaps = []
+    for n in (10, 20, 40):
+        after = box.run(state, split, STRONG, column, 8 * limit / n, n).state
+        gap = box.budget(state, after, split, STRONG, column, 8 * limit)
+        assert abs(gap["mass"]) < 1e-9 and abs(gap["water"]) < 1e-9
+        gaps.append(abs(gap["energy"]))
+    assert gaps[1] < .6 * gaps[0] and gaps[2] < .6 * gaps[1]

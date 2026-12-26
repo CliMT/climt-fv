@@ -30,6 +30,10 @@ class BoxConfig:
     ``kind`` is "dry", "dilute" or "full" (see :mod:`climt_fv.benard.physics`) and ``surface`` "slab", "fixed" or, for
     dry air only, "plates". ``entropy`` keeps the entropy budget in the ledger, which costs one more evaluation of the
     motion per step; it is not for "dilute".
+
+    The acoustic sub-steps of the dycore, ``DycoreConfig(n_acoustic=4)``, allow longer steps over a slab or a fixed
+    ground. "plates" refuses them: conduction and viscosity are held over a step, and with sub-steps a run between
+    plates blew up at half the dycore's limit.
     """
 
     dycore: DycoreConfig
@@ -44,6 +48,9 @@ class BoxConfig:
             raise ValueError(f"surface must be one of {_SURFACES}, got {self.surface!r}")
         if self.surface == "plates" and self.kind != "dry":
             raise ValueError(f'surface="plates" is for dry air only, got kind={self.kind!r}; use "slab" or "fixed"')
+        if self.surface == "plates" and self.dycore.n_acoustic is not None:
+            raise ValueError(f"n_acoustic={self.dycore.n_acoustic} is not for surface=\"plates\", where acoustic "
+                             "sub-steps are unstable with conduction and viscosity; use n_acoustic=None")
         if self.entropy and self.kind == "dilute":
             raise ValueError('entropy=True is not for kind="dilute", whose entropy budget is not closed; use "dry" or '
                              '"full", or entropy=False')
@@ -153,11 +160,12 @@ def _fall_rate(air):
     return xp.max(xp.where(rain > 0, fall_speed(rain / depth, air.mass / depth) / depth, 0.))
 
 
-def _limits(air, config, params):
+def _limits(air, config, params, column):
     """The longest steps (s), keyed by what sets them; ``air`` is balanced if the run is hydrostatic."""
     xp = namespace(air.mass, air.entropy, *air.water, air.z, *params, *params.planet)
     limits = {"sound (max_stable_dt of the dycore)":
-              dycore.max_stable_dt(air, config.dycore, air_planet(config.kind, params.planet), safety=1.)}
+              dycore.max_stable_dt(air, config.dycore, air_planet(config.kind, params.planet), safety=1.,
+                                   column=column)}
     if config.kind != "dry":
         limits["tau, the condensation time"] = params.tau
     if config.kind == "full":
@@ -197,7 +205,7 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
     _check(state, config)
     _check_plates(config, params)
     air = _balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column)
-    limits = list(_limits(air, config, params).values())
+    limits = list(_limits(air, config, params, column).values())
     xp = namespace(*limits)
     return safety * xp.min(xp.stack([xp.asarray(limit) for limit in limits]))
 
@@ -261,7 +269,7 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
     state = state._replace(air=_balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column))
-    limits = _limits(state.air, config, params)
+    limits = _limits(state.air, config, params, column)
     exceeded = {name: limit for name, limit in limits.items() if dt > limit}
     if exceeded:
         named = "; ".join(f"the limit of {name} = {_number(limit)} s" for name, limit in exceeded.items())
@@ -274,12 +282,13 @@ def budget(before, after, config, params, column, time):
     """What is not accounted for between two states of a run, ``time`` seconds apart: {"energy": W/m2, "mass": kg/m2,
     "water": kg/m2}, box means of air and slab; with ``config.entropy`` also "entropy": W/m2/K.
 
-    ``energy`` is the change of the energy of air and slab less the radiation and lid heat of the ledger, over
-    ``time``: the error of the time step. A dilute vapour counts ``latent_ref`` per kg of it in the energy, and dilute
-    water has no weight, so none in ``mass``. ``mass`` and ``water`` are round-off. ``entropy`` is the change of the
-    entropy of the air (``entropy.total``) less all exchange and production in the ledger, over ``time``: the error of
-    the time step. The production is the change less the exchange, so a wrong exchange cancels: a small ``entropy``
-    checks the time integration and that no process is missing, not how the change splits into the two.
+    ``energy`` is the change of the energy of air and slab less the radiation and lid heat of the ledger, over ``time``:
+    the error of the time step and, with acoustic sub-steps, what their off-centring removes. A dilute vapour counts
+    ``latent_ref`` per kg of it in the energy, and dilute water has no weight, so none in ``mass``. ``mass`` and
+    ``water`` are round-off. ``entropy`` is the change of the entropy of the air (``entropy.total``) less all exchange
+    and production in the ledger, over ``time``: the error of the time step. The production is the change less the
+    exchange, so a wrong exchange cancels: a small ``entropy`` checks the time integration and that no process is
+    missing, not how the change splits into the two.
     """
     _check(before, config)
     _check(after, config)
