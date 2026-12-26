@@ -10,4 +10,9 @@ stage's sub-steps.
 - `output.txt`: what they printed on 26 December 2026. The laptop was busy, so its times are rough and its step times
   not usable.
 
-The root of the repository and its `tests/` must be on `PYTHONPATH`; run `compile_time.py` from this folder.
+- `ends.py rough slice|squares|hexagons`, `ends.py sums`, `ends.py smooth`: three treatments of the layers beside the lid and
+  the ground under the limiter "monotone". Printed on 26 December 2026: `ends.txt`. Run it from the root of the repository.
+- `review.py where|twin|sum|jax`: checks from the review of the box: where the ratio passes 1, a tracer equal to the vapour,
+  sums of tags, gradients and "no tracers" in JAX. Its output was not kept; the design quotes what it uses.
+
+The root of the repository and its `tests/` must be on `PYTHONPATH`; run `compile_time.py` and `review.py` from this folder.
