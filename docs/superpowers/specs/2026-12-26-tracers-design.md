@@ -106,6 +106,10 @@ The worst of slice, squares and hexagons. The price: in a smooth overturning flo
 layer grows from 0.077 to 0.110 for a tracer that decays upward from the ground, and from 0.076 to 0.101 for a wave. Without a
 limiter it is 0.061 and 0.056, and the end layers are extrapolated.
 
+Flow out of an end layer is then first order, which acts like extra mixing across its one interface. For a tracer released in
+the lowest layer that is the interface that matters. Thinner layers near the ground make it smaller, and `tracer_limiter=None`
+avoids it. The docs of the box and of the sphere say so, and part 2 measures it once on the sphere.
+
 **Keeping tracers at or above 0.** A limiter does not suffice: several faces of a cell together can take more than it holds.
 So, with `tracer_positive`, no cell may lose more than it held at the start of the step: its outflows are scaled down
 (Skamarock 2006; `climt_fv.positivity` on plain grids, `_no_more_than` on the sphere). In the prototype nothing fell below 0,
