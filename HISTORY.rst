@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.column_diffusion`` (in ``climt_fv.diffusion``), one
+  implicit step of diffusion along the first axis for every column, with NumPy
+  or JAX arrays. It returns the new values and the fluxes through every
+  interface, so that each layer's change is the difference of two of them.
+  Each end may exchange implicitly with a target value.
 * **Added** — ``climt_fv.dycore.acoustic``: ``frozen`` (which makes a
   ``Frozen``), ``sub_step`` (which also returns a ``Moved``) and
   ``wind_departure``, the acoustic sub-steps of the non-hydrostatic model. With

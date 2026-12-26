@@ -28,6 +28,7 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 | Advection of mass and momentum on the sphere with exact angular momentum | `climt_fv.angular_momentum` |
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |
+| Implicit mixing of a column, with the fluxes that did it | `climt_fv.diffusion` |
 | Planet constants, passed in, never imported as literals | `climt_fv.planet` |
 | The dycore's energy; its pressure force, balance and budgets are taken from it | `climt_fv.dycore.energy` |
 | The rule from what a process brings to rates of change | `climt_fv.dycore.sources.source_rates` |
