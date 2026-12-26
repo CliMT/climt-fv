@@ -21,10 +21,6 @@ Unreleased
 * **Added** — ``climt_fv.tracers``, what the models need to carry any number of
   passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
   and ``check_options``.
-* **Added** — ``climt_fv.dycore.config.level_value(constant_ends=True)``, which
-  takes the layers beside the lid and the ground as constant, and
-  ``tracer_levels``, which does so under the limiter "monotone";
-  and ``check_options``. No model carries tracers yet.
 * **Added** — ``climt_fv.dycore.config.level_value(tapered_ends=True)``, which
   keeps the slope of the layers beside the lid and the ground only as far as
   the profile goes on beside them, and ``tracer_levels``, which does so under

@@ -1,0 +1,17 @@
+slice     limiter monotone cut False: min -2.4e-02  max-1 2.4e-02  out of range two or more layers inside 3.5e-05  tag+rest-1 2.4e-15
+slice     limiter monotone cut True : min  0.0e+00  max-1 2.4e-02  out of range two or more layers inside 2.5e-05  tag+rest-1 2.5e-02
+slice     limiter None     cut False: min -3.7e-01  max-1 3.7e-01  out of range two or more layers inside 2.0e-01  tag+rest-1 2.4e-15
+slice     limiter None     cut True : min  0.0e+00  max-1 3.5e-01  out of range two or more layers inside 2.0e-01  tag+rest-1 3.5e-01
+squares   limiter monotone cut False: min -1.5e-01  max-1 1.5e-01  out of range two or more layers inside 1.5e-03  tag+rest-1 2.3e-15
+squares   limiter monotone cut True : min  0.0e+00  max-1 1.5e-01  out of range two or more layers inside 1.6e-03  tag+rest-1 1.5e-01
+squares   limiter None     cut False: min -4.2e-01  max-1 4.2e-01  out of range two or more layers inside 2.6e-01  tag+rest-1 2.4e-15
+squares   limiter None     cut True : min  0.0e+00  max-1 4.1e-01  out of range two or more layers inside 2.6e-01  tag+rest-1 4.1e-01
+hexagons  limiter monotone cut False: min -8.9e-02  max-1 8.9e-02  out of range two or more layers inside 1.6e-03  tag+rest-1 2.3e-15
+hexagons  limiter monotone cut True : min  0.0e+00  max-1 8.9e-02  out of range two or more layers inside 6.6e-04  tag+rest-1 9.1e-02
+hexagons  limiter None     cut False: min -3.6e-01  max-1 3.6e-01  out of range two or more layers inside 2.2e-01  tag+rest-1 2.2e-15
+hexagons  limiter None     cut True : min  0.0e+00  max-1 3.6e-01  out of range two or more layers inside 2.2e-01  tag+rest-1 3.6e-01
+
+limiter None     cut False: tag + rest - 1 1.9e-15, parts - tag 8.9e-16
+limiter None     cut True : tag + rest - 1 3.5e-01, parts - tag 2.5e-01
+limiter monotone cut False: tag + rest - 1 1.8e-15, parts - tag 1.3e-01
+limiter monotone cut True : tag + rest - 1 4.2e-02, parts - tag 1.3e-01

@@ -101,7 +101,7 @@ def box(name, share=.8):
         options = replace(config, tracer_limiter=limiter, tracer_positive=positive)
         return step(state, options, PLANET, column, dt)[0]
 
-    return promises.Model(state, lambda s: s.mass, 1., advance), config, column, dt
+    return promises.Model(state, lambda s: s.mass, 1., advance, tapered_ends=True), config, column, dt
 
 
 @every_box

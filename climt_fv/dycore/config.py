@@ -64,9 +64,10 @@ class DycoreConfig:
     implicit vertical part of a sub-step: 0 is the trapezoidal rule and 1 backward Euler. With 0 sound grows in wind,
     by 25 e-foldings per hour on climt's 28 layers with cells of 1 km, steps of 6 s and a wind of 60 m/s.
 
-    ``tracer_limiter``, one of the limiters' names, is for all passive tracers. With "monotone" the layers next to the
-    lid and the ground are constant for them, so that they keep their range there too. ``tracer_positive`` keeps them
-    from falling below 0: no cell gives away more than it held at the start of the step.
+    ``tracer_limiter``, one of the limiters' names, is for all passive tracers. With "monotone" they keep their range,
+    except beside a sharp edge next to the lid or the ground, where they can leave it by up to about 0.15 of it
+    (:func:`tracer_levels`). ``tracer_positive`` keeps them from falling below 0: no cell gives away more than it held
+    at the start of the step.
     """
 
     shape: tuple
