@@ -56,6 +56,30 @@ def test_the_gradient(hydrostatic):
 
 
 @BOTH
+def test_the_gradient_where_nothing_condenses(hydrostatic):
+    """Air that is saturated already condenses 0, exactly in many cells, but not after a small change of its vapour. Of
+    the entropy, by the vapour, against a centred difference."""
+    config, state, column = moist_air(hydrostatic)
+    state = saturated(state, config, column, hydrostatic)
+    k = np.random.default_rng(2)
+    weights, by_vapour = k.standard_normal(config.shape), state.water[0] * k.standard_normal(config.shape)
+
+    def moved(t):
+        return saturated(state._replace(water=(state.water[0] + t * by_vapour, *state.water[1:])), config, column,
+                         hydrostatic)
+
+    h = 1e-5
+    unmoved = moved(0.).water[1] == state.water[1]
+    cells = np.logical_and.reduce([(moved(t).water[1] > 0) == (state.water[1] > 0) for t in (-h, 0., h)])
+    assert (unmoved & cells & (state.water[1] > 0)).sum() > 50
+
+    def entropy(t):
+        return (weights * moved(t).entropy)[cells].sum()
+
+    assert float(jax.jit(jax.grad(entropy))(0.)) == pytest.approx((entropy(h) - entropy(-h)) / (2 * h), rel=1e-6)
+
+
+@BOTH
 def test_a_finite_gradient_without_water(hydrostatic):
     config, state, column = moist_air(hydrostatic)
 

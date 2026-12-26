@@ -96,7 +96,8 @@ def latent_heat(T, planet):
 
 def temperature_after(amount, mass, water, T, fixed_pressure, planet, *, slope=False):
     """The temperature (K) of the layers, now at ``T``, once ``amount`` (kg/m2) of their vapour has become condensate;
-    with ``slope`` also its derivative by ``amount``. Below 0 ``amount`` is condensate that evaporates.
+    with ``slope`` also its derivative by ``amount``. Below 0 ``amount`` is condensate that evaporates. Its size is not
+    checked: more than the vapour leaves negative vapour.
 
     The layers keep their enthalpy and pressure if ``fixed_pressure``, else their internal energy and volume. Condensate
     has the enthalpy cp_cond T less a constant, the latent heat continued to 0 K, so no iteration is needed.
@@ -107,7 +108,7 @@ def temperature_after(amount, mass, water, T, fixed_pressure, planet, *, slope=F
         capacity, of_vapour = capacity - mass * R, of_vapour - planet.r_vap
     latent = latent_heat(0., planet)
     change = planet.cp_cond - of_vapour
-    warm = (capacity * T + latent * amount) / (capacity + change * amount)
+    warm = T + amount * (latent - change * T) / (capacity + change * amount)
     if not slope:
         return warm
     return warm, (latent - change * warm) / (capacity + change * amount)

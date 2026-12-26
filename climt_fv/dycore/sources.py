@@ -19,7 +19,7 @@ from .._xp import namespace
 from .config import ahead, face_mean, layer_mean, to_layers
 from .energy import balanced_heights, kinetic
 from .state import DycoreState, interface_mass
-from .thermo import enthalpies, mixture, pressure_temperature, sigma, temperature_after
+from .thermo import enthalpies, mixture, pressure_temperature, temperature_after
 
 _SPECIES = ("dry", "(vapour,)", "(vapour, condensate)")   # what to give the state
 
@@ -239,6 +239,7 @@ def conversion(rate, state, out_of, into):
     Nothing arrives from outside, so mass, momentum and energy are those of the air before. From one condensate to
     another nothing changes but the two.
     """
+    _need(state, 2, "conversion")
     waters = range(len(state.water))
     if out_of not in waters or into not in waters or out_of == into:
         raise ValueError(f"out_of and into must be two different waters of the state, 0 to {len(state.water) - 1}, got "
@@ -262,7 +263,8 @@ def condensed(amount, state, config, planet, column, into=None):
     below 0 condensate evaporates. ``into`` is as in :func:`condensation`.
 
     Every layer keeps its mass, winds and energy, whatever ``amount`` is: without hydrostatic balance also its volume,
-    with it its pressure, and the heights are balanced again. Where ``amount`` is 0 the entropy keeps its bits.
+    with it its pressure, and the heights are balanced again. More than the vapour leaves negative vapour. Where
+    ``amount`` is 0 the entropy keeps its bits.
     """
     _need(state, 2, "condensed")
     into = _condensate(state, into, "into")
@@ -270,12 +272,18 @@ def condensed(amount, state, config, planet, column, into=None):
     amount = _per_layer(amount, state, "amount")
     mass, depth = state.mass, state.z[:-1] - state.z[1:]
     p, T = pressure_temperature(mass, state.entropy, state.water, depth, planet)
-    T = temperature_after(amount, mass, state.water, T, config.hydrostatic, planet)
+    R, cp = mixture(mass, state.water, planet)
     changes = _placed(state, {0: -amount, into: amount})
     water = tuple(w + change for w, change in zip(state.water, changes, strict=True))
-    if not config.hydrostatic:
-        p = mixture(mass, water, planet)[0] * mass * T / depth
-    entropy = xp.where(amount == 0, state.entropy, mass * sigma(T, p, mass, water, planet))
+    R_new, cp_new = mixture(mass, water, planet)
+    # The change of sigma, each term of which is 0 without ``amount``. The new sigma instead of the old one where
+    # amount is not 0 would have no gradient where it is, and many cloudy layers are saturated already.
+    warm = temperature_after(amount, mass, state.water, T, config.hydrostatic, planet)
+    log_T = xp.log1p((warm - T) / T)
+    log_p = 0. if config.hydrostatic else xp.log(R_new / R) + log_T
+    change = (cp_new * log_T + (cp_new - cp) * xp.log(T / planet.t_ref)
+              - R_new * log_p - (R_new - R) * xp.log(p / planet.p_ref))
+    entropy = state.entropy + mass * change
     state = state._replace(entropy=entropy, water=water)
     if not config.hydrostatic:
         return state
