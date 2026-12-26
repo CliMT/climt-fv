@@ -5,6 +5,22 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.dycore.sphere`` (experimental), the hydrostatic model
+  on a rotating sphere with ground: ``SphereConfig``, ``SphereState``,
+  ``SphereColumn``, ``Air``, ``Report``, ``Totals``, ``from_winds``, ``winds``,
+  ``air``, ``interface_pressure``, ``rows_of``, ``tendency``, ``step``,
+  ``max_stable_dt``, ``run`` and ``totals``. Mass, water and angular momentum
+  close to round-off, and energy does in space: what the scheme takes from the
+  winds goes back as heat. With a limiter for the waters, the default, none
+  becomes negative. ``docs/dycore_sphere.md`` says how to use it and what it
+  scores.
+* **Added** — ``climt_fv.dycore.cases.sphere``: ``baroclinic_wave``,
+  ``held_suarez`` with ``held_suarez_forcing``, ``mountain``,
+  ``tropical_cyclone``, the levels of ``coordinate`` and the constants
+  ``PLANET`` and ``CYCLONE_PLANET``; and
+  ``climt_fv.dycore.cases.simple_physics``, the physics of Reed and Jablonowski
+  (2012): ``SimplePhysics``, ``Mixing``, ``columns``, ``mix_wind`` and
+  ``forcing``.
 * **Added** — ``climt_fv.shallow_water.sphere``, shallow water on a rotating
   sphere with ground: ``SphereConfig``, ``SphereState``, ``StepFlux``,
   ``from_winds``, ``winds``, ``tendency``, ``step``, ``max_stable_dt``, ``run``,
