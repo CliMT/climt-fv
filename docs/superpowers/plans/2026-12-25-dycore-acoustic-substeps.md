@@ -258,31 +258,15 @@ def test_the_limiter_keeps_a_dry_layer_nearly_dry(end):      # lowest q with "mo
 - [ ] **Step 4: run** the whole suite in parallel parts, slow tests included, and flake8. Expected: pass. Measure and write down the cost of a split step against an explicit one on the density current at 200 m (prototype: 1.3 to 1.6 times).
 - [ ] **Step 5: commit** `docs(dycore): long steps with acoustic sub-steps`
 
-## Tests still to run
+## Tests on the merged tree
 
-*Added 2026-12-25.* The whole suite ran on 18c845e, before the last small fixes, which ran their own tests only, and before `main` was merged in (2541 passed; one failure that also occurs without this branch, in
-`tests/test_dycore_schemes_script.py`). The run on the merged tree (e99c05e, with shallow water on the sphere) was stopped part way by the maintainer. Start nothing here without the maintainer's word.
+*Added 2026-12-25, finished 2026-12-26.* The whole suite ran on 18c845e, before the last small fixes and before `main` was merged in: 2541 passed, one failed. It then ran file by file on the merged tree, slow tests included; the commits after the merge (e99c05e) change only this plan.
 
-- [ ] **On the merged tree**, on the efficiency cores, at most 6 files at a time. 100 files of `tests/test_<name>.py` had not started:
+- [x] **The 100 files that had not started** on 2026-12-25, one at a time on the efficiency cores, on 97cb8ca: 2325 passed, 4 expected failures, 1 skipped, 1 failed.
+- [x] **The files that had started:** `dycore_model_jax`, `dycore_acoustic_gates`, `dycore_acoustic_jax`, `dycore_gates`, `benard_gates`, `benard_jax` and `benard_dry` passed (151 tests), and so did `tests/validation` (122 tests). The 157 comparisons with the published CAM-FV results (markers `validation` and `validation_quick`) were not run.
+- [x] **flake8** is clean.
 
-`benard_moist`, `benard_pressure`, `benard_runs`, `benard_stress_script`, `benard_walls`, `sphere_gates`,
-`sphere_model`, `sphere_model_jax`, `sphere_operators`, `sphere_transport`, `sw_damping`, `sw_gyres`, `sw_model`,
-`sw_model_jax`, `sw_nonlinear`, `sw_operators`, `sw_params`, `sw_phys`, `sw_phys_jax`, `sw_sponge`, `sw_waves`,
-`sw_wind`, `sw_wind_jax`, `cgrid`, `cgrid_jax`, `departure`, `departure_jax`, `docs`, `driver`, `driver_jax`,
-`dycore_acoustic`, `dycore_acoustic_stability`, `dycore_api`, `dycore_cases`, `dycore_energy`, `dycore_energy_jax`,
-`dycore_equations`, `dycore_lattice`, `dycore_lattice_jax`, `dycore_model`, `dycore_motion`, `dycore_motion_jax`,
-`dycore_page_jax`, `dycore_pieces`, `dycore_pieces_jax`, `dycore_schemes_script`, `dycore_sources`,
-`dycore_sources_jax`, `dycore_stability`, `dycore_thermo`, `dycore_thermo_jax`, `examples`, `face_values`,
-`face_values_jax`, `fast_step`, `fast_step_jax`, `ffsl_courant`, `ffsl_courant_jax`, `ffsl_mass`, `ffsl_mass_jax`,
-`filters`, `filters_jax`, `golden`, `grid_cartesian`, `grid_cartesian_jax`, `grid_latlon`, `grid_latlon_deep`,
-`grid_latlon_jax`, `import_hygiene`, `layers`, `lcs_domain`, `lcs_driver`, `lcs_driver_jax`, `lcs_equatorial_gates`,
-`lcs_wave_gates`, `lcs_waves`, `limiter_per_tracer`, `limiter_per_tracer_jax`, `limiters`, `limiters_jax`, `mol`,
-`mol_jax`, `order_reduction`, `order_reduction_jax`, `positivity_mol`, `positivity_mol_jax`, `reconstruct_linear`,
-`reconstruct_linear_jax`, `reconstruct_weno`, `reconstruct_weno_jax`, `split_sweeps`, `split_sweeps_jax`, `stencil`,
-`tridiagonal`, `tridiagonal_jax`, `vertical`, `vertical_jax`, `walls`, `xp`, `xp_jax`
-
-- [ ] **Files that had started** when the run was stopped, and were left to finish: `dycore_model_jax`, `dycore_acoustic_gates`, `dycore_acoustic_jax`, `dycore_gates`, `benard_gates`, `benard_jax`. All but
-  `dycore_model_jax` have passed; it was still running at 21:20 and has to be run again if it left no result. `benard_dry` and `tests/validation` passed too.
+The failure is `test_the_scheme_and_the_limiters_are_used` in `tests/test_dycore_schemes_script.py`. It asks two values to differ that are both round-off (-3.5e-17), and it also fails on `main`: https://github.com/CliMT/climt-fv/issues/107.
 
 ## After this plan
 
