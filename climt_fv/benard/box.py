@@ -15,8 +15,8 @@ from climt_fv import driver, dycore
 from climt_fv._xp import tree_map
 from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
 from climt_fv.benard.entropy import total as total_entropy
-from climt_fv.benard.physics import (_SURFACES, _WATERS, Slab, _balanced, _check_waters, air_planet, fall_speed,
-                                     physics)
+from climt_fv.benard.physics import (_KINDS, _SURFACES, Cloud, Slab, _balanced, _check_cloud, _check_waters, _fall_rate,
+                                     air_planet, physics)
 from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
 # Rate x dt of the fastest mode of conduction or viscosity, held over a step, must not exceed this.
@@ -34,26 +34,31 @@ class BoxConfig:
     The acoustic sub-steps of the dycore, ``DycoreConfig(n_acoustic=4)``, allow longer steps over a slab or a fixed
     ground. "plates" refuses them: conduction and viscosity are held over a step, and with sub-steps a run between
     plates blew up at half the dycore's limit.
+
+    ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how rain evaporates and falls; "full" needs it, the others
+    take None. Its parameters are ``BoxParams.cloud``. ``benard.earth_rain`` has that of the cases.
     """
 
     dycore: DycoreConfig
     kind: str = "dry"
     surface: str = "slab"
     entropy: bool = False
+    cloud: Cloud | None = None
 
     def __post_init__(self):
-        if self.kind not in _WATERS:
-            raise ValueError(f"kind must be one of {tuple(_WATERS)}, got {self.kind!r}")
+        if self.kind not in _KINDS:
+            raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {self.kind!r}")
         if self.surface not in _SURFACES:
             raise ValueError(f"surface must be one of {_SURFACES}, got {self.surface!r}")
-        if self.surface == "plates" and self.kind != "dry":
+        if self.surface == "plates" and _KINDS[self.kind].waters:
             raise ValueError(f'surface="plates" is for dry air only, got kind={self.kind!r}; use "slab" or "fixed"')
         if self.surface == "plates" and self.dycore.n_acoustic is not None:
             raise ValueError(f"n_acoustic={self.dycore.n_acoustic} is not for surface=\"plates\", where acoustic "
                              "sub-steps are unstable with conduction and viscosity; use n_acoustic=None")
-        if self.entropy and self.kind == "dilute":
+        if self.entropy and _KINDS[self.kind].dilute:
             raise ValueError('entropy=True is not for kind="dilute", whose entropy budget is not closed; use "dry" or '
                              '"full", or entropy=False')
+        _check_cloud(self.kind, self.cloud)
 
 
 class Ledger(NamedTuple):
@@ -135,7 +140,7 @@ def step(state, config, params, column, dt):
     _check(state, config)
     planet = air_planet(config.kind, params.planet)
     air = _balanced(state.air, config.dycore, planet, column)
-    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params)
+    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
     entropy = state.ledger.entropy
     if config.entropy:
         rates = _from_sources(air, state.slab, out, ground, config, params, column)
@@ -149,27 +154,16 @@ def step(state, config, params, column, dt):
     return BoxState(air, slab, ledger)
 
 
-def _fall_rate(air):
-    """The largest fall speed over depth (1/s) of the rain; 0 without rain, and for air without rain."""
-    xp = namespace(air.mass, *air.water, air.z)
-    if len(air.water) < 2:
-        # Of the state, so that under jax.vmap it is batched as the other health value is (climt_fv.driver.run).
-        return 0 * xp.sum(air.entropy)
-    depth = air.z[:-1] - air.z[1:]
-    rain = air.water[1]
-    return xp.max(xp.where(rain > 0, fall_speed(rain / depth, air.mass / depth) / depth, 0.))
-
-
 def _limits(air, config, params, column):
     """The longest steps (s), keyed by what sets them; ``air`` is balanced if the run is hydrostatic."""
     xp = namespace(air.mass, air.entropy, *air.water, air.z, *params, *params.planet)
     limits = {"sound (max_stable_dt of the dycore)":
               dycore.max_stable_dt(air, config.dycore, air_planet(config.kind, params.planet), safety=1.,
                                    column=column)}
-    if config.kind != "dry":
+    if _KINDS[config.kind].lags:
         limits["tau, the condensation time"] = params.tau
-    if config.kind == "full":
-        rate = _fall_rate(air)
+    if _KINDS[config.kind].rains:
+        rate = _fall_rate(air, config.kind, config.cloud, params)
         limits["depth over fall speed of the rain"] = xp.where(rate > 0, 1 / xp.where(rate > 0, rate, 1.), np.inf)
     if config.surface == "plates":
         depth = air.z[:-1] - air.z[1:]
@@ -223,13 +217,13 @@ def _run_step(state, t, dt, traced, static):
     return step(state, *static, *traced, dt), ()
 
 
-def _health(xp, state):
+def _health(xp, state, traced, static):
     """(whether all fields are finite and every layer has mass and depth, the largest fall speed over depth)."""
-    air = state.air
+    air, (params, _), (config,) = state.air, traced, static
     healthy = xp.all(air.mass > 0) & xp.all(air.z[:-1] - air.z[1:] > 0)
     for field in (*air.wind, air.mass, air.entropy, *air.water, air.z, air.w, *state.slab):
         healthy = healthy & xp.all(xp.isfinite(field))
-    return healthy, _fall_rate(air)
+    return healthy, _fall_rate(air, config.kind, config.cloud, params)
 
 
 def _guard(n, dt, healthy, fall_rate):
@@ -275,7 +269,7 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
         named = "; ".join(f"the limit of {name} = {_number(limit)} s" for name, limit in exceeded.items())
         raise ValueError(f"dt = {_number(dt)} s exceeds {named}; use max_stable_dt(state, config, params, column)")
     return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=(params, column),
-                      static=(config,), save_every=save_every, check_every=check_every)
+                      static=(config,), save_every=save_every, check_every=check_every, health_takes_inputs=True)
 
 
 def budget(before, after, config, params, column, time):
@@ -299,10 +293,10 @@ def budget(before, after, config, params, column, time):
         total = dycore.totals(air, config.dycore, planet, column)
         xp = namespace(air.mass, *state.slab)
         energy = total.energy + xp.mean(state.slab.energy)
-        if config.kind == "dilute":
+        if _KINDS[config.kind].dilute:
             energy = energy + params.planet.latent_ref * total.water[0]
         slab_water = xp.mean(state.slab.water)
-        mass = total.mass + (slab_water if config.kind == "full" else 0.)
+        mass = total.mass + (slab_water if _KINDS[config.kind].water_weighs else 0.)
         return energy, mass, sum(total.water) + slab_water
 
     energy, mass, water = (b - a for a, b in zip(held(before), held(after)))
@@ -312,6 +306,6 @@ def budget(before, after, config, params, column, time):
     if config.entropy:
         booked = sum(end[name] - start[name]
                      for start, end in zip(before.ledger.entropy, after.ledger.entropy) for name in start)
-        change = total_entropy(after.air, params) - total_entropy(before.air, params)
+        change = total_entropy(after.air, params, config.kind) - total_entropy(before.air, params, config.kind)
         gaps["entropy"] = (change - booked) / time
     return gaps

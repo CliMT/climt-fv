@@ -5,10 +5,9 @@ import functools
 import numpy as np
 import pytest
 
-from climt_fv.benard.physics import (Ground, Slab, air_planet, in_air, physics, saturation_pressure, slab_at,
-                                     slab_temperature)
+from climt_fv.benard.physics import Ground, Slab, air_planet, saturation_pressure, slab_at, slab_temperature
 from climt_fv.dycore import DycoreConfig, Sources, behind, energy, sources, tendency, thermo
-from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS as BOX_PARAMS, SPECIES, diagnostics
+from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS as BOX_PARAMS, SPECIES, diagnostics, in_air, physics
 from tests.benard_box_helpers import make as make_air
 from tests.dycore_helpers import resting_state
 

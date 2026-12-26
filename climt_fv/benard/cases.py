@@ -15,10 +15,11 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from climt_fv import dycore
+from climt_fv.benard import earth_rain
 from climt_fv.benard.boussinesq import BoussinesqLedger, BoussinesqParams, BoussinesqState, saturation
 from climt_fv.benard.box import BoxConfig, BoxState, zero_ledger
 from climt_fv.benard.config import BoussinesqConfig
-from climt_fv.benard.physics import BoxParams, air_planet, saturation_pressure, slab_at
+from climt_fv.benard.physics import _KINDS, BoxParams, air_planet, saturation_pressure, slab_at
 from climt_fv.benard.physics import saturation as saturation_mass_fraction
 from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet
 
@@ -130,14 +131,13 @@ def _balanced_air(p, T, vapour_pressure, config, planet):
     air = air_planet(config.kind, planet)
     mass = np.diff(p)[:, None, None] / planet.g0 * np.ones_like(T)
     water = ()
-    if config.kind != "dry":
+    kind = _KINDS[config.kind]
+    if kind.waters:
         if np.any(vapour_pressure >= middle):
             raise ValueError("the vapour pressure exceeds the pressure of the air: reduce humidity, e_ref or t_ground")
         ratio = planet.r_dry / planet.r_vap
-        others = 0. if config.kind == "dilute" else (1 - ratio) * vapour_pressure
-        water = (mass * ratio * vapour_pressure / (middle - others),)
-        if config.kind == "full":
-            water = (*water, np.zeros_like(T))
+        others = 0. if kind.dilute else (1 - ratio) * vapour_pressure
+        water = (mass * ratio * vapour_pressure / (middle - others), *(np.zeros_like(T) for _ in kind.waters[1:]))
     entropy = mass * dycore.thermo.sigma(T, middle, mass, water, air)
     column = Column(float(p[0]), (np.diff(p) / (p[-1] - p[0]))[:, None, None])
     z = dycore.balanced_heights(mass, entropy, water, np.zeros(T.shape[1:]), air, column)
@@ -160,7 +160,7 @@ def _pressure(z, T, vapour_pressure, planet):
 def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lattice="squares", hydrostatic=False,
                      scheme="upwind3", limiter=None, e_ref=3533., exchange=.1, tau=20., tau_rad=21600., surface="slab",
                      t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=None, seed=0,
-                     lapse=6.5e-3):
+                     lapse=6.5e-3, cloud=None, cloud_params=()):
     """Air of a constant lapse rate that is cooled towards 200 K over a warm ground, a ``BoxConfig`` of ``kind`` "dry",
     "dilute" or "full".
 
@@ -177,6 +177,9 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     humidity ``humidity`` and normal noise of standard deviation ``noise`` (K) in the temperature, drawn with ``seed``.
     The pressure at the ground is 1e5 Pa.
 
+    ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, and its parameters ``cloud_params`` say how the rain of "full"
+    air evaporates and falls; None is the rain on Earth of ``benard.earth_rain``.
+
     Warns (UserWarning) if ``kind`` is "dilute" and the saturation mass fraction at the ground exceeds 0.1, where vapour
     without weight is no approximation any more.
     """
@@ -185,30 +188,37 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     nz, ny, nx = cells
     grid = DycoreConfig((nz, ny, nx), width / nx, lattice=lattice, hydrostatic=hydrostatic, scalar_scheme=scheme,
                         momentum_scheme=scheme, limiter=limiter)
-    config = BoxConfig(grid, kind=kind, surface=surface, entropy=kind != "dilute" if entropy is None else entropy)
+    if kind not in _KINDS:
+        raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")
+    air = _KINDS[kind]
+    earths = air.rains and cloud is None
+    config = BoxConfig(grid, kind=kind, surface=surface, entropy=not air.dilute if entropy is None else entropy,
+                       cloud=earth_rain.EARTH if earths else cloud)
     planet = Planet.earth()
     params = BoxParams(planet, e_ref=e_ref, exchange=exchange, tau=tau, t_rad=200., tau_rad=tau_rad,
-                       slab_heat=slab_heat, t_ground=t_ground)
-    if kind == "dilute":
+                       slab_heat=slab_heat, t_ground=t_ground, cloud=cloud_params)
+    if earths:
+        params = params._replace(cloud=earth_rain.parameters(params))
+    if air.dilute:
         share = float(saturation_mass_fraction(planet.p_ref, t_ground, 1., (0.,), kind, params))
         if share > .1:
             warnings.warn(f'kind="dilute" with a saturation mass fraction of {share:.2g} at the ground, above 0.1: '
                           'temperatures can be wrong by tens of kelvin; use kind="full"', UserWarning, stacklevel=2)
 
     def vapour_pressure(T):
-        return 0 * T if kind == "dry" else humidity * saturation_pressure(T, kind, params)
+        return 0 * T if not air.waters else humidity * saturation_pressure(T, kind, params)
 
     z = np.linspace(depth, 0., nz + 1)
     fine = np.linspace(0., depth, 4001)
     profile = np.maximum(t_ground - 1. - lapse * fine, params.t_rad)
     # Dilute vapour has no weight.
-    p = np.interp(z, fine, _pressure(fine, profile, vapour_pressure(profile) * (kind == "full"), planet))
+    p = np.interp(z, fine, _pressure(fine, profile, vapour_pressure(profile) * air.water_weighs, planet))
     T = np.interp(.5 * (z[1:] + z[:-1]), fine, profile)[:, None, None]
     T = T + noise * np.random.default_rng(seed).standard_normal(grid.shape)
-    air, column = _balanced_air(p, T, vapour_pressure(T), config, planet)
-    water = np.full((ny, nx), 0. if kind == "dry" else float(slab_water))
+    state, column = _balanced_air(p, T, vapour_pressure(T), config, planet)
+    water = np.full((ny, nx), float(slab_water) if air.waters else 0.)
     slab = slab_at(np.full((ny, nx), float(t_ground)), water, kind, params)
-    return config, params, column, BoxState(air, slab, zero_ledger(config))
+    return config, params, column, BoxState(state, slab, zero_ledger(config))
 
 
 def thin_layer(ra, contrast=.1, adiabatic=.5, cells=24, hydrostatic=False, scheme="centred2"):

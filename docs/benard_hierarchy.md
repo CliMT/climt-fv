@@ -426,7 +426,8 @@ dycore gives the scheme's part back to the air as heat, and the ledger counts it
 | upwind3, monotone entropy and water | **297** | 289 | 314 | 207 | 304 | 190 |
 
 As above, "full" and "hydrostatic" name the model. "Dilute" is vapour without weight, whose rain leaves at once; "with weight" is vapour and rain
-that weigh, with rain that falls and evaporates (`kind="full"` in the code). Bold is the least without `centred2`.
+that weigh, with rain that falls and evaporates (`kind="full"` in the code). How fast it does is an argument of the box, `BoxConfig.cloud`: here the fits for rain on
+Earth in `benard.earth_rain`. Bold is the least without `centred2`.
 
 - `upwind5` returns least in five cases, by 5 to 12 W/m². There both halves of its average lie below both halves of every other scheme, but one run
   per entry does not make the order certain. In the sixth, dry air in the full model, `upwind3` with the limiter returns 6 W/m² less.
