@@ -26,7 +26,7 @@ from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet
 
 
 class Reference(NamedTuple):
-    """A value from outside the model, or a dict of them keyed by Rayleigh number, and where it comes from."""
+    """A value from outside the model, or a dict of them keyed by Rayleigh number or name, and where it comes from."""
 
     value: Any
     source: str
@@ -56,8 +56,8 @@ REFERENCES = {
                 "0.19, tau 1e-3, lower plate no-slip, upper free-slip; Oishi and Brown (2025, J. Fluid Mech. 1007, "
                 "A60), section 4.1"),
     "moist_bubble": Reference(
-        {"w": (-9.92698, 15.713), "excess": (-.305695, 4.09521), "top": 8.4e3},
-        "after 1000 s: least and largest w (m/s) and equivalent potential temperature less 320 K, height (m) that the "
+        {"least w": -9.92698, "largest w": 15.713, "least excess": -.305695, "largest excess": 4.09521, "top": 8.4e3},
+        "after 1000 s: w (m/s), excess of the equivalent potential temperature over 320 K, height (m) that the "
         "contour of 0.5 K reaches (read off the figure); Bryan and Fritsch, 15th Conf. on Numerical Weather Prediction "
         "(2002), paper 7B.5, figure 2, the run of Mon. Wea. Rev. 130, 2917-2928"),
 }

@@ -51,9 +51,9 @@ def test_moist_bubble():
     print(f"dt {1000. / n:.3f} s: w {air.w.min():.3f} to {air.w.max():.3f} m/s, excess {excess.min():.3f} to "
           f"{excess.max():.3f} K, top {top:.0f} m, budgets {gaps}")
     want = cases.REFERENCES["moist_bubble"].value
-    assert air.w.max() == pytest.approx(want["w"][1], rel=.05)
-    assert air.w.min() == pytest.approx(want["w"][0], rel=.10)
-    assert excess.max() == pytest.approx(want["excess"][1], rel=.10)
+    assert air.w.max() == pytest.approx(want["largest w"], rel=.05)
+    assert air.w.min() == pytest.approx(want["least w"], rel=.10)
+    assert excess.max() == pytest.approx(want["largest excess"], rel=.10)
     assert excess.min() > -.6
     assert top == pytest.approx(want["top"], abs=200.)
     assert abs(gaps["mass"]) < 1e-8 and abs(gaps["water"]) < 1e-8
