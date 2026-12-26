@@ -8,6 +8,7 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
 from climt_fv.grids.cartesian import CartesianGrid  # noqa: E402
+from climt_fv.positivity import renormalise_outflow  # noqa: E402
 from climt_fv.transport import mol_step  # noqa: E402
 from tests.helpers import numpy_vs_jax  # noqa: E402
 
@@ -37,3 +38,14 @@ def test_grad_finite_overdrawn():
 
     grad = jax.grad(J)(jnp.asarray(TM))
     assert np.all(np.isfinite(np.asarray(grad)))
+
+
+@pytest.mark.parametrize("size", (1.0, 1e-140, 1e-160, 1e-300, 0.0))
+def test_the_gradient_is_finite_where_little_or_nothing_is_left(size):
+    held = jnp.asarray(size * np.array([[0.0, 1.0, 0.0, 1.0, 1.0, 0.0]]))
+
+    def kept(held):
+        outflow = 3.0 * (held + jnp.roll(held, 1, -1))          # more than the cells hold
+        return (1e3 * renormalise_outflow(held, (outflow,), 1.0, axes=(-1,), periodic=(True,))[0]).sum()
+
+    assert jnp.all(jnp.isfinite(jax.grad(kept)(held)))

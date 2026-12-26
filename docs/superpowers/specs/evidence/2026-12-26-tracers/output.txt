@@ -1,0 +1,35 @@
+2026-12-26, repository at 0bc9b99, efficiency cores, other jobs running
+
+squares (10, 1, 16) dt 10.09 s: mass from the summed flux, rel. error 1.8e-16; uniform tracer 2.2e-16; air as step(): True
+   limiter None, cut False: 60 steps, smallest ratio -3.7e-01, largest 1.1040, uniform off by 2.0e-15, total off by 0.0e+00, finite True
+   limiter monotone, cut False: 60 steps, smallest ratio -1.0e-04, largest 1.0000, uniform off by 1.6e-15, total off by 2.2e-16, finite True
+   limiter None, cut True: 60 steps, smallest ratio 0.0e+00, largest 1.0818, uniform off by 2.0e-15, total off by 1.1e-16, finite True
+   limiter monotone, cut True: 60 steps, smallest ratio 0.0e+00, largest 1.0000, uniform off by 1.6e-15, total off by 0.0e+00, finite True
+squares (10, 12, 12) dt 6.71 s: mass from the summed flux, rel. error 3.6e-16; uniform tracer 4.4e-16; air as step(): True
+   limiter None, cut False: 60 steps, smallest ratio -4.2e-01, largest 1.3380, uniform off by 2.3e-15, total off by 0.0e+00, finite True
+   limiter monotone, cut False: 60 steps, smallest ratio -1.5e-03, largest 1.2269, uniform off by 2.1e-15, total off by 2.2e-16, finite True
+   limiter None, cut True: 60 steps, smallest ratio 0.0e+00, largest 1.3089, uniform off by 2.3e-15, total off by 2.2e-16, finite True
+   limiter monotone, cut True: 60 steps, smallest ratio 0.0e+00, largest 1.2267, uniform off by 2.1e-15, total off by 0.0e+00, finite True
+hexagons (10, 12, 12) dt 7.66 s: mass from the summed flux, rel. error 3.6e-16; uniform tracer 3.3e-16; air as step(): True
+   limiter None, cut False: 60 steps, smallest ratio -3.6e-01, largest 1.1880, uniform off by 2.1e-15, total off by 0.0e+00, finite True
+   limiter monotone, cut False: 60 steps, smallest ratio -1.6e-03, largest 1.0001, uniform off by 1.8e-15, total off by 0.0e+00, finite True
+   limiter None, cut True: 60 steps, smallest ratio 0.0e+00, largest 1.1760, uniform off by 2.1e-15, total off by 0.0e+00, finite True
+   limiter monotone, cut True: 60 steps, smallest ratio 0.0e+00, largest 1.0001, uniform off by 1.8e-15, total off by 0.0e+00, finite True
+
+One stage's transport alone:
+  1 tuple: compile   2.0 s, run   0.24 ms, finite True
+  5 tuple: compile   3.3 s, run   2.11 ms, finite True
+ 10 tuple: compile   6.1 s, run   3.81 ms, finite True
+ 20 tuple: compile   9.1 s, run   7.31 ms, finite True
+  1 stacked: compile   2.2 s, run   0.72 ms, finite True
+ 10 stacked: compile   2.1 s, run   3.12 ms, finite True
+ 50 stacked: compile   2.3 s, run   2.96 ms, finite True
+grad   1 tuple: compile   2.5 s, run   1.53 ms, finite True
+grad   5 tuple: compile   8.8 s, run   3.30 ms, finite True
+grad   5 stacked: compile   3.1 s, run   6.16 ms, finite True
+
+Whole step under JAX, stopped after 110 s; step times are not usable (load 28):
+  0 tracers tuple  : compile   36.6 s, step   22.5 ms, air differs from that without tracers by 0.0e+00
+  1 tracers tuple  : compile   21.9 s, step   55.0 ms, air differs from that without tracers by 3.6e-14
+  0 tracers tuple  : compile   36.6 s, step   21.4 ms, air differs from that without tracers by 0.0e+00
+ 10 tracers stacked: compile   35.7 s, step  406.4 ms, air differs from that without tracers by 3.6e-14

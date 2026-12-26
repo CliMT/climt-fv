@@ -97,7 +97,7 @@ def _returned_heat(frozen, fluxes, lattice):
     balanced column.
     """
     parts = frozen.parts
-    heat = -motion._by_mass(fluxes.down[1:-1] * parts.unpaid_down, frozen.state.mass)
+    heat = -motion.by_mass(fluxes.down[1:-1] * parts.unpaid_down, frozen.state.mass)
     for flux, short, shift in zip(fluxes.across, parts.unpaid_along, lattice.shifts):
         unpaid = lattice.per_area * flux * short
         heat = heat - .5 * (unpaid + ahead(unpaid, shift))

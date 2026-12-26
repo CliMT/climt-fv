@@ -5,6 +5,48 @@ History
 Unreleased
 ----------
 
+* **Added** — passive tracers in ``climt_fv.dycore``, any number of them, with
+  and without acoustic sub-steps: ``DycoreState.tracers`` (amounts per area in
+  one array, by default none), ``Sources.tracers``, ``Totals.tracers``,
+  ``DycoreConfig.tracer_limiter`` and ``DycoreConfig.tracer_positive``,
+  ``dycore.per_dry_air`` and ``motion.tracer_rates``. Runs without tracers give
+  the same results as before. Code that unpacks a ``DycoreState``, ``Sources``
+  or ``Totals`` into a fixed number of names must take one more, or read the
+  fields by name.
+* **Added** — ``after_stage`` of ``climt_fv.integrate.ws_rk3``: a function that
+  runs at the end of each stage, with the stage's flux and length, and may
+  change its result. Without it nothing changes.
+* **Added** — ``climt_fv.dycore.motion.no_more_than``, which cuts the flows of a
+  tracer so that no cell loses more than it may, on squares and hexagons.
+* **Added** — ``climt_fv.tracers``, what the models need to carry any number of
+  passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
+  and ``check_options``.
+* **Added** — ``climt_fv.dycore.config.level_value(tapered_ends=True)``, which
+  keeps the slope of the layers beside the lid and the ground only as far as
+  the profile goes on beside them, and ``tracer_levels``, which does so under
+  the limiter "monotone";
+  ``climt_fv.dycore.state.per_dry_air``.
+* **Fixed** — the gradient of ``climt_fv.positivity.renormalise_outflow`` is
+  finite where a cell would lose less than about 1e-154. Nothing leaves a cell
+  that is short of tracer and would lose less than 1e-150.
+* **Added** — ``climt_fv.dycore.sphere`` (experimental), the hydrostatic model
+  on a rotating sphere with ground: ``SphereConfig``, ``SphereState``,
+  ``SphereColumn``, ``Air``, ``Report``, ``Totals``, ``from_winds``, ``winds``,
+  ``air``, ``interface_pressure``, ``rows_of``, ``tendency``, ``step``,
+  ``max_stable_dt``, ``run`` and ``totals``. Mass, water and angular momentum
+  close to round-off, and energy does in space: what the scheme takes from the
+  winds goes back as heat. With a limiter for the waters, the default, none
+  becomes negative. ``docs/dycore_sphere.md`` says how to use it and what it
+  scores.
+* **Added** — ``climt_fv.dycore.cases.sphere``: ``baroclinic_wave``,
+  ``held_suarez`` with ``held_suarez_forcing``, ``mountain``,
+  ``tropical_cyclone``, the levels of ``coordinate`` and the constants
+  ``PLANET`` and ``CYCLONE_PLANET``; and
+  ``climt_fv.dycore.cases.simple_physics``, the physics of Reed and Jablonowski
+  (2012): ``SimplePhysics``, ``Mixing``, ``columns``, ``mix_wind`` and
+  ``forcing``.
+* **Added** — ``climt_fv.dycore.motion.by_height`` and ``by_mass``, which the
+  box and the sphere share. They were private.
 * **Added** — ``climt_fv.dycore.acoustic``: ``frozen`` (which makes a
   ``Frozen``), ``sub_step`` (which also returns a ``Moved``) and
   ``wind_departure``, the acoustic sub-steps of the non-hydrostatic model. With

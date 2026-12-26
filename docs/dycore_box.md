@@ -132,6 +132,54 @@ What the process stated and what reached the ground are equal and opposite (iden
 the air *rises* when it rains because the enthalpy of condensate is negative with this zero: c_pv T for vapour, less the latent heat for condensate, so the latent heat stays
 behind in the air. Mass is exact. The energy remainder is the error of the time step (next section).
 
+## Passive tracers
+
+A state can carry any number of tracers that the air takes along and that do not act back on it: smoke, an age, a tag for the air of the boundary layer. They are one array,
+`state.tracers`, of shape (n, nz, ny, nx), and hold the **amount per area**, mass × mixing ratio. Without tracers it is `()`, the default.
+
+```python
+from dataclasses import replace
+
+from climt_fv.dycore import per_dry_air
+
+config, planet, column, state = cases.bubble(500., humidity=.008)
+low = np.zeros(config.shape)
+low[-2:] = 1.                                               # a tag for the air of the two lowest layers
+state = state._replace(tracers=np.stack([state.mass * low, state.mass * (1 - low)]))
+tagged = replace(config, tracer_positive=True)              # nothing below 0; tracer_limiter="monotone" is the default
+dt = 120. / np.ceil(120. / max_stable_dt(state, tagged, planet))
+end = run(state, tagged, planet, column, dt, round(120. / dt)).state
+before, after = totals(state, tagged, planet, column), totals(end, tagged, planet, column)
+print(f"tagged air: {before.tracers[0]:.6f} kg/m2 before, {after.tracers[0]:.6f} after 120 s; "
+      f"largest share above the two layers {per_dry_air(end)[0, :-2].max():.3f}")
+assert abs(after.tracers[0] / before.tracers[0] - 1) < 1e-12 and end.tracers.min() >= 0
+```
+
+**How they move.** At the end of each stage of a step, once, with the mass that this stage moved across the faces (the mean over its sub-steps, if there are any) times the mixing ratio there, by `scalar_scheme`. If the ratio is 1 everywhere this is the equation of the mass,
+so a uniform tracer stays uniform to round-off. The total of each tracer is kept, and the air is the same with and without them (`tests/test_dycore_tracers.py`).
+
+**The mixing ratio is per total mass,** water included, because that is what the fluxes move. Rain and evaporation change it a little, not the amount. `per_dry_air(state)` gives the ratio that rain leaves alone.
+
+**Sources.** `Sources.tracers` holds what arrives, in amount per area and second: an array of the tracers' shape, or a tuple with one entry per tracer, each a scalar or of shape (nz, ny, nx). `()`, the default, means that nothing arrives, however many tracers there are, so a process that knows nothing of tracers needs no change.
+
+**Two options act on all tracers of a run.** *Measured* from random fields of 0 and 1, the roughest there are ([the design](superpowers/specs/2026-12-26-tracers-design.md), with sub-steps):
+
+| `tracer_limiter` | `tracer_positive` | sharp edges | a tag + the rest = 1 | a tag = the sum of its parts |
+|---|---|---|---|---|
+| "monotone" (default) | False (default) | false extremes below 0.002; next to the lid and the ground up to 0.15 | to round-off | no: off by 0.13 |
+| None | False | false extremes of 0.4 | to round-off | to round-off |
+| "monotone" | True | the same, nothing below 0 | off by up to 0.15 next to the lid and the ground | no: off by 0.13 |
+| None | True | nothing below 0, 0.4 above 1 | no: off by 0.4 | no: off by 0.25 |
+
+- **If you add up more than two tags,** as in a budget of entrainment, take `tracer_limiter=None` without `tracer_positive` and accept the false extremes.
+- **`tracer_positive`** scales the flows out of a cell down where together they would take more than the cell held at the start of the step. `run` then refuses a tracer that starts below 0. Sources are never cut: a sink that takes more than there was makes the tracer negative,
+  and one that takes exactly all of it leaves 0 to round-off. A cell that loses more than its whole mass in a step is cut even if the tracer is uniform. `tendency` has no step, so its rates are not cut.
+- **With "monotone" the layers next to the lid and the ground keep their slope only where the profile goes on beside them.** Nothing beyond them tells the limiter whether such a layer is an extreme. In a smooth profile the slope stays whole; where the profile turns or is flat it is 0.
+  So a tracer can leave its range there beside a sharp edge, by up to 0.15 of it from random fields of 0 and 1, and by less than 0.002 two or more layers inside. The error of the lowest layer in a smooth overturning flow on 20 layers was 0.088, against 0.077 with the whole slope, 0.110 with none and 0.061 without a limiter.
+  Check that a result about air from the ground does not change with thinner lowest layers or with `tracer_limiter=None`.
+
+**Many tracers cost little to compile.** *Measured* under JAX for one step with 4 sub-steps (one run each, on a busy laptop): 2.5 s without tracers, 2.6 s with 1 and 3.7 s with 50.
+
 ## What is not conserved
 
 **Energy in time.** Energy is exact in space, so without sources what changes it is the time step alone. *Measured* for the dry bubble over 120 s, the error falls six- to

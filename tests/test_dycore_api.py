@@ -3,7 +3,7 @@
 import climt_fv.dycore as dycore
 
 NAMES = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
-         "totals", "balanced_heights", "namespace",
+         "totals", "per_dry_air", "balanced_heights", "namespace",
          "ahead", "behind", "energy", "sources", "thermo", "cases"]
 
 
