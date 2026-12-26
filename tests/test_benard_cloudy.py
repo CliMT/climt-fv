@@ -8,7 +8,7 @@ import pytest
 from climt_fv.benard import box, cases, entropy
 from climt_fv.benard.physics import (Cloud, _fall_rate, _no_more_than_there_is, in_air, saturated,
                                      saturation_pressure)
-from climt_fv.dycore import balanced_heights, thermo, totals
+from climt_fv.dycore import Planet, balanced_heights, thermo, totals
 from tests.benard_box_helpers import PARAMS, start
 from tests.cloud_physics import CLOUD, WITHOUT_RAIN, CloudParams, condense, no_rain, rates
 
@@ -287,3 +287,32 @@ def test_the_case_with_cloud():
     assert after.air.water[1].max() > 0
     with pytest.raises(ValueError, match="needs cloud"):
         cases.compressible_box("cloudy")
+
+
+TITAN = Planet(radius=2.575e6, omega=0., g0=1.352, r_dry=296.8, cp_dry=1040., r_vap=518.3, cp_vap=2232., cp_cond=3469.,
+               latent_ref=5.36e5, t_ref=90.694, p_ref=1.467e5)
+
+
+def test_the_ready_made_box_on_another_planet():
+    """Methane on Titan: its pressure at the ground, saturated with its own vapour, and budgets that close."""
+    config, params, column, state = cases.compressible_box(
+        "cloudy", planet=TITAN, e_ref=11696., t_rad=85., t_ground=93.65, lapse=1e-3, cells=(10, 1, 8), depth=2e4,
+        width=2e4, humidity=1., noise=.2, limiter=(None, "monotone"), cloud=CLOUD, cloud_params=CloudParams())
+    assert params.planet == TITAN and params.t_rad == 85.
+    air = state.air
+    np.testing.assert_allclose(column[0] + TITAN.g0 * air.mass.sum(axis=0), TITAN.p_ref, rtol=1e-12)
+    T = thermo.pressure_temperature(air.mass, air.entropy, air.water, air.z[:-1] - air.z[1:], TITAN)[1]
+    assert 84. < T.min() < 87. and 92. < T.max() < 94.                  # not colder than radiation wants it
+    end = box.run(state, config, params, column, 2., 15).state
+    gaps = box.budget(state, end, config, params, column, 30.)
+    assert end.air.water[1].max() > 0
+    assert abs(gaps["mass"]) < 1e-9 and abs(gaps["water"]) < 1e-9
+
+
+def test_the_ready_made_box_is_on_earth_if_nothing_is_said():
+    given = dict(cells=(6, 1, 4), cloud=CLOUD, cloud_params=CloudParams())
+    plain = cases.compressible_box("cloudy", **given)
+    told = cases.compressible_box("cloudy", planet=Planet.earth(), t_rad=200., **given)
+    assert plain[:2] == told[:2]
+    for a, b in zip(plain[3].air.water + plain[3].air[1:3], told[3].air.water + told[3].air[1:3]):
+        np.testing.assert_array_equal(a, b)

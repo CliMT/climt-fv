@@ -92,7 +92,7 @@ cloud drops, the sweep) and `random_rates`.
 - the entropy ledger books "condensation" as the difference of `entropy.total` across it, exchange 0.
 - `cases.compressible_box(kind="cloudy", cloud=..., cloud_params=...)`.
 
-- [ ] Merge; the whole Bénard suite passes; `entropy._slopes` through `per_water`. Commit.
+- [x] Merge; the whole Bénard suite passes; `entropy._slopes` through `per_water`. Commit.
 - [x] Tests, seen to fail: after a step and at a run's start humidity in cloudy cells is 1 to 1e-12; budgets of mass, water, momentum of air and
   ground to round-off as for "full", and of energy with explicit sound at the bar of "full", with the helper's physics and with
   `random_rates`; entropy budget at the bar of "full" and "condensation" at least -1e-12; no fall speed and no rain at the ground with cloud
@@ -128,6 +128,6 @@ to round-off; steps of 0.496 s with 4 sub-steps, `upwind5`, 9 minutes.
 **Files:** modify `docs/benard_hierarchy.md`, `docs/dycore_box.md`, `AGENTS.md` (the table "One of each": cloud physics is an argument),
 `README.md` if it lists the kinds; create `docs/superpowers/specs/evidence/2026-12-26-cloud-water/mixing.py`.
 
-- [ ] The page: who does what, the two functions and their units, a runnable example, the entry "condensation" of the entropy budget, what
+- [x] The page: who does what, the two functions and their units, a runnable example, the entry "condensation" of the entropy budget, what
   the data will not teach, the gate's numbers. The mixing experiment as a script, tried at 400 m only; the runs wait for Joy.
 - [ ] Every item set aside gets an issue. The whole fast suite in parts; commit. Review by another session; Joy decides on the push.

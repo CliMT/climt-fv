@@ -166,23 +166,26 @@ def _pressure(z, T, vapour_pressure, planet):
 def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lattice="squares", hydrostatic=False,
                      scheme="upwind3", limiter=None, e_ref=3533., exchange=.1, tau=20., tau_rad=21600., surface="slab",
                      t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=None, seed=0,
-                     lapse=6.5e-3, cloud=None, cloud_params=()):
-    """Air of a constant lapse rate that is cooled towards 200 K over a warm ground, a ``BoxConfig`` of ``kind`` "dry",
-    "dilute", "full" or "cloudy".
+                     lapse=6.5e-3, cloud=None, cloud_params=(), planet=None, t_rad=200.):
+    """Air of a constant lapse rate that is cooled towards ``t_rad`` (K) over a warm ground, a ``BoxConfig`` of ``kind``
+    "dry", "dilute", "full" or "cloudy".
 
     ``cells`` is (levels, rows, columns); one row makes a slice. The box is ``depth`` m deep and ``width`` m wide along
     x, in cells as wide as long; on hexagons ``width`` is the side of the rhombus. ``scheme`` is that of all fields and
     ``limiter`` that of entropy and water.
 
-    ``e_ref`` is the saturation pressure at 300 K (Pa), ``exchange`` the transfer velocity at the ground (m/s), ``tau``
-    the condensation time (s), not used in "cloudy" air, and ``tau_rad`` that of the cooling (s). The ground is at
-    ``t_ground`` (K): with
-    ``surface="slab"`` a slab of heat capacity ``slab_heat`` (J/m2/K) that holds ``slab_water`` (kg/m2, none under dry
-    air), with "fixed" for good. ``entropy`` keeps the entropy budget; None means yes, but for dilute air.
+    ``e_ref`` is the saturation pressure (Pa) at the planet's ``t_ref``, 300 K on Earth, ``exchange`` the transfer
+    velocity at the ground (m/s), ``tau`` the condensation time (s), not used in "cloudy" air, and ``tau_rad`` that of
+    the cooling (s). The ground is at ``t_ground`` (K): with ``surface="slab"`` a slab of heat capacity ``slab_heat``
+    (J/m2/K) that holds ``slab_water`` (kg/m2, none under dry air), with "fixed" for good. ``entropy`` keeps the entropy
+    budget; None means yes, but for dilute air.
 
-    The air starts 1 K colder than the ground, cools by ``lapse`` (K/m) upwards, down to 200 K, and has relative
+    The air starts 1 K colder than the ground, cools by ``lapse`` (K/m) upwards, down to ``t_rad``, and has relative
     humidity ``humidity`` and normal noise of standard deviation ``noise`` (K) in the temperature, drawn with ``seed``.
-    The pressure at the ground is 1e5 Pa.
+    The pressure at the ground is the planet's ``p_ref``.
+
+    ``planet``, a :class:`climt_fv.dycore.Planet`, is Earth if None. Another one, or another condensible, needs its own
+    ``e_ref``, ``t_rad``, ``t_ground`` and ``cloud``.
 
     ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how the rain of "full" air evaporates and falls, and
     ``cloud_params`` are parameters of its own; None is the rain on Earth of ``benard.earth_rain``. "cloudy" air needs
@@ -202,8 +205,8 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     earths = air.rains and not air.clouds and cloud is None
     config = BoxConfig(grid, kind=kind, surface=surface, entropy=not air.dilute if entropy is None else entropy,
                        cloud=earth_rain.EARTH if earths else cloud)
-    planet = Planet.earth()
-    params = BoxParams(planet, e_ref=e_ref, exchange=exchange, tau=tau, t_rad=200., tau_rad=tau_rad,
+    planet = Planet.earth() if planet is None else planet
+    params = BoxParams(planet, e_ref=e_ref, exchange=exchange, tau=tau, t_rad=t_rad, tau_rad=tau_rad,
                        slab_heat=slab_heat, t_ground=t_ground, cloud=cloud_params)
     if air.dilute:
         share = float(saturation_mass_fraction(planet.p_ref, t_ground, 1., (0.,), kind, params))

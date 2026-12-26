@@ -13,6 +13,9 @@ Unreleased
   depend on them. ``benard.physics.saturated``, ``cases.moist_bubble`` (Bryan
   and Fritsch 2002) and ``cases.equivalent_temperature``. New page
   ``docs/cloudy_box.md``.
+* **Added** — ``cases.compressible_box`` takes ``planet`` and ``t_rad``, so that
+  the box can hold another atmosphere, such as methane over Titan. Without them it
+  is on Earth, as before.
 * **Added** — ``climt_fv.dycore.sources.condensed``: the state after an amount
   of vapour has condensed at once, or condensate evaporated, with the energy of
   every layer kept whatever the amount; ``thermo.temperature_after``.
