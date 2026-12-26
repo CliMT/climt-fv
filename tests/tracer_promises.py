@@ -11,6 +11,8 @@ import pytest
 from climt_fv._xp import is_jax_array, namespace
 
 TOLERANCE = 1e-12
+FALSE_EXTREME = .01         # largest, of the range 0 to 1, under the limiter "monotone"
+AT_TAPERED_ENDS = .2        # the same in the two layers next to the lid and the two next to the ground
 
 
 class Model(NamedTuple):
@@ -20,7 +22,7 @@ class Model(NamedTuple):
     air: Callable           # air(state): the mass or depth per cell that carries the tracers; ones at constant density
     area: Any               # of the cells, a scalar or an array that broadcasts to them
     step: Callable          # step(state, limiter, positive) -> state after one time step
-    false_extreme: float = .01      # largest, of the range 0 to 1, under "monotone"; .2 with ``tracer_levels``
+    tapered_ends: bool = False      # whether it moves tracers with ``dycore.config.tracer_levels``; levels come first
 
 
 def ratios(model, n=3, seed=0):
@@ -116,17 +118,26 @@ def never_negative(model, steps=30, limiter="monotone"):
 
 
 def limited(model, steps=30):
-    """Under "monotone" tracers keep their range, nearly, in every cell, and a tracer and its complement add up."""
+    """Under "monotone" tracers keep their range, nearly, in every cell, and a tracer and its complement add up. Next to
+    tapered ends, of which there must be six layers or more, they may leave it further."""
+    def outside(state):
+        """How far the ratios leave their range: in all cells, or (inside, in the two layers at each end)."""
+        ratio = np.asarray(state.tracers / model.air(state))
+        out = np.maximum(-ratio, ratio - 1)
+        parts = (out[:, 2:-2], out[:, [0, 1, -2, -1]]) if model.tapered_ends else (out,)
+        return np.array([part.max() for part in parts])
+
     state = with_tracers(model, ratios(model, 2))
-    free, most = state, 0.
+    free, most = state, outside(state)
     for _ in range(steps):
         free = model.step(free, None, False)
-        most = max(most, (free.tracers / model.air(free)).max())
-    assert most > 1 + 2 * model.false_extreme, "nothing leaves its range even without a limiter"
+        most = np.maximum(most, outside(free))
+    bars = np.array([FALSE_EXTREME, AT_TAPERED_ENDS][:len(most)])
+    assert most[0] > 2 * FALSE_EXTREME, "nothing leaves its range even without a limiter"
     for _ in range(steps):
         state = model.step(state, "monotone", False)
         ratio = state.tracers / model.air(state)
-        assert ratio.min() > -model.false_extreme and ratio.max() < 1 + model.false_extreme
+        assert np.all(outside(state) < bars)
         np.testing.assert_allclose(ratio[0] + ratio[1], 1., rtol=TOLERANCE)
 
 
