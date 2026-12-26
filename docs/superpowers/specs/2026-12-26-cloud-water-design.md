@@ -25,7 +25,7 @@ on this box learns mixing and evaporation, not that number, which climt's Emanue
     climt-fv   what that does to the air: weight, pressure, temperature, transport, falling from layer to layer, every budget
 
 climt returns amounts and speeds and never a temperature. The dycore finds the new temperature from the energy that a layer must keep.
-So energy, mass, water and momentum close to round-off for any cloud physics, also a wrong one. climt has the condensibles, their
+So the budgets of energy, mass, water and momentum close as well as now for any cloud physics, also a wrong one. climt has the condensibles, their
 constants and their saturation curves already, and its other models can use the same rain.
 
 climt-fv never imports climt. The box takes the cloud physics as an argument, two functions of arrays and their parameters:
