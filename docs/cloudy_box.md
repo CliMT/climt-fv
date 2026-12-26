@@ -92,13 +92,13 @@ After 1000 s at their spacing of 100 m, with `upwind5`, 4 acoustic sub-steps and
 
 | | published | this box | allowed, fixed before the first run |
 | --- | --- | --- | --- |
-| largest w, m/s | 15.71 | 15.73 | 5 % |
-| least w, m/s | −9.93 | −9.99 | 10 % |
-| largest θe − 320 K, K | 4.10 | 4.13 | 10 % |
-| least θe − 320 K, K | −0.31 | −0.27 | above −0.6 |
-| height of the 0.5 K contour, km | about 8.4 | 8.36 | 0.2 km |
+| largest w, m/s | 15.71 | 15.86 | 5 % |
+| least w, m/s | −9.93 | −10.01 | 10 % |
+| largest θe − 320 K, K | 4.10 | 4.10 | 10 % |
+| least θe − 320 K, K | −0.31 | −0.26 | above −0.6 |
+| height of the 0.5 K contour, km | about 8.4 | 8.46 | 0.2 km |
 
-Mass and water are kept to round-off, and the energy budget misses 0.05 W/m². The published numbers are those in figure 2 of the authors' conference paper on the same runs
+Mass and water are kept to round-off, and the energy budget misses 0.03 W/m². The published numbers are those in figure 2 of the authors' conference paper on the same runs
 ([paper 7B.5](https://ams.confex.com/ams/pdfpapers/46889.pdf)); the height is read off the figure. Two things differ from their run: the lid here is a pressure and not a wall,
 and the saturation pressure belongs to the constants of the `Planet` instead of being Bolton's fit.
 
@@ -110,5 +110,5 @@ The case tests condensation, evaporation of cloud and the weight of water. It ha
 - **How fast clouds thin out below the grid.** The box has no model of it: cloud that enters a cell evaporates in the whole cell. Before a run is used for training, the same cloud
   at two or three spacings must show that the mixing does not follow the grid.
 - **Ice** ([issue 68](https://github.com/CliMT/climt-fv/issues/68)): water stays liquid at any temperature.
-- **With acoustic sub-steps a strong cloud gains energy** ([issue 125](https://github.com/CliMT/climt-fv/issues/125)): 3.2 W/m² after 10 minutes in a slice of 400 m cells whose updraft
-  reached 37 m/s. The gain halves with the sub-step. Watch `box.budget` at the spacing and step you use; explicit steps do not have it.
+- **With acoustic sub-steps the box loses a little energy:** 0.14 W/m² after 10 minutes in a slice of 400 m cells whose updraft reached 38 m/s ([why](dycore_box.md#what-is-not-conserved)). It gained 3.1 W/m² there until the order inside the sub-step was changed
+  ([issue 125](https://github.com/CliMT/climt-fv/issues/125)). Watch `box.budget` at the spacing and step you use.

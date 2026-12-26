@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Changed** — an acoustic sub-step of ``climt_fv.dycore`` pushes the
+  horizontal winds half before and half after the rest, the second time with
+  the new pressure, where it pushed them once, before. A cloud that forms no
+  longer gains energy that nothing brings (issue 125). Runs with
+  ``DycoreConfig.n_acoustic`` change a little; runs without it do not.
+  ``docs/acoustic_substeps.md`` compares the two.
 * **Added** — ``BoxConfig(kind="cloudy")`` in ``climt_fv.benard.box``
   (experimental): vapour, cloud that moves with the air, and rain that falls and
   evaporates on its way. After every step vapour and cloud are at saturation.

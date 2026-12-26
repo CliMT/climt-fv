@@ -354,10 +354,13 @@ def test_acoustic_sub_steps_allow_longer_steps_and_keep_the_budgets(kind):
     limit = max_stable_dt(state.air, split.dycore, air_planet(kind, STRONG.planet), safety=1., column=column)
     assert box.max_stable_dt(state, split, STRONG, column, safety=1.) == pytest.approx(limit, rel=1e-14)
     assert limit > 2 * box.max_stable_dt(state, config, STRONG, column, safety=1.)
-    gaps = []
-    for n in (10, 20, 40):
-        after = box.run(state, split, STRONG, column, 8 * limit / n, n).state
-        gap = box.budget(state, after, split, STRONG, column, 8 * limit)
-        assert abs(gap["mass"]) < 1e-9 and abs(gap["water"]) < 1e-9
-        gaps.append(abs(gap["energy"]))
-    assert gaps[1] < .6 * gaps[0] and gaps[2] < .6 * gaps[1]
+    for off_centring, steps in ((.1, (10,)), (0., (10, 20, 40))):
+        split = replace(config, dycore=replace(config.dycore, n_acoustic=4, off_centring=off_centring))
+        gaps = []
+        for n in steps:
+            after = box.run(state, split, STRONG, column, 8 * limit / n, n).state
+            gap = box.budget(state, after, split, STRONG, column, 8 * limit)
+            assert abs(gap["mass"]) < 1e-9 and abs(gap["water"]) < 1e-9
+            gaps.append(abs(gap["energy"]))
+        assert gaps[0] < 10 * 8 * limit      # W/m2 x s
+        assert all(half < .35 * whole for whole, half in zip(gaps, gaps[1:]))
