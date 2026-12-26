@@ -183,6 +183,21 @@ bit for bit, "full" to round-off.
 The climt side is CliMT/climt#257, for after climt's version 1: it is built on a branch `post-v1`, out of `develop`. Until it exists, climt-fv is tested with the prototype's
 `condense` as a helper in `tests/`, and with a scheme that returns arbitrary amounts, which no budget may notice.
 
+**What climt's AGENTS.md asks of the climt side.** Its plan is checked against that file before anything is built.
+
+| Rule there | Here |
+| --- | --- |
+| one implementation per formula | The Rankine-Kirchhoff curve is in `climt/_core/condensibles.py`, chosen by `saturation_vapor_pressure`. `condense` calls it; no second curve. Drag and fall speed move out of `scripts/experiments/rain_evaporation_physics.py` into the core, and the script calls them |
+| one value per constant, none as a literal or keyword | viscosity, thermal conductivity and diffusion volumes become constants of the registry, under sympl's name if it has one, and are read when the scheme is built |
+| algorithmic parameters are keywords of a constructor, shared defaults in one `NamedTuple` | drops per volume, rate and threshold of merging |
+| the condensible is sympl's, nothing is Earth's by default | all through the `*_phase` aliases; tried for water and methane |
+| no plug-ins beside components | two plain functions in the core. A component for column models would be a `Stepper` that wraps them, and is not part of this work |
+| one name per quantity | cloud and rain take the names in climt's registry if a component ever holds them |
+| new behaviour is opt-in | water keeps its empirical curve unless Rankine-Kirchhoff is asked for |
+| a JAX path has a parity test; what changes mass or energy a conservation test | NumPy against JAX; the box's budgets with climt's functions |
+
+One departure, by Joy's word: work goes to the branch `post-v1` and not to `develop`.
+
 "full" air has the fall speed and evaporation of rain on Earth built in. By the same argument they leave the box's machinery: at Joy's
 word they become an argument too, and today's fits the numbers of the published case, so that its table can be reproduced (issue 126).
 
