@@ -166,16 +166,16 @@ so a uniform tracer stays uniform to round-off. The total of each tracer is kept
 
 | `tracer_limiter` | `tracer_positive` | sharp edges | a tag + the rest = 1 | a tag = the sum of its parts |
 |---|---|---|---|---|
-| "monotone" (default) | False (default) | false extremes below 0.002; next to the lid and the ground up to 0.15 | to round-off | no: off by 0.13 |
-| None | False | false extremes of 0.4 | to round-off | to round-off |
-| "monotone" | True | the same, nothing below 0 | off by up to 0.15 next to the lid and the ground | no: off by 0.13 |
-| None | True | nothing below 0, 0.4 above 1 | no: off by 0.4 | no: off by 0.25 |
+| "monotone" (default) | False (default) | false extremes of about 0.002; next to the lid and the ground up to 0.12 | to round-off | no: off by 0.12 |
+| None | False | false extremes of 0.5 | to round-off | to round-off |
+| "monotone" | True | the same, nothing below 0 | off by up to 0.12 next to the lid and the ground | no: off by 0.12 |
+| None | True | nothing below 0, 0.5 above 1 | no: off by 0.5 | no: off by 0.24 |
 
 - **If you add up more than two tags,** as in a budget of entrainment, take `tracer_limiter=None` without `tracer_positive` and accept the false extremes.
 - **`tracer_positive`** scales the flows out of a cell down where together they would take more than the cell held at the start of the step. `run` then refuses a tracer that starts below 0. Sources are never cut: a sink that takes more than there was makes the tracer negative,
   and one that takes exactly all of it leaves 0 to round-off. A cell that loses more than its whole mass in a step is cut even if the tracer is uniform. `tendency` has no step, so its rates are not cut.
 - **With "monotone" the layers next to the lid and the ground keep their slope only where the profile goes on beside them.** Nothing beyond them tells the limiter whether such a layer is an extreme. In a smooth profile the slope stays whole; where the profile turns or is flat it is 0.
-  So a tracer can leave its range there beside a sharp edge, by up to 0.15 of it from random fields of 0 and 1, and by less than 0.002 two or more layers inside. The error of the lowest layer in a smooth overturning flow on 20 layers was 0.088, against 0.077 with the whole slope, 0.110 with none and 0.061 without a limiter.
+  So a tracer can leave its range there beside a sharp edge, by up to 0.12 of it from random fields of 0 and 1, and by about 0.002 two or more layers inside. The error of the lowest layer in a smooth overturning flow on 20 layers was 0.088, against 0.077 with the whole slope, 0.110 with none and 0.061 without a limiter.
   Check that a result about air from the ground does not change with thinner lowest layers or with `tracer_limiter=None`.
 
 **Many tracers cost little to compile.** *Measured* under JAX for one step with 4 sub-steps (one run each, on a busy laptop): 2.5 s without tracers, 2.6 s with 1 and 3.7 s with 50.

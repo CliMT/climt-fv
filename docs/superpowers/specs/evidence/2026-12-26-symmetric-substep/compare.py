@@ -10,6 +10,7 @@ from the root of the repository. The parts, with the tables they feed in docs/ac
     current                      energy lost in the density current at 400 m, against off-centring
     rain                         energy that nothing states in the bubble with prescribed rain
     waves DT                     errors of the waves on 40 layers
+    tracers rough LATTICE | tracers sums     the options for tracers on random fields (LATTICE slice, squares or hexagons)
     cost                         processor time of one step under NumPy and JAX
 """
 
@@ -130,6 +131,15 @@ def waves(dt):
             case = (replace(config, n_acoustic=4, off_centring=off_centring), *rest)
             errors = _wave_errors(_advance(case, 1200., dt=float(dt))[0], case, False)
             print(f"{name}, step {dt} s, off-centring {off_centring}: T', u, w " + ", ".join(f"{e:.5f}" for e in errors), flush=True)
+
+
+def tracers(*args):
+    import runpy
+    script = __file__.rsplit("/", 2)[0] + "/2026-12-26-tracers/tapered_cut.py"
+    for name in both():
+        print(name)
+        sys.argv = [script, *args]
+        runpy.run_path(script, run_name="__main__")
 
 
 def cost(rounds=40):
