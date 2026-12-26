@@ -44,6 +44,8 @@ def _check_shapes(state, config, column):
     if len(state.water) > 2:
         raise ValueError(f"the state has {len(state.water)} waters, but its water must be (), (vapour,) or (vapour, "
                          "condensate): leave the others out")
+    if np.shape(column.p_top) != ():
+        raise ValueError(f"column.p_top has shape {np.shape(column.p_top)}: give a scalar pressure at the lid")
     if np.shape(column.shares) != (nz, 1, 1):
         raise ValueError(f"column.shares has shape {np.shape(column.shares)}, but config.shape = {config.shape} needs "
                          f"{(nz, 1, 1)}, one share per layer: a profile is shares[:, None, None]")
