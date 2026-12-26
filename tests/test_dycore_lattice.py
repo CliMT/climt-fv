@@ -163,3 +163,20 @@ def test_ends_are_zero():
 def test_bad_configurations_name_the_field(field, kwargs):
     with pytest.raises(ValueError, match=field):
         config(**kwargs)
+
+
+@pytest.mark.parametrize("field, value", [("n_acoustic", 3), ("n_acoustic", 0), ("n_acoustic", 2.5),
+                                          ("n_acoustic", True), ("off_centring", -.1), ("off_centring", 1.1),
+                                          ("off_centring", float("nan"))])
+def test_bad_acoustic_settings_name_the_field(field, value):
+    with pytest.raises(ValueError, match=field):
+        DycoreConfig((4, 1, 5), 1e3, **{"n_acoustic": 4, field: value})
+
+
+def test_sub_steps_are_for_the_non_hydrostatic_model():
+    with pytest.raises(ValueError, match="hydrostatic"):
+        DycoreConfig((4, 1, 5), 1e3, hydrostatic=True, n_acoustic=4)
+
+
+def test_explicit_is_the_default():
+    assert DycoreConfig((4, 1, 5), 1e3).n_acoustic is None

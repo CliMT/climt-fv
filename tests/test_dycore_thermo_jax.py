@@ -11,7 +11,7 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv._xp import JaxPrecisionError  # noqa: E402
 from climt_fv.dycore.thermo import (balanced_temperature, enthalpies, gibbs, latent_heat, mixture,  # noqa: E402
-                                    pressure_temperature, sigma)
+                                    pressure_slopes, pressure_temperature, sigma)
 from climt_fv.planet import Planet  # noqa: E402
 
 PLANET = Planet.earth()
@@ -47,3 +47,21 @@ def test_single_precision_is_refused():
     single = jnp.asarray(T, dtype=jnp.float32)
     with pytest.raises(JaxPrecisionError):
         sigma(single, jnp.asarray(PRESSURE), jnp.asarray(M), (), PLANET)
+
+
+@pytest.mark.parametrize("species", (0, 1, 2))
+def test_pressure_slopes_are_the_derivatives_of_the_pressure(species):
+    mass, water = jnp.asarray(M), tuple(map(jnp.asarray, (M * Q, M * R_C)[:species]))
+    R, _ = mixture(M, (M * Q, M * R_C)[:species], PLANET)
+    entropy = mass * sigma(jnp.asarray(T), jnp.asarray(PRESSURE), mass, water, PLANET)
+    depth = jnp.asarray(M * R * T / PRESSURE)
+
+    def total(mass, entropy, water, depth):
+        return pressure_temperature(mass, entropy, water, depth, PLANET)[0].sum()
+
+    p, _ = pressure_temperature(mass, entropy, water, depth, PLANET)
+    got = pressure_slopes(mass, entropy, water, depth, p, PLANET)
+    expected = jax.grad(total, argnums=(0, 1, 2, 3))(mass, entropy, water, depth)
+    assert len(got.water) == species
+    for a, b in zip(jax.tree_util.tree_leaves(got), jax.tree_util.tree_leaves(expected), strict=True):
+        np.testing.assert_allclose(a, b, rtol=1e-11)

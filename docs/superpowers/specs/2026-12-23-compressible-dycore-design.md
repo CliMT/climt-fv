@@ -243,7 +243,8 @@ kept. Two properties make a fixture usable at that bar, on CI's Linux as well as
   unbalanced state.
 
 Where a copy is easy to make again, a test reads the source and fails on it (climt `AGENTS.md`, "One implementation per
-formula"): `lax.scan` may appear only in `climt_fv/driver.py`.
+formula"): `lax.scan` may appear only in `climt_fv/driver.py`, and in `climt_fv/tridiagonal.py`, whose sweeps over the
+levels of a column are not a run loop.
 
 ### 6.4 Configuration, parameters and state
 
@@ -253,7 +254,7 @@ Each app has four kinds of input, each with one home:
 |---|---|---|---|
 | Configuration (shapes, switches, scheme choices, sub-step count) | frozen dataclass, hashable | static | `DycoreConfig(sampling="dh", L=64, nlev=30, deep=True, nonhydrostatic=False, energy="entropy", n_acoustic=6)` |
 | Physical constants | NamedTuple of float64 scalars | traced (differentiable, vmap-able) | `Planet(radius, omega, g0, r_dry, cp_dry, r_vap, cp_vap, …)` |
-| Algorithmic parameters that should stay differentiable | NamedTuple of float64 scalars | traced | `Numerics(divergence_damping, off_centring, …)` |
+| Algorithmic parameters that should stay differentiable | NamedTuple of float64 scalars | traced | `Numerics(divergence_damping, …)`. The box has none yet: its `off_centring` is a static field of `DycoreConfig` |
 | State | NamedTuple of arrays | traced | `DycoreState(mu_s, mu, u, v, w, phi, energy, tracers)` |
 | Forcing and physics | a pytree of tendencies (and the mass sink C) passed to `step` | traced | climt's physics tendencies, `C` from a condensation component |
 
@@ -429,7 +430,8 @@ therefore measure the dispersion relation, or refine Δx and Δt together; they 
 Δt alone.
 
 When `nonhydrostatic=False`, the vertical implicit solve is replaced by the hydrostatic diagnosis of φ, and the
-acoustic step carries only the horizontal (Lamb-wave) terms.
+acoustic step carries only the horizontal (Lamb-wave) terms. *Not built (2026-12-25):* the box refuses sub-steps in the
+hydrostatic model with an error.
 
 **Horizontal.** C-grid on `LatLonGrid` (and `CartesianGrid` for slices), vector-invariant momentum with the
 energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised to the sphere in `cgrid`.
@@ -477,8 +479,9 @@ energy- or enstrophy-conserving PV flux already in `shallow_water`, generalised 
     avoids that only if entropy, and probably all that the flux carries, is filtered too (equation set §6;
     `docs/sphere_gate.md`, section 3).
 
-Divergence damping and the polar filter are the only numerical terms added to the dynamics by default; both are
-configuration fields.
+Two numerical terms are added to the dynamics by default, both configuration fields: the polar filter on the sphere, and
+the off-centring (0.1) of the vertical solve in the acoustic sub-steps. Damping of the divergence is not one of them: the
+box does not need it (`docs/acoustic_substeps.md`, section 2). On a rotating sphere this is open (§12).
 
 **Vertical.** The total-mass coordinate η; vertical transport of mass and tracers by `vertical_ffsl`
 (existing). Deep metrics: cell areas r²ΔΩ and interface areas r²_{k+½}ΔΩ, with r the fixed
@@ -611,6 +614,33 @@ What departs from the plan or the design:
 
 Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
 times longer steps. The Rayleigh–Bénard box can start on this box.
+
+*Prototype of the acoustic sub-steps, 2026-12-25* (`docs/acoustic_substeps.md`). Off-centring 0.1 in the vertical solve is needed; damping of the divergence is not. The heat that the exchange between layers returns belongs in the
+sub-steps. With 4 sub-steps the step is 6 s per km of cell width in a slice, on the box's benchmarks and on climt's 28 layers. In wind c Δt √(Σ 1/Δx²) must stay below 2.8 however many the sub-steps, so in three dimensions the step is shorter. Open, for the maintainer: off-centring removes energy (0.35 W/m² in the density current at 400 m), to be accepted or returned as heat.
+Next: the plan for the package.
+
+*Record, 2026-12-25, second plan of phase 2 (the acoustic sub-steps).* Built: `climt_fv.tridiagonal.solve`; `climt_fv.dycore.acoustic`, one sub-step of sound linearised about a stage's state; `DycoreConfig.n_acoustic` and `off_centring`; `step` through the
+`fast_step` hook of `ws_rk3`; the limit with sub-steps in `max_stable_dt` and `run`; `--substeps` of `examples/density_current.py`. Without `n_acoustic`, the default, the step is the explicit one and no result moved. How to use the sub-steps is in `docs/dycore_box.md`, and what was measured in `docs/acoustic_substeps.md`.
+
+| Check | Result |
+|---|---|
+| A step at rest equals its sub-steps | To 8×10⁻⁹ of the largest entry of the matrices, on equal layers and on climt's. Without the returned heat in the sub-steps, sound grows by 2.2 e-foldings per hour on the equal layers. |
+| Against the explicit step | At short steps the difference falls at least 3.8 times when the step is halved. |
+| Longest step | c Δt √(Σ 1/Δx²) = 2.8, c with the wind, holds in the full model in a slice, on squares and on hexagons: noise decays over 2400 steps, and at 1.2 times the limit all three blow up. On climt's layers in a slice the step is 71 (1 km) and 704 (10 km) times the explicit one. |
+| Growth of Fourier modes | At most 1.6×10⁻⁵ per hour on climt's layers, at 0, 20 and 60 m/s and cells of 1, 10 and 100 km. The extremely uneven layers still grow, 0.10 per hour at rest (strict expected failure). |
+| Benchmarks at about four times the explicit step | Errors, fronts and winds within the bars of the explicit step, but for the waves with 40 layers (below). Hexagons and squares differ by 0.6 %. |
+| Mass and water | Exact to round-off, with sources too. With `limiter="monotone"` a dry end layer stays at 0 in the overturning wind. |
+| Cost | For the density current at 200 m a split step cost 2.9 explicit ones with nothing else of ours running, and 1.5 to 2.3 in three earlier pairs of runs, so the run was 1.5 to 2.8 times faster. The ratio varies this much with the machine's load; the prototype had 1.3 to 1.6. |
+
+What departs from the plan:
+- *The waves with 40 layers take 0.75 s, not 1.5 s.* The prototype had not run them. At 1.5 s, stable, the errors of T′, u and w are 0.0081, 0.0148 and 0.0441, beyond the bars of u and w (0.01375 and 0.04), and T′ falls by 2.92 from 20 layers, where the bar is 3: off-centring is first order in time. At 0.75 s every bar holds, but u only just,
+  with 0.01374. **Open, for the maintainer:** whether that margin is good enough.
+- *The negative control of the limit runs 50 steps at 1.5 times the limit, not 100.* After 100 steps the runs in three dimensions are no longer finite, and a comparison with nan fails. The bar, growth of more than ten times, is unchanged; 50 steps give 430 times and more.
+- *Tests added:* a short sub-step moves departures as the whole tendency says, over hills, with two waters and out of balance; the mass fluxes and the heat that a sub-step returns are those of its wind; the step can be traced; the limit under `jit` and `grad`. The first two hold terms that vanish for dry air at rest over flat ground, which the planned tests did not see.
+- *The test of water is stricter:* the plan asked for a tenth of the undershoot without a limiter, and the test asks for none, as with the explicit step.
+- *Gradients:* the test differentiates `step` without `jit`. With it, the backward pass of 2 steps had not compiled after 15 minutes of processor time. The cause was not looked into.
+
+**Open, for the maintainer:** the energy that off-centring removes is stated and bounded by tests, not returned as heat: 0.35 W/m² in the density current at 400 m, 0.004 W/m², as a mean over the first day, on climt's layers with cells of 10 km and noise of 1 m/s. Not built: sub-steps in the hydrostatic model, with rotation or on the sphere.
 
 **Phase 3: shallow water on the sphere (S–M).** *Replaced 2026-12-25 by [`2026-12-25-shallow-water-sphere-design.md`](2026-12-25-shallow-water-sphere-design.md), approved: the angular-momentum form
 instead of the vector-invariant one, and its own gates. The rest of this paragraph is the earlier text; its notes on corners and on q concern the vector-invariant form.*

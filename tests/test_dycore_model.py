@@ -15,24 +15,13 @@ from climt_fv.dycore.sources import Sources, source_rates
 from climt_fv.dycore.state import Column, DycoreState
 from climt_fv.dycore.thermo import mixture, pressure_temperature, sigma
 from climt_fv.planet import Planet
-from tests.dycore_helpers import resting_state, rough_state
+from tests.dycore_helpers import held_source, resting_state, rough_state
 
 PLANET = Planet.earth()
 
 
 def fields(state):
     return [*state.wind, state.mass, state.entropy, *state.water, state.z, state.w]
-
-
-def held_source(state, seed=1):
-    """Random mass, water, momentum, energy and force on w, the same for every call."""
-    rng = np.random.default_rng(seed)
-
-    def noise(amplitude):
-        return rng.uniform(-amplitude, amplitude, state.mass.shape)
-
-    water = tuple(noise(2e-5) for _ in state.water)
-    return Sources(noise(1e-3), water, tuple(noise(1e-2) for _ in state.wind), noise(100.), noise(1e-2))
 
 
 @pytest.mark.parametrize("lattice", ("squares", "hexagons"))

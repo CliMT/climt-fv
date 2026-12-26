@@ -12,12 +12,17 @@ import numpy as np
 from .. import driver
 from .._xp import namespace, tree_map
 from ..integrate import ws_rk3
+from .acoustic import frozen, sub_step
 from .energy import balanced_heights, slopes
-from .motion import motion
+from .motion import _mass_fluxes, motion, motion_and_parts
 from .sources import source_rates
+from .state import Column
 from .thermo import mixture, pressure_temperature
 
 _RK3_IMAGINARY = 1.73   # the RK3 region reaches sqrt(3) along the imaginary axis
+# The largest (sound + wind) dt sqrt(sum 1/dx2) of a step with acoustic sub-steps, however many they are:
+# docs/acoustic_substeps.md, section 3.
+_SPLIT_COURANT = 2.8
 
 
 def _check_shapes(state, config, column):
@@ -77,7 +82,13 @@ def step(state, config, planet, column, dt, sources=None):
 
     ``sources`` and the entropy they give are evaluated once, at the start of the step, and held through the stages.
     ``returned`` (W/m2) is the box mean of the column sum of the last stage's heat. Mass and water change by
-    ``dt`` times the sources; energy is not exact over a time step. Shapes are checked as in :func:`tendency`.
+    ``dt`` times the sources; energy and momentum are not exact over a time step. Shapes are checked as in
+    :func:`tendency`.
+
+    With ``config.n_acoustic`` sound moves in sub-steps (:mod:`climt_fv.dycore.acoustic`), that many in the last
+    stage, and ``returned`` takes the mean of the heat over them. Off-centring removes energy of the motion, and
+    this is not returned as heat. Momentum changes more than in the explicit step, because the mass that the
+    sub-steps move does not take its momentum along (docs/dycore_box.md, "What is not conserved").
     """
     _check_shapes(state, config, column)
     state = _balanced(state, config, planet, column)
@@ -92,12 +103,34 @@ def step(state, config, planet, column, dt, sources=None):
         rates, heat = motion(stage, slopes(stage, config, planet, column), mass_source, config, planet, column)
         return _add(rates, held), heat
 
-    new, heat = ws_rk3(state, rhs, dt)
+    def split_rhs(stage):
+        slope = slopes(stage, config, planet, column)
+        rates, heat, parts = motion_and_parts(stage, slope, mass_source, config, planet, column)
+        return _add(rates, held), frozen(stage, parts, heat, slope, planet)
+
+    def fast_step(y, slow, at_stage, dtau):
+        return sub_step(y, slow, at_stage, dtau, config, planet, column)
+
+    if config.n_acoustic is None:
+        new, heat = ws_rk3(state, rhs, dt)
+    else:
+        new, moved = ws_rk3(state, split_rhs, dt, fast_step=fast_step, n_substeps=config.n_acoustic)
+        heat = moved.heat
     xp = namespace(heat)
     return _balanced(new, config, planet, column), xp.mean(xp.sum(heat, axis=0))
 
 
-def max_stable_dt(state, config, planet, *, safety=0.8):
+def _largest_share_passed(state, config, column):
+    """The largest share of a layer's mass that the flux between two layers carries in a second, 1/s; the mass is the
+    smaller of the two layers'. Without a ``column`` each layer's share is that of the box's mass."""
+    xp = namespace(state.mass, *state.wind)
+    if column is None:
+        column = Column(None, xp.sum(state.mass, axis=(1, 2), keepdims=True) / xp.sum(state.mass))
+    fluxes, _ = _mass_fluxes(state, 0 * state.mass, config.geometry, column)
+    return xp.max(xp.abs(fluxes.down[1:-1]) / xp.minimum(state.mass[1:], state.mass[:-1]))
+
+
+def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
     """``safety`` times the longest stable RK3 step of ``dt`` in s: 1.73 / (2 (c + |wind|) sqrt(sum 1/dx2 + 1/dz2)).
 
     c is the largest sound speed, sqrt(cp / (cp - R) R T), of the layers' mixtures at the heights of ``state.z`` (which
@@ -106,19 +139,33 @@ def max_stable_dt(state, config, planet, *, safety=0.8):
     quarter of the largest eigenvalue of the lattice's Laplacian, which is 4/d2 on a slice, 8/d2 on squares and 9 x
     2/(3 d2) = 6/d2 on hexagons. An estimate, not a guarantee: a run's guard catches what it misses. Under JAX the
     result may be a tracer.
+
+    With ``config.n_acoustic`` sound moves in sub-steps and the longest step is instead the one with
+
+        1 / dt = (c + |wind|) sqrt(sum 1/dx2) / min(n_acoustic, 2.8) + max(|exchange| / mass)
+
+    |wind| is then the largest horizontal component, without w. The depth of the layers no longer limits sound. It still
+    enters the second term: exchange is the flux of mass between two layers (kg/m2/s) and mass the smaller of theirs,
+    so the term is larger for thinner layers. Vertical advection stays explicit, and the flux through any one interface
+    may not carry a layer's whole mass in one step. Vertical motion enters only here. The exchange needs ``column``;
+    None takes each layer's share of the box's mass. Without ``n_acoustic`` ``column`` is not read.
     """
     xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, *planet)
     depth = state.z[:-1] - state.z[1:]
     _, T = pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
     R, cp = mixture(state.mass, state.water, planet)
     sound = xp.max(xp.sqrt(cp / (cp - R) * R * T))
-    winds = state.wind if config.hydrostatic else (*state.wind, state.w)
+    split = config.n_acoustic is not None
+    winds = state.wind if config.hydrostatic or split else (*state.wind, state.w)
     wind = xp.max(xp.stack([xp.max(xp.abs(u)) for u in winds]))
     # The Laplacian (divergence of gradient) multiplies a Fourier mode by per_area / distance x the sum over the
     # directions of 2 - 2 cos(phase step), at most: one direction 4; two 4 + 4; three, 120 degrees apart, 3 x 3.
     lattice = config.geometry
     largest = lattice.per_area / lattice.distance * {1: 4., 2: 8., 3: 9.}[len(lattice.shifts)]
     inverse_squares = largest / 4
+    if split:
+        along = (sound + wind) * xp.sqrt(inverse_squares) / min(config.n_acoustic, _SPLIT_COURANT)
+        return safety / (along + _largest_share_passed(state, config, column))
     if not config.hydrostatic:
         inverse_squares = inverse_squares + 1 / xp.min(depth)**2
     return safety * _RK3_IMAGINARY / (2 * (sound + wind) * xp.sqrt(inverse_squares))
@@ -176,7 +223,8 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     needs. ``vmap`` over :func:`step` works for all of them.
 
     Raises ValueError before stepping if the shapes of the state, the column or the sources are not those of
-    ``config``, or if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state, and
+    ``config``, or if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state (with
+    ``config.n_acoustic`` the limit of the sub-steps, with this ``column``), and
     FloatingPointError("step n: ...") if a check (at step 0 and at least every ``check_every`` steps) finds a field
     that is not finite or a layer without mass or depth; at step 0 it is the initial state that is at fault.
     """
@@ -185,9 +233,10 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
     state = _balanced(state, config, planet, column)
-    limit = max_stable_dt(state, config, planet, safety=1.)
+    limit = max_stable_dt(state, config, planet, safety=1., column=column)
     if dt > limit:
+        given = "" if config.n_acoustic is None else ", column=column"
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, "
-                         f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
+                         f"safety=1{given}) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
     return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
                       static=(config, processes), save_every=save_every, check_every=check_every, snapshot=snapshot)

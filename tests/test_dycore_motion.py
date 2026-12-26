@@ -9,7 +9,7 @@ from climt_fv.dycore import motion as motion_module
 from climt_fv.dycore.cases.slice import hill
 from climt_fv.dycore.config import DycoreConfig, behind
 from climt_fv.dycore.energy import balanced_heights, slopes
-from climt_fv.dycore.motion import motion
+from climt_fv.dycore.motion import motion, motion_and_parts
 from climt_fv.dycore.state import Column, DycoreState, interface_mass
 from climt_fv.dycore.thermo import pressure_temperature, sigma
 from climt_fv.planet import Planet
@@ -71,6 +71,24 @@ def test_energy_is_exact(species, config):
     rates, heat = move(state, column, source, config)
     assert np.abs(heat).max() > 0
     assert energy_imbalance(state, rates, source, column, config) < 1e-14
+
+
+@every_config
+def test_the_parts_are_those_of_the_motion(config):
+    state, column, source = rough(config)
+    slope = slopes(state, config, PLANET, column)
+    rates, _, parts = motion_and_parts(state, slope, source, config, PLANET, column)
+    p, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], PLANET)
+    np.testing.assert_array_equal(parts.p, p)
+    np.testing.assert_array_equal(parts.T, T)
+    if config.hydrostatic:
+        assert parts.lift is None
+    else:
+        np.testing.assert_array_equal(parts.lift, slope.z[:-1] / interface_mass(state.mass))
+    spread = motion_module.divergence(parts.fluxes.across, config.geometry)
+    moved = rates.mass - source
+    largest = (np.abs(spread) + np.abs(moved)).sum(0).max()
+    np.testing.assert_allclose(spread.sum(0), -moved.sum(0), rtol=0, atol=1e-13 * largest)
 
 
 @pytest.mark.parametrize("shape, lattice", SHAPES)
