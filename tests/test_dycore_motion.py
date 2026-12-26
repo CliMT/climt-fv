@@ -17,15 +17,17 @@ from tests.dycore_helpers import resting_state, rotated, rotated_faces, rough_st
 
 PLANET = Planet.earth()
 SHAPES = (((5, 6, 7), "squares"), ((5, 6, 7), "hexagons"), ((5, 1, 7), "squares"))
-SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"))
+PAIR = ("colella_sekora", "monotone")       # for entropy and for water
+SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"), ("upwind3", PAIR))
 CONFIGS = [DycoreConfig(shape, 2e3, lattice, hydrostatic, scheme, scheme, limiter)
            for shape, lattice in SHAPES for hydrostatic in (False, True) for scheme, limiter in SCHEMES]
 
 
 def name(config):
+    limiter = "+".join(config.limiter) if config.limiter == PAIR else config.limiter or "unlimited"
     return "-".join((config.lattice if config.shape[1] > 1 else "slice",
                      "hydrostatic" if config.hydrostatic else "nonhydrostatic",
-                     config.scalar_scheme, config.limiter or "unlimited"))
+                     config.scalar_scheme, limiter))
 
 
 every_config = pytest.mark.parametrize("config", CONFIGS, ids=name)
@@ -69,6 +71,20 @@ def test_energy_is_exact(species, config):
     rates, heat = move(state, column, source, config)
     assert np.abs(heat).max() > 0
     assert energy_imbalance(state, rates, source, column, config) < 1e-14
+
+
+@pytest.mark.parametrize("shape, lattice", SHAPES)
+def test_entropy_and_water_have_their_own_limiters(shape, lattice):
+    """Without the heat, which depends on the face values of both."""
+    def rates(limiter):
+        config = DycoreConfig(shape, 2e3, lattice, limiter=limiter)
+        state, column, source = rough(config)
+        return move(state, column, source, config, return_heat=False)[0]
+
+    pair, first, second = (rates(limiter) for limiter in (PAIR, *PAIR))
+    np.testing.assert_array_equal(pair.entropy, first.entropy)
+    np.testing.assert_array_equal(pair.water, second.water)
+    assert not np.array_equal(first.entropy, second.entropy) and not np.array_equal(first.water, second.water)
 
 
 @every_config
@@ -343,6 +359,30 @@ def test_the_pressure_between_uneven_layers_is_the_weight_above():
     got = motion_module._interface_pressure(p, mass, interfaces[0, 0, 0], interfaces[-1])
     np.testing.assert_allclose(got, interfaces, rtol=1e-14)
     assert np.abs(.5 * (p[1:] + p[:-1]) - interfaces[1:-1]).max() > 1.5e3
+
+
+def test_the_entropy_between_uneven_layers_is_that_at_its_height():
+    """For an entropy linear in height, whichever way the flux points and for layers of any depth."""
+    z = np.array([4e4, 2e4, 1.2e4, 9e3, 8.5e3, 3e3, 0.])[:, None, None]
+    c, depth = 7e3 + .01 * .5 * (z[1:] + z[:-1]), z[:-1] - z[1:]
+    got = motion_module._by_height(.5 * (c[1:] + c[:-1]), c, depth, None)
+    np.testing.assert_allclose(got, 7e3 + .01 * z[1:-1], rtol=1e-14)
+
+
+def test_the_entropy_between_layers_keeps_the_bounds_of_its_limiter():
+    """The move to the interface's height goes no further than the two layers, or than the limiter went."""
+    c = np.array([0., 1., 1., 5.])[:, None, None]
+    depth = np.array([100., 1., 100., 1.])[:, None, None]
+    limited = np.array([.9, 1., 5.2])[:, None, None]
+    got = motion_module._by_height(limited, c, depth, "monotone")
+    np.testing.assert_allclose(got.ravel(), [1., 1., 5.2], rtol=1e-14)
+
+
+def test_the_heat_of_the_exchange_warms_each_kilogram_alike():
+    mass, heat = np.array([1., 3., 2.])[:, None, None], np.array([4., 10.])[:, None, None]
+    got = motion_module._by_mass(heat, mass)
+    np.testing.assert_allclose(got.ravel(), [1., 3. + 6., 4.], rtol=1e-14)
+    np.testing.assert_allclose(got.sum(), heat.sum(), rtol=1e-14)
 
 
 def smooth_slice_out_of_balance(nz):

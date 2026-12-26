@@ -7,6 +7,7 @@ GMD 5, 887-901 (LSPT2012).
 
 import json
 import subprocess
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,8 @@ import pytest
 
 from climt_fv.grids.latlon import LatLonGrid
 from validation.cases import lauritzen2012 as lz
+from validation.reference import load_bars
+from validation import run
 from validation.run import (Run2D, append_result, results_path, run_2d, steps_per_period,
                             stream_courant)
 
@@ -127,6 +130,54 @@ def test_monotone_keeps_bounds_small():
     q0 = out["initial"]["cosine_bells"]
     np.testing.assert_allclose(np.sum(out["mass"] * q), np.sum(m0 * q0), rtol=1e-12)
     np.testing.assert_allclose(np.sum(out["mass"]), np.sum(m0 * np.ones_like(q)), rtol=1e-12)
+
+
+@pytest.fixture
+def restore_setting(monkeypatch):
+    for key, value in run.SETTING.items():
+        monkeypatch.setitem(run.SETTING, key, value)
+
+
+def test_another_limiter_and_scheme_can_be_chosen(restore_setting):
+    cfg = Run2D(case="choice", flow="nondivergent", dlambda_deg=DL32, cn=1.2, variant="sp", until=0.5,
+                tracers=("cosine_bells",))
+
+    def field():
+        return run_2d(cfg)["fields"]["cosine_bells"]
+
+    default = field()
+    assert run.setting() == {"scheme": "centred4", "limiter": "monotone"}
+    run.choose()
+    assert run.setting() == {"scheme": "centred4", "limiter": "monotone"} and np.array_equal(field(), default)
+    run.choose(limiter="colella_sekora")
+    limited = field()
+    assert run.setting() == {"scheme": "centred4", "limiter": "colella_sekora"}
+    assert limited.max() > default.max() + 0.01                  # the peaks are spared
+    run.choose(scheme="centred6", limiter="none")
+    assert run.setting() == {"scheme": "centred6", "limiter": "none"} and run.SETTING["sp"] is None
+    assert not np.array_equal(field(), limited) and run.SETTING["un"] == "positive"
+
+
+def test_an_unknown_choice_is_refused(restore_setting):
+    for choice in ({"limiter": "minmod"}, {"scheme": "centred5"}, {"scheme": "centred6", "limiter": "minmod"}):
+        with pytest.raises(ValueError, match="must be one of"):
+            run.choose(**choice)
+    assert run.setting() == {"scheme": "centred4", "limiter": "monotone"}
+
+
+def test_the_choice_reaches_every_runner(restore_setting):
+    from validation import run3d
+    from validation.cases import terminator
+    assert run3d.SETTING is run.SETTING and terminator.SETTING is run.SETTING
+
+
+def test_a_record_names_its_setting(restore_setting):
+    bar = load_bars(suite="1")[0]
+    out = {"cmax": {"x": 1.0, "y": 0.5}, "steps": 7, "wall_s": 0.1, "fields": {}}
+    run.choose(limiter="colella_sekora")
+    assert run.record(bar, 0.2, "fail", out, series=[1]) == {
+        "bar": asdict(bar), "scheme": "centred4", "limiter": "colella_sekora", "ours": 0.2, "verdict": "fail",
+        "cmax": {"x": 1.0, "y": 0.5}, "steps": 7, "wall_s": 0.1, "series": [1]}
 
 
 def _git(cwd, *args):

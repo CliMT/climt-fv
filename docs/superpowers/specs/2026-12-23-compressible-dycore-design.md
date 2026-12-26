@@ -592,29 +592,29 @@ What departs from the plan or the design:
   lattices in place of `CartesianGrid`, since the energy argument is made on both squares and hexagons.
 - *Exchange of heights out of balance.* The plan, and `docs/vertical_slice.md` §3, change the pressure of a layer that exchanges mass by g₀ per unit mass crossing. The
   package uses g₀ − lift, with lift = (∂H/∂z)/m_i, which equation (5) of the equation set (Dz/Dt = w) requires off balance; at rest the two are the same. The
-  equation set's §6 says "as the depth of a balanced column does" and needs the maintainer's approval to be reworded. The
-  same section writes the rejected rule as −W/ρ; with W positive downward it is +W/ρ. For the maintainer to correct.
-- *Growth at rest under a high lid: open, for the maintainer.* The same bullet of the equation set's §6 ends "with the rule, no mode grows". That is not true in general. It holds
+  equation set's §6 said "as the depth of a balanced column does" and wrote the rejected rule as −W/ρ; with W positive downward it is +W/ρ. *Corrected 2026-12-25.*
+- *Growth at rest under a high lid.* The same bullet of the equation set's §6 ended "with the rule, no mode grows" (*corrected 2026-12-25*). That is not true in general. It holds
   for the lid at 200 hPa, where it was tested, and no growth was found from 150 to 400 hPa. Under higher lids the non-hydrostatic model has growing sound waves at the grid scale, which the
   Runge–Kutta scheme damps at the default step, and, with layers of equal mass, growing gravity waves, which it does not: 0.29 per hour at 10 hPa with 10 layers and cells of 1 km, and 28 m/s after 36 h in a
   run with `centred2`. With the default `upwind3` the same noise reached 0.13 m/s at most in 120 h. The hydrostatic model never grew. The causes are not known and no cure was tried (`docs/vertical_slice.md` §3; a strict expected
   failure in `tests/test_dycore_stability.py`). Until this is settled, a non-hydrostatic box with cells of 2 km or less and a lid above 150 hPa is not known to be safe at rest, and the acoustic sub-steps, which change what damps sound, need the same test.
 - *Correction to the point above, 2026-12-25.* The cause is not the lid but jumps in the thickness of the layers. With the lowest layer split into 4, air at rest moves by itself with the lid at 200 hPa too, and in the hydrostatic model too,
   at any spacing. *Cured the same day:* the force used the plain mean of two layers' pressures at the interface between them; it is now linear in mass, which is exact in balance. What remains is a slow gravity wave below a deep
-  top layer, in the non-hydrostatic model with cells of 2 km or less (`docs/vertical_slice.md` §3).
-- *Two gate checks are strict expected failures and await the maintainer's decision.* (1) |front at 200 m − 15 289 m| < 100 m: the package gives 15 479 m. 15 289 m is
-  the prototype's score with momentum faces that hold only the dissipative part of third-order upwind; the two forms give 15 278 and 15 265 m at 50 m
-  (`docs/vertical_slice.md` §4). Choices: keep the bar, take another reference, or the dissipative form. (2) The energy not accounted for falls more than fivefold at
-  half the step: 4.5 for rain. The sources are held over a step (§8), which is first order, so the ratio tends to 2. Choices: a bar that fits a first-order source, or
-  evaluating the sources at every stage. Vapour that leaves passes by 1 %, for the same reason.
-- *The limiter at the lid and the ground: open, for the maintainer.* `limiter="monotone"` does not hold bounds in the two end layers, because the linear extrapolation beyond them hides an extremum there.
-  *Measured* (10 layers, overturning wind, 40 steps): a dry end layer beside air with q = 0.01 reaches q = −6.7×10⁻⁴ at the lid and −7.5×10⁻⁴ at the ground, as without the limiter; inside the column the bounds hold to
-  round-off. A cure changes results and must keep the second order that the extrapolation gives there. None was tried.
+  top layer, in the non-hydrostatic model with cells of 2 km or less (`docs/vertical_slice.md` §3). *Its cause was found, and it was cured, the same day:* the exchange of mass
+  between layers pushes them unequally; its entropy is now interpolated by height and its heat shared by mass. Only extremely uneven layers still grow.
+- *Two gate checks failed as expected failures; dropped by the maintainer, 2026-12-25.* (1) |front at 200 m − 15 289 m| < 100 m: that is the prototype's score with momentum faces that hold only the dissipative part of third-order
+  upwind, so the check tested for another scheme. The two forms approach each other: 302, 190, 56 and 13 m apart at 400, 200, 100 and 50 m (`docs/vertical_slice.md` §4). The published range and the package's own front to 20 m stay. (2) The energy not accounted for falls
+  more than fivefold at half the step: 4.5 for rain. The sources are held over a step (§8), which is first order, so the ratio tends to 2. The bar is more than twofold.
+- *The limiter at the lid and the ground; decided by the maintainer, 2026-12-25.* The linear extrapolation beyond the two end layers hides an extremum there, so `limiter="monotone"` let a dry end layer beside air with q = 0.01 reach −6.7×10⁻⁴ at the lid and
+  −7.5×10⁻⁴ at the ground (10 layers, overturning wind, 40 steps). With any limiter for water the parabola of the end layers is now also shrunk until it is nowhere negative (`limiters.positive_parabola`): the lowest q is 0, and next to the ends the errors for a smooth profile are
+  unchanged. *Not chosen:* repeating the end layer beyond the boundary holds both bounds, but is first order there, with an error 21 times larger next to the ground with 20 layers. *Remains:* a moist end layer can still pass its largest value, by 7.5×10⁻⁴ of a step of 0.01.
 
 Next: the acoustic sub-steps, prototyped first in `docs/` (off-centring, and whether damping is still needed, are open), tested against this plan's gates at 6 to 10
 times longer steps. The Rayleigh–Bénard box can start on this box.
 
-**Phase 3: shallow water on the sphere (S–M).** `shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
+**Phase 3: shallow water on the sphere (S–M).** *Replaced 2026-12-25 by [`2026-12-25-shallow-water-sphere-design.md`](2026-12-25-shallow-water-sphere-design.md), approved: the angular-momentum form
+instead of the vector-invariant one, and its own gates. The rest of this paragraph is the earlier text; its notes on corners and on q concern the vector-invariant form.*
+`shallow_water` on `LatLonGrid` through `cgrid` and `filters`.
 Tests: Williamson et al. (1992) tests 2, 5 and 6; Galewsky et al. (2004) jet. Gate: published error norms for
 test 2 at matched resolution; the unperturbed Galewsky jet stays balanced to the reference time.
 - *Thickness at corners.* Average h to corners by cell area, not plainly as the Cartesian model does. With the plain mean, thin layers under

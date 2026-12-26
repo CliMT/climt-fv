@@ -87,6 +87,12 @@ class LatLonGrid:
         self._v_weights = {o: self._meridional_weights(o) for o in (2, 4)}
         self._u_weights = {o: self._row_mean_weights(o) for o in (2, 4)}
 
+    @property
+    def shape(self) -> tuple:
+        """(nlat, nlon), or (nlev, nlat, nlon) of a grid with levels."""
+        levels = () if self.nlev is None else (self.nlev,)
+        return (*levels, self.nlat, self.nlon)
+
     # ------------------------------------------------------------ constructors
     @classmethod
     def from_sampling(cls, sampling, L, radius=6.371e6, *, north_first=True, nlev=None):

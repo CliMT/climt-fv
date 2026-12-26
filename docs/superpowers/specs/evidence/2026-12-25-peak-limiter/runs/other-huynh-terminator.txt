@@ -1,0 +1,1 @@
+huynh terminator, day 12: error of X + 2 X2, l2 2.70e-13 linf 5.05e-12; largest linf over the run 9.40e-11; X / total -0.016 to 1, 2 X2 / total 8e-06 to 1.02; 75 s

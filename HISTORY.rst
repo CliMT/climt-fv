@@ -5,6 +5,45 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.shallow_water.sphere``, shallow water on a rotating
+  sphere with ground: ``SphereConfig``, ``SphereState``, ``StepFlux``,
+  ``from_winds``, ``winds``, ``tendency``, ``step``, ``max_stable_dt``, ``run``,
+  ``energy``, ``total_angular_momentum``, ``vorticity`` and
+  ``potential_enstrophy``. It conserves volume and angular momentum to
+  round-off; the kinetic energy that its upwind face values remove is reported
+  and lost. ``docs/shallow_water_sphere.md`` says how to use it and what it
+  scores.
+* **Added** — ``climt_fv.angular_momentum``, the operators behind it, for one
+  layer or many and for any mass per cell: ``Rows``, ``u_mass``, ``v_mass``,
+  ``mass_fluxes``, ``outflow``, ``push``, ``advect``, ``Advection`` and
+  ``with_zeros``. Between rows the upwind part leaves rigid rotation about any
+  axis alone; acting on the angular velocity it pushed falsely on air that
+  crosses a pole.
+* **Added** — ``climt_fv.shallow_water.cases``: ``steady_flow``, ``mountain``,
+  ``rossby_haurwitz``, ``jet`` and ``noise``, each a ``Case``, with
+  ``height_error`` and ``short_waves``.
+* **Added** — ``limiter="colella_sekora"`` in the transport functions, after
+  Colella and Sekora (2008), which leaves smooth peaks alone where
+  ``"monotone"`` flattens them. At 1 degree the error of the Gaussian hills
+  after one period is a quarter of that with ``"monotone"``. In return, values
+  can leave the initial range near sharp edges (by up to 7 % of it in the
+  slotted cylinders), a tracer can become slightly negative, and sums of
+  tracers are kept to about 1e-4 instead of rounding.
+* **Added** — ``limiter`` of ``face_value``, ``mol_tendency``, ``mol_step``,
+  ``ffsl_sweep``, ``vertical_ffsl`` and ``split_sweeps`` also takes a tuple with
+  one name for each tracer: ``("monotone", "monotone", "colella_sekora")``.
+  Tracers whose sum matters must share ``"monotone"`` or ``None``.
+* **Added** — ``LatLonGrid.shape``, with the levels if the grid has them.
+* **Added** — ``DycoreConfig.limiter`` takes ``"colella_sekora"``, and a pair
+  such as ``("colella_sekora", "monotone")``: one limiter for entropy and one
+  for water. ``DycoreConfig.limiters`` gives the pair. The default stays
+  ``None``, no limiter for either.
+* **Changed** — ``climt_fv.dycore``: with a limiter for water, the layers next to
+  the lid and the ground no longer become negative with ``"monotone"``.
+  Without one nothing changes.
+* **Added** — ``scripts/experiments/dycore_schemes.py`` scores a scheme and a
+  limiter in the dycore on waves, air at rest over a hill, a cold front, a warm
+  bubble and noise.
 * **Added** — ``climt_fv.planet.Planet``, the constants of a planet and its air,
   with ``Planet.earth`` and ``Planet.diluted`` (vapour with the gas constant and
   heat capacity of dry air, condensate with its heat capacity).
@@ -55,13 +94,17 @@ Unreleased
 * **Added** — ``docs/dycore_box.md``, how to use the box and write a process
   (its code runs in the tests); ``examples/density_current.py``; and the
   package's scores beside the prototype's in ``docs/vertical_slice.md``. Known
-  limitation: in the non-hydrostatic model with cells of 2 km or less, air at
-  rest below a deep top layer can slowly start to move by itself.
+  limitation: in the non-hydrostatic model air at rest can start to move by
+  itself between extremely uneven layers.
 * **Fixed** — ``climt_fv.dycore``: air at rest no longer starts to move where
   the thickness of the layers jumps. The pressure between two layers, which
   pushes along the slope of their interface, was the plain mean of the two; it
   is now linear in mass, so that in balance it is the weight above. Layers of
   equal mass give the same results; with others they change slightly.
+* **Fixed** — ``climt_fv.dycore``: a gravity wave no longer grows in air at
+  rest below a deep top layer. The entropy between two layers is interpolated
+  by height, and the heat that the exchange of mass between layers returns is
+  shared by mass; both were shared evenly.
 * **Added** — ``climt_fv.benard``, Boussinesq convection between plates in a
   doubly periodic box, hydrostatic or not, dry or with vapour that rains out,
   the Rainy-Benard model of Vallis, Parker and Tobias (2019).

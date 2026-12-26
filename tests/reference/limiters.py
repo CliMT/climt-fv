@@ -53,3 +53,39 @@ def ppm_monotone_ref(qbar, qL, qR):
         elif -dq * dq > dq * q6:
             outR[i] = 3 * qb - 2 * a
     return outL, outR
+
+
+def _cut(own, *others):
+    """``own`` cut to the smallest of itself and the others in its own direction, 0 where a sign differs."""
+    if own > 0:
+        return max(min(own, *others), 0.0)
+    if own < 0:
+        return min(max(own, *others), 0.0)
+    return 0.0
+
+
+def colella_sekora_ref(q, qL, qR, C=1.25):
+    """The three steps of the design 2026-12-25-peak-limiter, one cell at a time."""
+    def D(i):
+        return q[i - 1] - 2 * q[i] + q[i + 1]
+
+    def face(f, i):  # between cells i and i + 1
+        if min(q[i], q[i + 1]) <= f <= max(q[i], q[i + 1]):
+            return f
+        curvature = 3 * (q[i] + q[i + 1] - 2 * f)
+        return (q[i] + q[i + 1]) / 2 - _cut(curvature, C * D(i), C * D(i + 1)) / 6
+
+    outL, outR = np.array(qL, dtype=float), np.array(qR, dtype=float)
+    for k in range(len(q) - 2 * H):
+        i = k + H
+        minus, plus = face(qL[k], i - 1) - q[i], face(qR[k], i) - q[i]
+        if minus * plus >= 0 or (q[i + 1] - q[i]) * (q[i] - q[i - 1]) <= 0:
+            own = 6 * (minus + plus)
+            factor = _cut(own, C * D(i - 1), C * D(i), C * D(i + 1)) / own if own else 0.0
+            minus, plus = factor * minus, factor * plus
+        elif abs(minus) > 2 * abs(plus):
+            minus = -2 * plus
+        elif abs(plus) > 2 * abs(minus):
+            plus = -2 * minus
+        outL[k], outR[k] = q[i] + minus, q[i] + plus
+    return outL, outR

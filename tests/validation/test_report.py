@@ -40,3 +40,33 @@ def test_report_and_figures_are_written(tmp_path):
     (tmp_path / "abc.json").write_text(json.dumps(_records()))
     assert main([tmp_path / "abc.json"]).read_text().count("![") == 1
     assert (tmp_path / "abc-convergence.png").stat().st_size > 1000
+
+
+def test_settings_are_never_mixed(tmp_path):
+    """A results file holds every run of a commit, whatever its limiter. Records without the two names are older ones,
+    all of the default setting."""
+    old = _records()
+    new = [dict(r, ours=1e-9, verdict="pass", scheme="centred4", limiter="colella_sekora") for r in old]
+    sixth = [dict(old[0], verdict="fail", scheme="centred6", limiter="colella_sekora")]
+    named = [dict(r, scheme="centred4", limiter="monotone") for r in old]
+    text = build_report(old)
+    assert build_report(old + new + sixth) == build_report(new + named) == text
+    assert "Ours: `centred4` with the monotone limiter," in text
+    other = build_report(old + new + sixth, limiter="colella_sekora")
+    assert f"| **all** | {len(old)} | 0 | 0 |" in other and "`centred4` with the limiter `colella_sekora`," in other
+    assert "| **all** | 0 | 1 | 0 |" in build_report(old + new + sixth, scheme="centred6", limiter="colella_sekora")
+    with pytest.raises(ValueError, match="no result.*centred6.*monotone"):
+        build_report(old + new + sixth, scheme="centred6")
+
+
+def test_the_report_of_another_setting_has_its_own_files(tmp_path):
+    pytest.importorskip("matplotlib")
+    old = _records()
+    new = [dict(r, ours=1e-9, verdict="pass", scheme="centred4", limiter="colella_sekora") for r in old]
+    (tmp_path / "abc.json").write_text(json.dumps(old + new))
+    default = main([str(tmp_path / "abc.json")])
+    other = main([str(tmp_path / "abc.json"), "--limiter", "colella_sekora"])
+    assert default.name == "abc.md" and other.name == "abc-colella_sekora-centred4.md"
+    assert "![abc-convergence](abc-convergence.png)" in default.read_text()
+    assert "![abc-colella_sekora-centred4-convergence]" in other.read_text()
+    assert (tmp_path / "abc-colella_sekora-centred4-convergence.png").exists()

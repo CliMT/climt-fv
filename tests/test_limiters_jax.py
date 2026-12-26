@@ -27,17 +27,20 @@ def test_parity_clip():
     numpy_vs_jax(L.clip_edges_to_neighbours, (QPAD, QL, QR), {})
 
 
-@pytest.mark.parametrize("limiter", [None, "monotone", "positive"])
+@pytest.mark.parametrize("limiter", [None, "monotone", "positive", "colella_sekora"])
 def test_parity_apply(limiter):
     numpy_vs_jax(L.apply_limiter, (QPAD, QL, QR), {"limiter": limiter})
 
 
-@pytest.mark.parametrize("limiter", ["monotone", "positive"])
+@pytest.mark.parametrize("limiter", ["monotone", "positive", "colella_sekora"])
 def test_grad_finite_adversarial(limiter):
     cases = {
         "zeros": np.zeros(12 + 2 * HALO),
         "step": np.pad(np.r_[np.zeros(6), np.ones(6)], HALO, mode="edge"),
+        "constant": np.full(12 + 2 * HALO, 0.3),
     }
+    if limiter != "positive":                                    # its gradient overflows below about 1e-154
+        cases["tail"] = np.exp(-np.linspace(18.0, 27.0, 12 + 2 * HALO) ** 2)
     for q in cases.values():
         def f(x):
             qL, qR = L.apply_limiter(x, *edge_pairs(x, "upwind5"), limiter)

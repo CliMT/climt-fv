@@ -17,7 +17,7 @@ import numpy as np
 from climt_fv import LatLonGrid, split_sweeps
 from validation.cases.lauritzen2012 import DAY, cell_centres, nondivergent_winds
 from validation.diagnostics import normalised_norms
-from validation.run import LIMITERS, SCHEME
+from validation.run import SETTING
 
 XT = 4e-6  # initial X + 2 X2, mol/mol
 SUN = np.radians(20.0), np.radians(300.0)  # latitude and longitude at which k1 peaks
@@ -73,8 +73,8 @@ def run_terminator(L=L_CAMFV, dt_tracer=900.0, dt_coupling=1800.0, variant="sp",
             u_x, v_y = grid.faces_from_centres(*winds, order=4)
             cx, cy = grid.courant_x(u_x, dt_tracer), grid.courant_y(v_y, dt_tracer)
             cmax = {"x": max(cmax["x"], float(np.abs(cx).max())), "y": max(cmax["y"], float(np.abs(cy).max()))}
-            m, q = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, reverse=bool(n % 2), scheme=SCHEME,
-                                limiter=LIMITERS[variant])
+            m, q = split_sweeps(m, q, grid, courant_x=cx, courant_y=cy, reverse=bool(n % 2), scheme=SETTING["scheme"],
+                                limiter=SETTING[variant])
             n += 1
         q = np.stack(chemistry_step(lat, lon, *q, dt_coupling))
         if step % round(n_every) == 0:

@@ -8,7 +8,6 @@ import functools
 import os
 import shutil
 import subprocess
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +17,7 @@ from validation.build_camfv import suite3_rows
 from validation.cases import terminator
 from validation.cases.terminator import XT, chemistry_step, initial_state, k_rates, run_terminator
 from validation.reference import REFERENCE_DIR, judge, load_bars
-from validation.run import append_result, results_path
+from validation.run import append_result, record, results_path
 
 ROOT = Path(__file__).resolve().parents[2]
 BARS = load_bars(suite="3")
@@ -107,7 +106,7 @@ def test_the_total_survives_the_monotone_limiter_and_not_the_positive_one(monkey
     without a limiter. The positive limiter acts near zero only, where one species is and the other is not."""
     runs = {}
     for limiter in ("monotone", None, "positive"):
-        monkeypatch.setitem(terminator.LIMITERS, "sp", limiter)
+        monkeypatch.setitem(terminator.SETTING, "sp", limiter)
         runs[limiter] = run_terminator(L=16, days=1.0)
     linf = {limiter: max(row[2] for row in out["lt"]) for limiter, out in runs.items()}
     assert [day for day, _, _ in runs[None]["lt"]] == [0.25, 0.5, 0.75, 1.0]
@@ -145,6 +144,5 @@ def test_suite3(bar):
     out = run()
     ours = dict((day, {"l2": l2, "linf": linf}) for day, l2, linf in out["lt"])[float(bar.time[:-2])][bar.quantity]
     verdict = judge(ours, bar)
-    append_result({"bar": asdict(bar), "ours": ours, "verdict": verdict, "cmax": out["cmax"], "steps": out["steps"],
-                   "wall_s": out["wall_s"], "series": out["lt"]}, results_path(ROOT))
+    append_result(record(bar, ours, verdict, out, series=out["lt"]), results_path(ROOT))
     assert verdict == "pass", f"{verdict}: ours {ours:.4g} vs CAM-FV {bar.value:.4g} ({bar.source})"

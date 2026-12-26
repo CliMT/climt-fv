@@ -10,8 +10,8 @@ in space to round-off, for any face values:
   do work that no other term pays for. That work goes back to the layers beside it as heat.
 
 What does not hold: energy is exact in space only, not over a finite time step. The heat and the mixing by the face
-values change the entropy. Water can become slightly negative: anywhere without a limiter, with one
-in the layers next to the lid and the ground. Equation set, section 6;
+values change the entropy. Water can become slightly negative without a limiter or with "colella_sekora"; with
+"monotone" it can pass its largest value in the layers next to the lid and the ground. Equation set, section 6;
 docs/vertical_slice.md, sections 2 and 3.
 
 Fluxes are positive ahead and downward. "Interfaces" are the nz + 1 of the column, or without the ground nz.
@@ -66,12 +66,43 @@ def _mass_fluxes(state, mass_source, lattice, column):
     return _Fluxes(face_mass, across, down), -lost - (down[1:] - down[:-1])
 
 
-def _transport(total, mass, fluxes, config):
-    """The :class:`_Carried` of ``total`` (entropy or a water); its face values are the ones the force must use."""
-    c, scheme, limiter = total / mass, config.scalar_scheme, config.limiter
+def _by_height(levels, c, depth, limiter):
+    """The values ``levels`` of c between layers, which take the layers as evenly spaced, moved to where the interfaces
+    are between layers of any ``depth``.
+
+    Between the middles of two layers c is linear in height, so the value of the layer below counts by the depth of
+    the one above. The plain mean lets a gravity wave grow in air at rest below a deep top layer
+    (docs/vertical_slice.md, section 3). With a ``limiter`` the value goes no further than the two layers and
+    ``levels`` do.
+    """
+    xp = namespace(levels, c, depth)
+    of_the_lower = depth[:-1] / (depth[:-1] + depth[1:])
+    moved = levels + (of_the_lower - .5) * (c[1:] - c[:-1])
+    if limiter is None:
+        return moved
+    least = xp.minimum(levels, xp.minimum(c[1:], c[:-1]))
+    most = xp.maximum(levels, xp.maximum(c[1:], c[:-1]))
+    return xp.minimum(xp.maximum(moved, least), most)
+
+
+def _by_mass(heat, mass):
+    """The ``heat`` of the interfaces between layers, W/m2, given to the two layers beside each by their ``mass``."""
+    per_mass = with_ends(heat / (mass[1:] + mass[:-1]))
+    return (per_mass[1:] + per_mass[:-1]) * mass
+
+
+def _transport(total, mass, fluxes, config, limiter, depth=None, *, positive_ends=False):
+    """The :class:`_Carried` of ``total`` (entropy or a water); its face values are the ones the force must use.
+
+    With the ``depth`` of the layers (m) the values between them are those at the interfaces' height; without, the
+    layers count as evenly spaced. ``positive_ends`` is that of ``level_value``.
+    """
+    c, scheme = total / mass, config.scalar_scheme
     lattice = config.geometry
     faces = tuple(face_value(c, f, shift, scheme, limiter) for f, shift in zip(fluxes.across, lattice.shifts))
-    levels = level_value(c, fluxes.down[1:-1], scheme, limiter)
+    levels = level_value(c, fluxes.down[1:-1], scheme, limiter, positive_ends=positive_ends)
+    if depth is not None:
+        levels = _by_height(levels, c, depth, limiter)
     down = fluxes.down * with_ends(levels)
     exchange = -(down[1:] - down[:-1])
     across = tuple(f * v for f, v in zip(fluxes.across, faces))
@@ -208,8 +239,7 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     mass, m/s2, is the part of the weight that the pressure gradient does not carry, a net force downward. At rest
     ``lift`` is 0, the pressure changes as the weight above, and a column in balance stays in balance. *With the
     mass*: the interface moves by flux/density, as advection by the flux has it. The two agree in the limit of thin
-    layers, but with the second air at rest has growing sound waves. With the first, slow gravity waves still grow
-    below a deep top layer (docs/vertical_slice.md, section 3).
+    layers, but with the second air at rest has growing sound waves (docs/vertical_slice.md, section 3).
     """
     xp = namespace(state.mass, p, T, *planet)
     mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]
@@ -250,8 +280,12 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
                    column.p_top, column.shares, *planet)
     lattice = config.geometry
     fluxes, mass_rate = _mass_fluxes(state, mass_source, lattice, column)
-    carried = [_transport(total, state.mass, fluxes, config) for total in (state.entropy, *state.water)]
-    p, T = pressure_temperature(state.mass, state.entropy, state.water, state.z[:-1] - state.z[1:], planet)
+    for_entropy, for_water = config.limiters
+    depth = state.z[:-1] - state.z[1:]
+    carried = [_transport(state.entropy, state.mass, fluxes, config, for_entropy, depth)]
+    carried += [_transport(water, state.mass, fluxes, config, for_water, positive_ends=for_water is not None)
+                for water in state.water]
+    p, T = pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
 
     along, between = _workless_force(state, slopes, carried, config)
     forces, heat = _momentum_advection(state, fluxes, config)
@@ -276,7 +310,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     for flux, wanted, force, shift in zip(fluxes.across, along, pressure_force, lattice.shifts):
         unpaid = lattice.per_area * flux * (wanted - force)
         heat = heat - .5 * (unpaid + ahead(unpaid, shift))
-    heat = heat - layer_mean(with_ends(fluxes.down[1:-1] * between))
+    heat = heat - _by_mass(fluxes.down[1:-1] * between, state.mass)
 
     wind_rate = tuple(advection / mass - force / lattice.distance
                       for advection, mass, force in zip(forces, fluxes.face_mass, pressure_force))

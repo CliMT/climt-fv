@@ -8,7 +8,7 @@ from climt_fv.dycore.config import DycoreConfig, ahead, behind, face_value, leve
 from tests.dycore_helpers import rotated, rotated_faces
 
 SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
-LIMITERS = (None, "monotone")
+LIMITERS = (None, "monotone", "colella_sekora")
 
 
 def config(**kwargs):
@@ -35,6 +35,15 @@ def test_config_is_hashable():
     assert listed.shape == (4, 6, 6)
     assert hash(listed) == hash(config())
     assert listed == config()
+
+
+def test_one_limiter_serves_both_and_a_pair_is_for_entropy_and_water():
+    for name in LIMITERS:
+        assert config(limiter=name).limiters == (name, name)
+    listed = config(limiter=["colella_sekora", "monotone"])     # as read from JSON
+    assert listed.limiter == listed.limiters == ("colella_sekora", "monotone")
+    assert hash(listed) == hash(config(limiter=("colella_sekora", "monotone")))
+    assert config().limiters == (None, None)
 
 
 def test_shifts_point_ahead_and_behind():
@@ -102,6 +111,21 @@ def test_level_values_are_second_order_next_to_the_lid_and_the_ground(scheme, si
         assert coarse[k] / fine[k] > 3.5
 
 
+@pytest.mark.parametrize("limiter", LIMITERS[1:])
+@pytest.mark.parametrize("sign", (1, -1))
+def test_positive_ends_change_only_the_end_layers_where_they_would_be_negative(limiter, sign):
+    rng = np.random.default_rng(3)
+    c, flux = rng.random((9, 4, 5)) * (rng.random((9, 4, 5)) > .4), sign * np.ones((8, 4, 5))
+    plain = level_value(c, flux, "upwind3", limiter)
+    positive = level_value(c, flux, "upwind3", limiter, positive_ends=True)
+    end = 0 if sign > 0 else -1                                 # the end layer whose own value leaves it
+    np.testing.assert_array_equal(np.delete(positive, end, 0), np.delete(plain, end, 0))
+    assert np.all(positive[end][c[end] == 0] == 0) and np.any(plain[end][c[end] == 0] != 0)
+    line = 3. + np.arange(9.)[:, None, None] * np.ones((1, 4, 5))
+    np.testing.assert_array_equal(level_value(line, flux, "upwind3", limiter, positive_ends=True),
+                                  level_value(line, flux, "upwind3", limiter))
+
+
 def test_ends_are_zero():
     c = np.ones((3, 2, 4))
     value = with_ends(c)
@@ -129,6 +153,12 @@ def test_ends_are_zero():
     ("hydrostatic must be True or False", {"hydrostatic": None}),
     ("limiter", {"limiter": "positive"}),
     ("limiter", {"limiter": "minmod"}),
+    ("limiter", {"limiter": ("monotone", "monotone", "monotone")}),
+    ("limiter", {"limiter": ("monotone",)}),
+    ("limiter", {"limiter": ()}),
+    ("limiter", {"limiter": ("positive", None)}),
+    ("limiter", {"limiter": (None, "minmod")}),
+    ("limiter", {"limiter": (None, ("monotone", None))}),
 ))
 def test_bad_configurations_name_the_field(field, kwargs):
     with pytest.raises(ValueError, match=field):

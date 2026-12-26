@@ -2,7 +2,7 @@
 
 `climt_fv.dycore` (experimental) solves the compressible equations for moist air in a box with periodic sides, on flat ground or over hills, under a lid
 of constant pressure. It runs on NumPy or JAX, on squares, hexagons or a slice in x and height, hydrostatic or not. **The box does not rotate:** `Planet` has a rotation rate `omega`, but nothing here reads it.
-**In a non-hydrostatic run with cells of 2 km or less, avoid a very deep top layer:** below one, air at rest can slowly start to move by itself ([known limitation](#known-limitation-a-deep-top-layer)).
+**Layers may be uneven, but keep neighbours within about ten times each other's thickness:** beyond that, air at rest can start to move by itself in the non-hydrostatic model ([known limitation](#known-limitation-extremely-uneven-layers)).
 
 **The idea.** One function gives the energy of the air, `energy.total_energy`. The pressure force, the hydrostatic balance and the budgets are differences
 and derivatives of that one function. A process (rain, radiation, drag) does not state a heating. It states what it brings to each layer, mass, water, momentum and
@@ -178,9 +178,12 @@ assert abs(of_the_air - on_the_ground) < 1e-10
 **w momentum of arriving mass.** Rain and vapour from the ground carry no w of their own: mass that arrives takes the w it finds. So w momentum is not conserved, and the
 difference in kinetic energy goes to heat, of either sign.
 
-**Water** can become slightly negative. `limiter="monotone"`, which acts on entropy and water, prevents this inside the column **but not in the layers next to the lid and the ground**: the
-values beyond the ends are extrapolated linearly, so the limiter does not see a minimum or maximum there as one. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top layer beside air with a
-vapour mass fraction of 0.01 fell to −6.7×10⁻⁴ (−6.6×10⁻⁴ without the limiter), a dry lowest layer to −7.5×10⁻⁴ (−7.3×10⁻⁴); a step in the middle of the column stayed within its bounds to round-off.
+**Water** can become slightly negative. `limiter="monotone"`, which acts on entropy and water, prevents this. Inside the column it also keeps water below its largest value, **but not in the layers next to the
+lid and the ground**: the values beyond the ends are extrapolated linearly, so the limiter does not see a minimum or maximum there as one. Any limiter for water therefore also shrinks the parabola of the two end layers until it is nowhere
+negative. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top or lowest layer beside air with a vapour mass fraction of 0.01 stays at 0 or above (without a limiter it falls to −6.6×10⁻⁴ and −7.3×10⁻⁴); a top layer with 0.01 above dry air
+rises 6.7×10⁻⁴ above that, a lowest layer 7.5×10⁻⁴; a step in the middle of the column stays within its bounds to round-off.
+`limiter=("colella_sekora", "monotone")` gives entropy and water a limiter each, in this order. `colella_sekora` spares smooth peaks, which suits entropy; it lets a tracer become
+slightly negative, so water keeps `monotone`. The default is no limiter for either.
 
 ## The limit of explicit sound
 
@@ -198,24 +201,22 @@ print(f"layers of 400 m: {max_stable_dt(state, config, planet, safety=1.):.2f} s
 So for layers of 400 m the limit is never more than about 0.94 s, however wide the cells, and the default step is 0.8 of the limit. A non-hydrostatic model of the atmosphere at large scales needs acoustic sub-steps, which are not written yet. The
 hydrostatic model (`hydrostatic=True`) has no vertical limit.
 
-## Known limitation: a deep top layer
+## Known limitation: extremely uneven layers
 
-The model should leave air at rest alone. *Measured* for isothermal air over flat ground, the hydrostatic model does, with even layers and with layers refined at the ground, in the middle or at the lid. So does the non-hydrostatic model, with one exception:
+The model should leave air at rest alone. *Measured* with a linear calculation over flat ground, it does, hydrostatic or not, for the layers of `climt.get_grid` with the lid at 0.2 hPa, for equal and stretched layers, and for layers split into 4 at the ground, in the
+middle or at the lid. Of 22 grids, 8 of them random, in isothermal air, a troposphere, and a troposphere below a warm stratosphere, one fails: 14 random layers with the lid at 2 hPa, in which one of 127 hPa lies on one of 11 hPa. There noise grows by 0.4 to 8
+e-foldings per hour in the non-hydrostatic model. Two other random grids have neighbours that differ 10 times in thickness and are quiet, so this is no sharp limit.
 
-- **Gravity waves below a deep top layer**, in cells of 2 km or less. With 10 layers of equal mass and the lid at 10 hPa, noise grows by 0.29 e-foldings per hour in cells of 1 km; with the 28 layers of `climt.get_grid` and the lid at 0.2 hPa, by
-  0.21. **The cause is not fully known.** No time step prevents it. With climt's layers it is gone in cells of 4 km and more, and with the lid at 10 hPa. Runs of 12 h from noise of 10⁻³ m/s stayed below 6×10⁻³ m/s.
-
-The numbers are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` hold these two cases.
+The numbers and the reason are in [the vertical slice](vertical_slice.md), section 3; a strict expected failure in `tests/test_dycore_stability.py` holds the case that fails.
 
 ## Scores
 
 Measured, and held by `tests/test_dycore_gates.py`; the tables, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4.
 
 - **Waves** under the lid, against a linear solution: the error of T′ falls 3.4 to 4.0 times per halving of the grid. Most of it with 10 layers is that the waves travel too slowly, by about (m Δz)²/12 for a vertical wavenumber m.
-- **Air at rest over a 1000 m hill** with 10 layers: the largest false wind after 1 and 3 hours is 0.82 and 0.63 m/s hydrostatic, 0.56 and 0.51 m/s not.
-- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 420 m at 400 m spacing and 15 478 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
-- **Two checks fail** and are marked as expected failures: the front at 200 m is not within 100 m of the prototype's, and with rain the energy remainder does not fall more than
-  fivefold at half the step (it is first order, as above).
+- **Air at rest over a 1000 m hill** with 10 layers: the largest false wind after 1 and 3 hours is 0.82 and 0.65 m/s hydrostatic, 0.50 and 0.54 m/s not.
+- **Density current** (Straka et al. 1993) after 900 s: the front is at 15 406 m at 400 m spacing and 15 474 m at 200 m, inside the published 14 533 to 17 070 m, as quoted by later papers.
+- **Energy with prescribed condensation**: what no process stated is −1.75 J/m² of 3.7×10⁶ with rain, and falls 4.5 times at half the step. The sources are held over a step, so at short steps it halves with the step.
 
 ## Gradients
 

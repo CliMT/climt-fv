@@ -1,12 +1,15 @@
 """A markdown report, with figures, from one or more results files (spec 2026-12-13 §5.6).
 
-    python -m validation.report validation/results/<sha>.json [more.json ...]
+    python -m validation.report validation/results/<sha>.json [more ...] [--limiter NAME] [--scheme NAME]
 
-writes ``<sha>.md`` and its figures beside the first file. Bars without a result are listed, not left out.
+writes ``<sha>.md`` and its figures beside the first file, for the runs with ``centred4`` and the monotone limiter, or
+``<sha>-<limiter>-<scheme>.md`` for those of another setting. Settings are never mixed. Bars without a result are
+listed, not left out.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -27,6 +30,19 @@ TITLES = {
     "2b": "Overturning circulation (DCMIP 2012 test 1-2)",
     "3": "Terminator chemistry: error of the total X + 2 X₂",
 }
+
+
+DEFAULT = {"scheme": "centred4", "limiter": "monotone"}  # also that of records without the two names, the older ones
+LIMITER_WORDS = {"monotone": "the monotone limiter", "none": "no limiter"}
+
+
+def of_setting(records, scheme, limiter) -> list:
+    """The records of one setting; ``ValueError`` if there are none."""
+    asked = {"scheme": scheme, "limiter": limiter}
+    kept = [r for r in records if {**DEFAULT, **{k: r[k] for k in DEFAULT if k in r}} == asked]
+    if not kept:
+        raise ValueError(f"no result with scheme {scheme!r} and limiter {limiter!r}")
+    return kept
 
 
 def _key(bar):
@@ -62,13 +78,16 @@ def _rates(records):
             yield cn, quantity, len(points), convergence_rate(dl, ours), convergence_rate(dl, theirs)
 
 
-def build_report(records, name="") -> str:
-    """The report as markdown."""
+def build_report(records, name="", scheme="centred4", limiter="monotone") -> str:
+    """The report as markdown, from the records of one setting."""
+    records = of_setting(records, scheme, limiter)
+    limited = LIMITER_WORDS.get(limiter, f"the limiter `{limiter}`")
     latest, counts = _latest(records), summary(records)
     out = [f"# Comparison with CAM-FV {name}".rstrip(), "",
            "Tests 1a to 1f are those of Lauritzen et al. (2014), 2a and 2b those of Kent et al. (2014) and test "
-           "3 that of Lauritzen et al. (2015), against CAM-FV's shape-preserving runs. Ours: `centred4` with the "
-           "monotone limiter, Gauss–Legendre grid of the nearest spacing, same number of steps where it is "
+           "3 that of Lauritzen et al. (2015), against CAM-FV's shape-preserving runs. Ours: "
+           f"`{scheme}` with {limited}, "
+           "Gauss–Legendre grid of the nearest spacing, same number of steps where it is "
            "published (not for 2a and 2b). A pass is at least as good as CAM-FV's published number to 1 part in "
            "1000. For test 3, whose numbers are read from a figure, it is better by a factor of 1.25; within "
            "that factor is inconclusive.", "",
@@ -142,13 +161,19 @@ def figures(records, stem: Path) -> list[Path]:
 
 
 def main(argv) -> Path:
-    files = [Path(a) for a in argv]
-    if not files:
-        raise SystemExit(__doc__)
-    records = [r for f in files for r in json.loads(f.read_text())]
-    out = files[0].with_suffix(".md")
-    images = "".join(f"\n![{p.stem}]({p.name})\n" for p in figures(records, files[0].with_suffix("")))
-    out.write_text(build_report(records, files[0].stem) + images)
+    parser = argparse.ArgumentParser(prog="python -m validation.report", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("files", nargs="+", type=Path)
+    parser.add_argument("--limiter", default=DEFAULT["limiter"])
+    parser.add_argument("--scheme", default=DEFAULT["scheme"])
+    args = parser.parse_args([str(a) for a in argv])
+    asked = {"scheme": args.scheme, "limiter": args.limiter}
+    records = of_setting([r for f in args.files for r in json.loads(f.read_text())], **asked)
+    first = args.files[0]
+    stem = first.with_name(first.stem + ("" if asked == DEFAULT else f"-{args.limiter}-{args.scheme}"))
+    images = "".join(f"\n![{p.stem}]({p.name})\n" for p in figures(records, stem))
+    out = stem.with_name(f"{stem.name}.md")
+    out.write_text(build_report(records, first.stem, **asked) + images)
     return out
 
 

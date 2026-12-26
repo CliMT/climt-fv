@@ -207,7 +207,10 @@ and third treatments, evaporation from the ground, radiation and drag (`lattice.
   This is the force on B, and what the remainder for A is measured against. Without the last two terms vapour's transport does work that nothing pays for.
 - *Three rules found while testing the slice* (added 2026-12-24 after the approval; `docs/vertical_slice.md`). None changes a budget, and no budget shows their absence.
   - The pressure at the ground is ∂H/∂z there: the lowest layer's pressure and the weight of its lower half. The sphere prototype counted the pressure twice, so its force over hills was wrong; its budgets and its runs over flat ground stand.
-  - Non-hydrostatic: when layers exchange mass to stay on the coordinate, z changes as the depth of a balanced column does, not by −W/ρ. *Measured:* with −W/ρ sound grows by 2–21 e-foldings per hour in air at rest, for cells of 2 km and less; with the rule, no mode grows.
+  - Non-hydrostatic: when layers exchange mass to stay on the coordinate, each layer's depth changes with the mass, entropy and water that the exchange brings and with the pressure, not by +W/ρ (W positive downward: the interface would move up while W crosses it downward).
+    Relabelling moves no air, so the pressure in the middle of a layer changes by −(g₀ − (∂H/∂z)/m_i) per unit mass that crosses downward, with (∂H/∂z)/m_i the mean over the layer's two interfaces, m_i their mass. At rest ∂H/∂z = 0, and the depth changes as that of a
+    balanced column does. *Measured:* with +W/ρ sound grows by 2–21 e-foldings per hour in air at rest, for cells of 2 km and less; with the rule no mode grew in eight configurations with the lid at 200 hPa. That holds for the equations in space, and with the explicit step, which only damps; another time stepping needs its own test. It is not a proof for all layers: with extremely uneven ones a wave still
+    grows (`docs/vertical_slice.md` §3). *(Reworded 2026-12-25, with the maintainer's approval; it said "as the depth of a balanced column does" without the condition, −W/ρ, and "no mode grows".)*
   - Vertical face values next to the lid and the ground use values extrapolated linearly beyond them.
 - So **q and r_c move with σ:** in every stage, with the same fluxes and the same face values as the force. Once per step with swept fluxes, as the design has it for tracers, is right only for tracers that do not
   enter R and c_p.
@@ -236,8 +239,10 @@ and third treatments, evaporation from the ground, radiation and drag (`lattice.
     forces. Energy is exact without returned heat, and heat is filtered like mass. Its step, and whether it works with the flux form of the torque, are untested here.
   - *Not the mass flux alone,* which this draft first took. *Measured:* entropy then sets the same limit, 334 and 85 s, and the heat returned beside each edge makes disturbances grow by 1.7
     e-foldings per day at 48 rows. Evidence: `docs/sphere_gate.md`, section 3, and `evidence/2026-12-23-polar-checks/`.
-- *Face values: third-order upwind-biased by default,* for σ, q, A and B. For A the upwind part acts on the angular velocity, so rigid rotation is untouched. The kinetic energy it removes is
-  returned as heat. *Measured* in shallow water: centred faces fill with grid-scale noise, upwind-biased ones do not, with angular momentum exact. On HD 209458b, with the flux
+- *Face values: third-order upwind-biased by default,* for σ, q, A and B. For A the upwind part acts along rows on the angular velocity
+  and between rows on the wind, through u₄ − u₁ − (1 + 2 cos Δφ)(u₃ − u₂) times the mean R of the two rows, so rigid rotation about any axis is untouched. *Changed 2026-12-25, approved by the
+  maintainer:* between rows it acted on the angular velocity too, which has no limit at a pole that air crosses. The false push there was (8/63) W²/(aΔφ) and doubled with each halving of the spacing
+  (`docs/sphere_gate.md`, section 4). The 3-D prototype still has the old term. The kinetic energy the upwind part removes is returned as heat. *Measured* in shallow water: centred faces fill with grid-scale noise, upwind-biased ones do not, with angular momentum exact. On HD 209458b, with the flux
   filtered, 5 of 5 runs finish against 1 of 5 with centred faces.
 - **Gate.** Passed in shallow water on the sphere, and for the space budgets in 3-D (`docs/sphere_gate.md`). Still open before 3-D model code depends on it: upwind-biased faces
   for B, and third-order ones for A, in the 3-D prototype; and long 3-D runs, with both budgets at round-off in space.
