@@ -40,7 +40,9 @@ def interface_mass(mass):
 def per_dry_air(state):
     """Amounts of the tracers over the mass of dry air, that is of all but water; for the box and the sphere.
 
-    The model moves amounts per total mass. That ratio changes where vapour or rain comes or goes, this one does not."""
+    The model moves amounts per total mass. That ratio changes where vapour or rain comes or goes, this one does not.
+    It is for water that is part of ``mass``: where vapour has no weight, as in the "dilute" air of the Bénard box, take
+    ``tracers / mass``."""
     if tracers.none(state.tracers):
         return state.tracers
     return state.tracers / (state.mass - sum(state.water))

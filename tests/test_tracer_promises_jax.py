@@ -44,3 +44,12 @@ def test_a_gradient_that_is_not_finite_is_found():
 
     with pytest.raises(AssertionError):
         promise.gradient(toy(rooted))
+
+
+def test_a_gradient_that_is_zero_is_found():
+    def stopped(state, limiter, positive):
+        new = step(state, limiter, positive)
+        return new._replace(tracers=jax.lax.stop_gradient(new.tracers))
+
+    with pytest.raises(AssertionError):
+        promise.gradient(toy(stopped))
