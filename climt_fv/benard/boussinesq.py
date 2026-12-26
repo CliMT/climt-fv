@@ -14,6 +14,7 @@ through the heat its condensation releases. What condenses leaves at once as rai
 """
 
 import functools
+import math
 import operator
 from typing import Any, NamedTuple
 
@@ -300,10 +301,12 @@ def _check(config, params):
         value = getattr(params, name)
         try:
             valid = bool(value > 0 if name in positive else value >= 0)
+            infinite = bool(value == math.inf) and name != "tau"  # without end, condensation is only absent
         except TypeError:
             continue
-        if not valid:
-            raise ValueError(f"{name} must be {'>' if name in positive else '>='} 0, got {_number(value)}")
+        if infinite or not valid:
+            least = f"{'>' if name in positive else '>='} 0"
+            raise ValueError(f"{name} must be {'finite and ' if infinite else ''}{least}, got {_number(value)}")
 
 
 def _step_limits(config, params, speed=1.0):
@@ -340,7 +343,8 @@ def max_stable_dt(config, params, speed=1.0, safety=0.8):
     1 only.
 
     Raises ValueError unless ``ra`` and ``pr`` are > 0 and, if ``config.moist``, ``tau`` > 0 and ``alpha``, ``gamma``
-    and ``exchange`` >= 0; with ``config.lower = "bulk"``, ``exchange`` >= 0 in dry air too."""
+    and ``exchange`` >= 0; with ``config.lower = "bulk"``, ``exchange`` >= 0 in dry air too. All of them must be finite
+    but ``tau``: if it is infinite, it never rains."""
     _check(config, params)
     return safety * min(_step_limits(config, params, speed).values())
 
@@ -411,9 +415,9 @@ def budget(before, after, config, params, time):
     if ``config.moist``, ``unexplained_water`` that of q that neither passed through the plates nor left as rain: both
     round-off.
     ``unexplained_energy`` is the change of the kinetic and potential energy that friction, the scheme and the
-    potential source do not explain: the error of the time step, of second order in it. With upwind faces, or with
-    the limiter "monotone", it can be of first order in a nearly steady flow, since the face value of b jumps where w
-    changes sign.
+    potential source do not explain: the error of the time step, of second order in it. With upwind faces in rainy
+    air it was measured to fall more slowly, by 2.2 to 3.9 times at half the step. That the face value of b, which jumps
+    where w changes sign, causes this is a conjecture (docs/benard_hierarchy.md, section 2).
 
     The others are mean Nusselt numbers. ``nusselt_lower`` and ``nusselt_upper`` are the fluxes through the plates over
     the flux conducted between them. In dry air these are the fluxes of b, over kappa (b_lower - b_upper). In moist air
