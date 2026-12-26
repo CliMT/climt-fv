@@ -142,6 +142,6 @@ def test_noise_does_not_grow_at_the_limit(shape, lattice):
 @pytest.mark.slow
 @on_the_noise_boxes
 def test_noise_grows_beyond_the_limit(shape, lattice):
-    """Negative control, through ``step``, as ``run`` refuses such a step. In three dimensions the run blows up before
-    100 steps, so it stops at 50."""
-    assert _growth_of_the_noise(shape, lattice, 1.5, 50) > 10
+    """Negative control, through ``step``, as ``run`` refuses such a step. The noise first shrinks, so 50 steps are too
+    few to see it grow; at 1.75 x the limit the run has blown up by then."""
+    assert _growth_of_the_noise(shape, lattice, 1.5, 200) > 10
