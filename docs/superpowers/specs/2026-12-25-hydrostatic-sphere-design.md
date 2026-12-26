@@ -64,7 +64,7 @@ In words: u changes only by what is carried and by what pushes, and after all la
 | `tests/test_dycore_sphere*.py` | the gates; long ones marked slow | `test_hydrostatic.py`, `test_cases.py` |
 | `docs/dycore_sphere.md` | the model, one runnable example, the scores, what is not conserved | |
 
-- `_by_height` and `_by_mass` of `climt_fv/dycore/motion.py` get public names, since two models use them. That is the only change to an existing file besides the lists in `AGENTS.md`, `README.md` and `HISTORY`. It waits until the branch with the acoustic sub-steps is merged.
+- `by_height` and `by_mass` (once `_by_height` and `_by_mass`) of `climt_fv/dycore/motion.py` have public names, since two models use them. That is the only change to an existing file besides the lists in `AGENTS.md`, `README.md` and `HISTORY`.
 - `SphereConfig` refuses an odd number of columns, unknown schemes and fewer than 4 levels, with a message that says what to change.
 - The state has room for w and z later: they are two more fields and the same fluxes.
 
@@ -177,5 +177,6 @@ follows climt's port of the DCMIP code.
 - **A defect of the prototype is cured.** Where vapour was below zero by rounding and nothing flowed out of the cell, the cap on the outflow was 0/0, and one step from rest gave NaN. The prototype still has it.
 - **Rest over a mountain.** The false push at the start is set by the levels, not by the rows: 7×10⁻⁵ m/s² on 26 levels for 32 to 128 rows, 2×10⁻⁵ on 52 levels at 32 rows. The gate at 32 rows therefore says nothing about finer grids; more levels would lower it.
 - **Names:** the column is `SphereColumn`, since the box's `Column` has no ground. `return_heat` is a keyword of `tendency`, for negative controls only.
+- **Shared code:** the simple physics calls `climt_fv.tridiagonal.solve`, not a solve of its own.
 - **`run` refuses a step beyond `max_stable_dt(..., safety=1)`** of its first state, as the box and shallow water do. A climate run that is restarted from a windy state may need a shorter step than it had.
 - **The jets' gate for the climate is tight:** the prototype's southern jet is 2.8° from the core's, against a bar of 3° and rows 2.8° wide.

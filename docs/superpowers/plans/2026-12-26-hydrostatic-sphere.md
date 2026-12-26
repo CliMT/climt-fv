@@ -97,8 +97,8 @@
 
 **Files:** Modify `climt_fv/dycore/motion.py`, `climt_fv/dycore/acoustic.py`, `climt_fv/dycore/sphere.py`, `climt_fv/dycore/cases/simple_physics.py`, `tests/test_dycore_motion.py`, `tests/test_dycore_stability.py`, `HISTORY.rst`
 
-- [ ] `_by_height` → `by_height`, `_by_mass` → `by_mass`, in every place that names them; no other change.
-- [ ] `simple_physics._solve` calls `climt_fv.tridiagonal.solve` (`AGENTS.md`: one tridiagonal solve), checked by the climt fixture.
+- [x] `_by_height` → `by_height`, `_by_mass` → `by_mass`, in every place that names them, the two stored prototypes included; no other change.
+- [x] `simple_physics._solve` calls `climt_fv.tridiagonal.solve` (`AGENTS.md`: one tridiagonal solve), checked by the climt fixture.
 - [ ] Fast suite; commit.
 
 ### Runs still to do, each on Joy's word and with its own issue

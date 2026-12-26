@@ -24,7 +24,7 @@ from ..integrate import ws_rk3
 from ..reconstruct import HALO
 from .config import _LIMITERS, _SCHEMES, _edges, _upwind, layer_mean, level_value, with_ends
 from .model import _text
-from .motion import _by_height, _by_mass
+from .motion import by_height, by_mass
 from .thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
 
 
@@ -306,7 +306,7 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
         on_x, on_y = _face_x(c, F, scheme, limiter), _face_y(c, G_in, scheme, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
         if n == 0:
-            levels = _by_height(levels, c, depth, limiter)
+            levels = by_height(levels, c, depth, limiter)
         elif limiter is not None and room is not None:
             # before the energy is counted, so that the budget closes with the flows as they are
             cut = _no_more_than(room[n - 1] * area, F * on_x, G_in * on_y, down[1:-1] * levels * area)
@@ -334,7 +334,7 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
     force_y = (_north(column_force) + on_slope_y[1:] - on_slope_y[:-1]) / m_v
     unpaid_y = G_in * (climb_y - force_y)
 
-    heat = (removed - _to_cells(unpaid_x, unpaid_y)) / area - _by_mass(down[1:-1] * climb_z, mass)
+    heat = (removed - _to_cells(unpaid_x, unpaid_y)) / area - by_mass(down[1:-1] * climb_z, mass)
     if return_heat:
         rates[0] = rates[0] + heat / at.T
 

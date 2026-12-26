@@ -11,7 +11,9 @@ coefficients, in flux form: mixing keeps each column's angular momentum, and onl
 from typing import Any, NamedTuple
 
 from ... import angular_momentum as am
+from ... import tridiagonal
 from ..._xp import namespace
+from ..config import with_ends
 from ..sphere import air, rows_of, winds
 from ..thermo import sigma
 
@@ -36,18 +38,9 @@ class Mixing(NamedTuple):
 
 def _solve(mass, exchange, x):
     """x after an implicit step of mixing: mass (x' - x) = differences of exchange x differences of x'."""
-    xp, n = namespace(mass, exchange, x), x.shape[0]
-    upper, value = [], []
-    for k in range(n):                                          # elimination downward from the top layer
-        above = exchange[k - 1] if k else 0.
-        below = exchange[k] if k < n - 1 else 0.
-        pivot = mass[k] + above + below - (above * upper[-1] if k else 0.)
-        upper.append(below / pivot)
-        value.append((mass[k] * x[k] + (above * value[-1] if k else 0.)) / pivot)
-    out = [value[-1]]
-    for k in range(n - 2, -1, -1):
-        out.append(value[k] + upper[k] * out[-1])
-    return xp.stack(out[::-1])
+    ends = with_ends(exchange)
+    above, below = ends[:-1], ends[1:]
+    return tridiagonal.solve(-above, mass + above + below, -below, mass * x)
 
 
 def _surface_saturation(p_s, sea, eps):

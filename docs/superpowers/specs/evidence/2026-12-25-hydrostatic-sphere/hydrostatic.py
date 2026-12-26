@@ -17,7 +17,7 @@ from climt_fv import angular_momentum as am
 from climt_fv import driver
 from climt_fv._xp import namespace
 from climt_fv.dycore.config import _LIMITERS, layer_mean, level_value, with_ends
-from climt_fv.dycore.motion import _by_height, _by_mass
+from climt_fv.dycore.motion import by_height, by_mass
 from climt_fv.dycore.thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
 from climt_fv.grids import LatLonGrid
 from climt_fv.integrate import ws_rk3
@@ -259,7 +259,7 @@ def tendency(state, config, planet, column, *, room=None):
         on_x, on_y = _face_x(c, F, scheme, limiter), _face_y(c, G_in, scheme, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=bool(rates and limiter))
         if not rates:
-            levels = _by_height(levels, c, depth, limiter)
+            levels = by_height(levels, c, depth, limiter)
         elif limiter and room is not None:
             # before the energy is counted, so that the budget closes with the flows as they are
             cut = _no_more_than(room[len(rates) - 1] * area, F * on_x, G_in * on_y, down[1:-1] * levels * area)
@@ -290,7 +290,7 @@ def tendency(state, config, planet, column, *, room=None):
         force_y = climb_y
     unpaid_y = G_in * (climb_y - force_y)
 
-    heat = (removed - _to_cells(unpaid_x, unpaid_y)) / area - _by_mass(down[1:-1] * climb_z, mass)
+    heat = (removed - _to_cells(unpaid_x, unpaid_y)) / area - by_mass(down[1:-1] * climb_z, mass)
     if config.return_heat:
         rates[0] = rates[0] + heat / at.T
 

@@ -21,6 +21,8 @@ Unreleased
   ``climt_fv.dycore.cases.simple_physics``, the physics of Reed and Jablonowski
   (2012): ``SimplePhysics``, ``Mixing``, ``columns``, ``mix_wind`` and
   ``forcing``.
+* **Added** — ``climt_fv.dycore.motion.by_height`` and ``by_mass``, which the
+  box and the sphere share. They were private.
 * **Added** — ``climt_fv.dycore.acoustic``: ``frozen`` (which makes a
   ``Frozen``), ``sub_step`` (which also returns a ``Moved``) and
   ``wind_departure``, the acoustic sub-steps of the non-hydrostatic model. With
