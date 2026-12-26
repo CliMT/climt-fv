@@ -47,7 +47,6 @@ def test_the_guard_of_a_jax_run_names_the_fall_speed():
         box.run(on_jax(state), config, PARAMS, column, 8., 3, check_every=1)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("name", ("e_ref", "tau"))
 def test_evaporation_follows_the_parameters_of_the_box(name):
     """Rain has no copy of them that could stay behind."""
@@ -61,11 +60,12 @@ def test_evaporation_follows_the_parameters_of_the_box(name):
 
     value = getattr(params, name)
     step = 1e-4 * value
-    slope = (evaporation(value + step) - evaporation(value - step)) / (2 * step)
+    slope = float(evaporation(value + step) - evaporation(value - step)) / (2 * step)
     assert abs(slope) * value > 1e-3 * evaporation(value) > 0
     assert jax.grad(evaporation)(value) == pytest.approx(slope, rel=1e-5)
 
 
+@pytest.mark.slow
 def test_the_gradient_of_a_run_that_starts_without_rain_is_its_finite_difference():
     """No air is near saturation, so no rain ever forms. Slow only to compile."""
     config, column, state = start("full", (4, 4, 4), wind=2.)
