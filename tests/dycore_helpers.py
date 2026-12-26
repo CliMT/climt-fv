@@ -4,6 +4,7 @@ import numpy as np
 
 from climt_fv.dycore.config import behind
 from climt_fv.dycore.energy import balanced_heights
+from climt_fv.dycore.sources import Sources
 from climt_fv.dycore.state import Column, DycoreState
 from climt_fv.dycore.thermo import sigma
 
@@ -80,3 +81,14 @@ def rough_state(config, planet, species, hills=0., seed=0):
     else:
         w = np.zeros(config.shape)
     return DycoreState(wind, mass, entropy, water, z, w), column
+
+
+def held_source(state, seed=1):
+    """Random mass, water, momentum, energy and force on w, the same for every call."""
+    rng = np.random.default_rng(seed)
+
+    def noise(amplitude):
+        return rng.uniform(-amplitude, amplitude, state.mass.shape)
+
+    water = tuple(noise(2e-5) for _ in state.water)
+    return Sources(noise(1e-3), water, tuple(noise(1e-2) for _ in state.wind), noise(100.), noise(1e-2))

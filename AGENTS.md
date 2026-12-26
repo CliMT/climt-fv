@@ -1,9 +1,9 @@
 # AGENTS.md
 
 Rules for anyone, person or agent, who adds to climt-fv. The design behind them is §6 of
-`docs/superpowers/specs/2026-12-23-compressible-dycore-design.md`. Some things named here are not written yet
-(`climt_fv.tridiagonal`, the dycore's fast step and `estimate`); the rule says where the code goes when it is. The
-climt adapter follows [climt's AGENTS.md](https://github.com/CliMT/climt/blob/develop/AGENTS.md).
+`docs/superpowers/specs/2026-12-23-compressible-dycore-design.md`. The dycore's `estimate`, named here, is not written
+yet; the rule says where the code goes when it is. The climt adapter follows
+[climt's AGENTS.md](https://github.com/CliMT/climt/blob/develop/AGENTS.md).
 
 ## Layers and imports
 
@@ -32,7 +32,7 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 | The dycore's energy; its pressure force, balance and budgets are taken from it | `climt_fv.dycore.energy` |
 | The rule from what a process brings to rates of change | `climt_fv.dycore.sources.source_rates` |
 | Each test case (initial state, parameters, reference values) | the app's `cases` module |
-| Equation set | one tendency and fast step, with switches |
+| Equation set | one tendency and one fast step (`climt_fv.dycore.acoustic`), with switches |
 
 ## Configuration, parameters and state
 

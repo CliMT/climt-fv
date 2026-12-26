@@ -6,6 +6,7 @@ cell behind it in that direction; a positive flux goes from the cell behind into
 """
 
 import math
+import numbers
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -54,6 +55,12 @@ class DycoreConfig:
     In the layers next to the lid and the ground "monotone" keeps water from becoming negative, but not entropy or
     water from passing the largest value around: the values beyond the ends are extrapolated linearly, so an extremum
     there is not seen as one.
+
+    ``n_acoustic`` is the number of acoustic sub-steps in the last stage of a step, an even number of at least 2;
+    None is the explicit step, without sub-steps. It is for the non-hydrostatic model only. 4 is the recommended
+    number: more do not lengthen the step. ``off_centring``, from 0 to 1, weights the new against the old values in the
+    implicit vertical part of a sub-step: 0 is the trapezoidal rule and 1 backward Euler. With 0 sound grows in wind,
+    by 25 e-foldings per hour on climt's 28 layers with cells of 1 km, steps of 6 s and a wind of 60 m/s.
     """
 
     shape: tuple
@@ -63,6 +70,8 @@ class DycoreConfig:
     scalar_scheme: str = "upwind3"
     momentum_scheme: str = "upwind3"
     limiter: str | tuple = None
+    n_acoustic: int | None = None
+    off_centring: float = .1
 
     def __post_init__(self):
         shape = tuple(self.shape)
@@ -91,6 +100,19 @@ class DycoreConfig:
         if len(self.limiters) != 2 or any(name not in _LIMITERS for name in self.limiters):
             raise ValueError(f"limiter must be one of {_LIMITERS} or a pair of them, for entropy and for water, got "
                              f"{self.limiter!r}")
+        n = self.n_acoustic
+        if n is not None:
+            if isinstance(n, bool) or not isinstance(n, numbers.Integral) or n < 2 or n % 2:
+                raise ValueError(f"n_acoustic must be None (the explicit step) or an even number of at least 2 "
+                                 f"sub-steps, got {n!r}")
+            if self.hydrostatic:
+                raise ValueError(f"n_acoustic = {n} needs hydrostatic = False: sub-steps are for the non-hydrostatic "
+                                 "model; use n_acoustic=None")
+            object.__setattr__(self, "n_acoustic", int(n))
+        if not 0 <= self.off_centring <= 1:
+            raise ValueError(f"off_centring must be from 0 (trapezoidal rule) to 1 (backward Euler), got "
+                             f"{self.off_centring!r}")
+        object.__setattr__(self, "off_centring", float(self.off_centring))
 
     @property
     def limiters(self):
