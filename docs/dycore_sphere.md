@@ -79,10 +79,11 @@ assert np.allclose(totals(end, config, planet, column).tracers, totals(marked, c
 
 - **`tracer_limiter`**, "monotone" by default, "colella_sekora" or None, is the same for all tracers. Reconstruction is that of `scalar_scheme`.
 - **`tracer_positive=True`** takes no more out of a cell in a step than was there, so that no tracer falls below 0. `run` then refuses a negative one.
-- **Near the ground the default is inaccurate.** With "monotone" the air that leaves the lowest or the top layer has the mean ratio of that layer, which keeps the ratio within its range. In a smooth overturning flow, with a tracer that decays
-  upwards, the error of the lowest layer after a day was 0.060 on 10 levels and 0.035 on 20. Without limiter it was 0.020 and 0.007, and with the limiter but without that rule 0.021 and 0.007
-  ([script](superpowers/specs/evidence/2026-12-26-tracers/sphere_ends.py)).
-- **Tags that must add up** need `tracer_limiter=None`: a limiter treats each tracer by itself, so the sum of three or more tags is not that of the air.
+- **In the end layers a limiter must guess,** because nothing beyond the lid or the ground shows whether a layer is an extreme. With "monotone" these layers keep the slope of a smooth profile and lose it where the profile turns or is flat. In a
+  smooth overturning flow, with a tracer that decays upwards, the error of the lowest layer after a day is then nearly that without a limiter: 0.021 against 0.020 on 10 levels, 0.007 on 20
+  ([script](superpowers/specs/evidence/2026-12-26-tracers/sphere_ends.py)). The price is paid at sharp edges: next to the lid and the ground a random pattern of 0 and 1 left its range by up to 0.13.
+- **Tags that must add up:** a tag and the rest do so with "monotone", but three or more tags need `tracer_limiter=None`, because a limiter treats each tracer by itself. So does the cut of `tracer_positive`: with it a tag and the rest were off by up
+  to 0.07 in the same test.
 - **Compiling** one step under JAX took 38 s without tracers, 67 s with one and 73 s with 50, on a busy laptop.
 
 ## How long a step may be

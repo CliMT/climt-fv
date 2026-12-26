@@ -51,7 +51,8 @@ class SphereConfig:
     no more out of a cell than was there at its start, so that no water becomes negative.
 
     ``tracer_limiter``, one name for all, and ``tracer_positive`` are for the passive tracers, which take
-    ``scalar_scheme`` too. With "monotone" what leaves the top or the lowest layer has the mean of that layer. With
+    ``scalar_scheme`` too. With "monotone" the top and the lowest layer keep their slope only where the profile
+    goes on beside them (``config.tracer_levels``), so that beside sharp edges a tracer can leave its range there. With
     ``tracer_positive`` no tracer falls below 0: a step takes no more out of a cell than was there."""
 
     levels: int

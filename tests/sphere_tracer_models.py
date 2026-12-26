@@ -8,8 +8,9 @@ from tests import dycore_sphere_helpers, sphere_helpers
 from tests.tracer_promises import Model
 
 
-def _model(module, state, air, config, *rest):
-    """``rest`` are the arguments of ``step`` between the configuration and the time step, and those after it."""
+def _model(module, state, air, config, *rest, **about):
+    """``rest`` are the arguments of ``step`` between the configuration and the time step, and those after it;
+    ``about`` goes to ``Model``."""
     planet, before, after = rest
     dt = float(module.max_stable_dt(state, config, planet, *before))
     area = (module.rows_of if module is hydrostatic else module._rows)(config, planet).area
@@ -21,7 +22,7 @@ def _model(module, state, air, config, *rest):
     def run(state, steps=2):
         return module.run(state, config, planet, *before, dt, steps, **({"ground": after[0]} if after else {}))
 
-    return Model(state, air, area, step), run
+    return Model(state, air, area, step, **about), run
 
 
 @functools.lru_cache
@@ -32,8 +33,9 @@ def with_options(config, limiter, positive):
 
 
 def hydrostatic_model(wind=30., **options):
-    config, state, column = dycore_sphere_helpers.random_state(5, 8, 12, water=1, wind=wind, **options)
-    return _model(hydrostatic, state, lambda s: s.mass, config, dycore_sphere_helpers.PLANET, (column,), ())
+    config, state, column = dycore_sphere_helpers.random_state(6, 8, 12, water=1, wind=wind, **options)
+    return _model(hydrostatic, state, lambda s: s.mass, config, dycore_sphere_helpers.PLANET, (column,), (),
+                  tapered_ends=True)
 
 
 def shallow_model(wind=30., **options):
