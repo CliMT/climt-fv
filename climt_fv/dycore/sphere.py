@@ -18,11 +18,11 @@ import numpy as np
 
 from .. import angular_momentum as am
 from .. import driver
+from .. import latlon_transport as latlon
 from .._xp import namespace
 from ..grids import LatLonGrid
 from ..integrate import ws_rk3
-from ..reconstruct import HALO
-from .config import _LIMITERS, _SCHEMES, _edges, _upwind, layer_mean, level_value, with_ends
+from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, with_ends
 from .model import _text
 from .motion import by_height, by_mass
 from .thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
@@ -238,38 +238,6 @@ def _to_cells(x, y):
     return .5 * (x + _east(x) + y[..., 1:, :] + y[..., :-1, :])
 
 
-def _face_x(c, F, scheme, limiter):
-    xp = namespace(c, F)
-    left, right = _edges(xp.concatenate([c[..., -HALO:], c, c[..., :HALO]], axis=-1), scheme, limiter)
-    return _upwind(_west(right), left, F)
-
-
-def _face_y(c, G, scheme, limiter):
-    """c on the row edges between the poles. Beyond a pole a row goes on half way around the globe."""
-    xp = namespace(c, G)
-    over = xp.roll(c, c.shape[-1] // 2, -1)
-    padded = xp.concatenate([over[..., :HALO, :][..., ::-1, :], c, over[..., -HALO:, :][..., ::-1, :]], axis=-2)
-    left, right = [xp.swapaxes(q, -1, -2) for q in _edges(xp.swapaxes(padded, -1, -2), scheme, limiter)]
-    return _upwind(right[..., :-1, :], left[..., 1:, :], G)
-
-
-def _no_more_than(room, x, y, down):
-    """Factors in [0, 1] for the flows of a tracer on the west faces, the row edges between the poles and the interfaces
-    between layers, so that no cell loses more than ``room``. Each flow is scaled by the cell it leaves (Skamarock 2006;
-    ``climt_fv.positivity`` for a plain grid). All in kg/s."""
-    xp = namespace(room, x, y, down)
-    wide, deep = am.with_zeros(y), with_ends(down)
-    out = (xp.maximum(_east(x), 0) - xp.minimum(x, 0)
-           + xp.maximum(wide[..., 1:, :], 0) - xp.minimum(wide[..., :-1, :], 0)
-           + xp.maximum(deep[1:], 0) - xp.minimum(deep[:-1], 0))
-    room = xp.maximum(room, 0)      # also for ``short``: a cell that nothing leaves must not be short of anything
-    short = out > room
-    # a hair less than all of it, so that rounding does not leave less than nothing
-    share = xp.where(short, (1 - 1e-14) * room / xp.where(short, out, 1.), 1.)
-    return (xp.where(x > 0, _west(share), share), xp.where(y > 0, share[..., :-1, :], share[..., 1:, :]),
-            xp.where(down > 0, share[:-1], share[1:]))
-
-
 # ------------------------------------------------------------------ motion
 
 
@@ -310,18 +278,18 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
     slopes = (at.T, *(g - g_dry for g, _ in zip(g_water, state.water)))
     for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes)):     # 0 is entropy
         c, limiter = total / mass, config.limiters[n > 0]
-        on_x, on_y = _face_x(c, F, scheme, limiter), _face_y(c, G_in, scheme, limiter)
+        on_x, on_y = latlon.face_x(c, F, scheme, limiter), latlon.face_y(c, G, scheme, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
         if n == 0:
             levels = by_height(levels, c, depth, limiter)
         elif limiter is not None and room is not None:
             # before the energy is counted, so that the budget closes with the flows as they are
-            cut = _no_more_than(room[n - 1] * area, F * on_x, G_in * on_y, down[1:-1] * levels * area)
+            cut = latlon.no_more_than(room[n - 1] * area, F * on_x, G * on_y, down[1:-1] * levels * area)
             on_x, on_y, levels = on_x * cut[0], on_y * cut[1], levels * cut[2]
         climb_x = climb_x + on_x * (slope - _west(slope))
-        climb_y = climb_y + on_y * _north(slope)
+        climb_y = climb_y + on_y[..., 1:-1, :] * _north(slope)
         climb_z = climb_z + levels * (slope[1:] - slope[:-1])
-        across = am.outflow(F * on_x, am.with_zeros(G_in * on_y)) / area
+        across = am.outflow(F * on_x, G * on_y) / area
         sinking = with_ends(down[1:-1] * levels)
         rates.append(-across - (sinking[1:] - sinking[:-1]))
 

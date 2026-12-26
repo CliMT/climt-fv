@@ -5,6 +5,15 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.latlon_transport``: ``face_x``, ``face_y`` and
+  ``no_more_than``, the faces of a scalar on a latitude-longitude grid with flow
+  across the poles, and the bound that lets no cell lose more than it holds.
+  They were private in ``climt_fv.dycore.sphere``. The gradient of the bound is
+  now finite where hardly anything is left.
+* **Changed** — ``climt_fv.dycore.cases.simple_physics.forcing`` mixes a
+  condensate through the boundary layer, as it does vapour, but without a flux
+  at the ground; before, it passed it on unmixed. New: ``mix_amount`` and
+  ``Mixing.heat``.
 * **Added** — ``climt_fv.dycore.sphere`` (experimental), the hydrostatic model
   on a rotating sphere with ground: ``SphereConfig``, ``SphereState``,
   ``SphereColumn``, ``Air``, ``Report``, ``Totals``, ``from_winds``, ``winds``,

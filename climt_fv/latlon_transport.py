@@ -1,0 +1,62 @@
+"""Transport of a scalar on a latitude-longitude grid that reaches from pole to pole, with flow across the poles.
+
+The transport of ``climt_fv.transport`` ends at the poles. Here a row goes on beyond a pole half way around the globe,
+so the faces next to a pole keep their order; the number of columns must be even. The mass fluxes are the caller's, as
+``climt_fv.angular_momentum.mass_fluxes`` gives them: eastward through the west faces, (..., rows, columns), and
+northward through all row edges, 0 at the poles, (..., rows + 1, columns).
+"""
+
+from climt_fv._xp import namespace
+from climt_fv.flux import upwind_value
+from climt_fv.limiters import apply_limiter
+from climt_fv.reconstruct import HALO, edge_pairs
+
+# An outflow below this, in the caller's units, counts as nothing: the slope of 1/outflow would overflow near 1e-154.
+_NOTHING = 1e-100
+
+
+def _value(padded, flux, scheme, limiter, axis):
+    left, right = edge_pairs(padded, scheme, axis=axis)
+    left, right = apply_limiter(padded, left, right, limiter, axis=axis)
+    return upwind_value(left, right, flux, axis=axis, periodic=axis == -1)
+
+
+def face_x(c, flux, scheme, limiter=None):
+    """c on the west faces, upwinded by the sign of ``flux``. ``scheme`` is one of ``reconstruct.SCHEMES`` except
+    "weno5js" and ``limiter`` a name of ``limiters.apply_limiter``."""
+    xp = namespace(c, flux)
+    return _value(xp.concatenate([c[..., -HALO:], c, c[..., :HALO]], axis=-1), flux, scheme, limiter, -1)
+
+
+def face_y(c, flux, scheme, limiter=None):
+    """c on all row edges, upwinded by the sign of ``flux``; 0 at the poles, through which nothing flows."""
+    xp = namespace(c, flux)
+    over = xp.roll(c, c.shape[-1] // 2, -1)
+    padded = xp.concatenate([over[..., :HALO, :][..., ::-1, :], c, over[..., -HALO:, :][..., ::-1, :]], axis=-2)
+    return _value(padded, flux, scheme, limiter, -2)
+
+
+def no_more_than(room, x, y, down=None):
+    """Factors in [0, 1] for the flows of a tracer so that no cell loses more than ``room``: one array for the flows
+    ``x`` through the west faces, one for ``y`` through all row edges and, if there are levels, one for ``down`` through
+    the interfaces between them, positive towards the next level.
+
+    Flows and ``room`` have the same unit, such as kg/s. Each flow is scaled by the cell it leaves (Skamarock 2006;
+    ``climt_fv.positivity`` for a plain grid), so what one cell loses another still gains. A cell with less than nothing
+    gives nothing."""
+    xp = namespace(room, x, y, down)
+    out = (xp.maximum(xp.roll(x, -1, -1), 0) - xp.minimum(x, 0)
+           + xp.maximum(y[..., 1:, :], 0) - xp.minimum(y[..., :-1, :], 0))
+    if down is not None:
+        ends = xp.zeros_like(room[:1])
+        deep = xp.concatenate([ends, down, ends])
+        out = out + (xp.maximum(deep[1:], 0) - xp.minimum(deep[:-1], 0))
+    room = xp.maximum(room, 0)      # also for ``short``: a cell that nothing leaves must not be short of anything
+    short = out > room
+    some = short & (out > _NOTHING)
+    # a hair less than all of it, so that rounding does not leave less than nothing
+    share = xp.where(some, (1 - 1e-14) * room / xp.where(some, out, 1.), xp.where(short, 0., 1.))
+    pole = xp.ones_like(share[..., :1, :])
+    factors = (xp.where(x > 0, xp.roll(share, 1, -1), share),
+               xp.where(y > 0, xp.concatenate([pole, share], axis=-2), xp.concatenate([share, pole], axis=-2)))
+    return factors if down is None else (*factors, xp.where(down > 0, share[:-1], share[1:]))
