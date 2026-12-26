@@ -23,7 +23,8 @@ Imports point down only: apps use models and core, models use core.
   Boussinesq convection between two plates, dry or with rain, hydrostatic or not, with closed budgets of heat, water and
   energy; [its page](docs/benard_hierarchy.md) reports what each face scheme dissipates. `climt_fv.dycore` (experimental)
   solves the compressible equations for moist air in a box without rotation, hydrostatic or not, with explicit steps or
-  with acoustic sub-steps; [its page](docs/dycore_box.md) says how to use it. The sphere is
+  with acoustic sub-steps; [its page](docs/dycore_box.md) says how to use it. `climt_fv.dycore.sphere` is a hydrostatic
+  dynamical core on the sphere ([its page](docs/dycore_sphere.md)). The non-hydrostatic sphere is
   [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet; the
   [equations](docs/dycore_equations.md) are derived and checked with sympy.
 

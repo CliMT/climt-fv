@@ -29,6 +29,7 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |
 | Planet constants, passed in, never imported as literals | `climt_fv.planet` |
+| The hydrostatic column on the sphere: exchange between layers, heat that closes the energy | `climt_fv.dycore.sphere` |
 | The dycore's energy; its pressure force, balance and budgets are taken from it | `climt_fv.dycore.energy` |
 | The rule from what a process brings to rates of change | `climt_fv.dycore.sources.source_rates` |
 | Each test case (initial state, parameters, reference values) | the app's `cases` module |
