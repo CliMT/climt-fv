@@ -149,9 +149,16 @@ Unreleased
   ``jax.grad`` with respect to the parameters works. ``budget`` returns the
   heat, water and energy that the ledger leaves unexplained, and Nusselt
   numbers, in moist air those of b + gamma q.
+* **Changed** — ``climt_fv.benard.max_stable_dt`` and ``run`` refuse infinite
+  parameters by name, but for ``tau``, with which it never rains.
 * **Added** — ``climt_fv.benard.cases``: ``rolls``, ``box`` and ``rainy``,
   two-dimensional moist convection, and ``REFERENCES``, growth rates, critical
   Rayleigh numbers and Nusselt numbers, each a ``Reference`` with its source.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` runs the
+  compressible box of ``cases.pauluis_held`` for days of model time, in blocks
+  after which it keeps the whole state, so that a run can stop and go on. Each
+  block gives a line with the heat fluxes, the entropy budget and the gaps, and
+  ``--table`` prints their means.
 * **Added** — ``scripts/experiments/benard_stress_test.py`` runs dry or rainy
   convection with a scheme, hydrostatic or not, and prints a table of the
   kinetic energy that each scheme takes out (in z, and in x and y), the winds,
@@ -243,6 +250,50 @@ Unreleased
 * **Fixed** — ``climt_fv.flux.upwind_flux`` with one cell on a bounded axis
   returns its two faces, which carry nothing. It returned an empty array, and
   so did ``mol_tendency``. Results for two or more cells are the same.
+* **Added** — ``--rung box-dry|box-dilute|box-full`` of
+  ``scripts/experiments/benard_stress_test.py`` runs the compressible Bénard
+  box with a scheme, hydrostatic or not, from a state spun up once per rung and
+  model (``--spin-up``), and ``--table`` prints the heat that the scheme
+  returns, its mixing of vapour and rain in the entropy budget, and the gaps of
+  the budgets. ``docs/benard_hierarchy.md`` has the 30 runs and says how to run
+  the box: "upwind5" returns least heat in five of the six cases, and
+  "centred2" destroys entropy.
+* **Added** — the compressible Bénard box takes the dycore's acoustic sub-steps
+  (``n_acoustic``) over a slab or a fixed ground, and refuses them between
+  plates, where they are unstable with conduction and viscosity.
+* **Added** — ``climt_fv.benard.physics``, the processes in the air of the
+  compressible Bénard box: ``BoxParams``, ``air_planet``,
+  ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and
+  ``evaporation_rate``, and ``in_air``, which gives the sources of radiation,
+  condensation, evaporating and falling rain. Its fitted constants are
+  ``FALL_SPEED``, ``FALL_CONTENT``, ``FALL_DENSITY``, ``MIN_CONTENT``,
+  ``EVAPORATION``, ``EVAPORATION_CONTENT``, ``EVAPORATION_DENSITY``,
+  ``DROP_LATENT_HEAT``, ``DROP_CONDUCTIVITY``, ``FULLER``,
+  ``FULLER_EXPONENT``, ``FULLER_VOLUMES``, ``FULLER_MOLAR_MASSES`` and
+  ``FULLER_PRESSURE``.
+* **Added** — the ground below ``climt_fv.benard.physics``: ``Slab`` with
+  ``slab_at`` and ``slab_temperature``, and ``physics``, which adds sensible
+  heat, friction and evaporation over a slab, a fixed ground or (dry air only)
+  plates to the processes in the air, and returns ``Ground``, what crosses the
+  ground and the lid.
+* **Added** — ``climt_fv.dycore`` exports ``ahead``, ``behind`` and the module
+  ``energy``.
+* **Added** — ``climt_fv.benard.box``, the compressible Bénard box: ``BoxConfig``,
+  ``BoxState``, ``Ledger``, ``step``, ``run``, ``max_stable_dt`` and ``budget``.
+  ``climt_fv.benard`` exports the module ``box`` and ``BoxParams``.
+* **Added** — ``climt_fv.benard.entropy``, the entropy budget of the
+  compressible Bénard box for dry and "full" air: ``total``, ``terms`` and
+  ``Entropy``, what each process brings from outside and what it produces.
+  ``BoxConfig(entropy=True)`` adds their time integrals to the ledger and
+  ``entropy`` to ``box.budget``; ``box.zero_ledger`` gives the ledger to start
+  from. ``climt_fv.benard`` exports the module ``entropy``.
+* **Added** — cases of the compressible Bénard box in
+  ``climt_fv.benard.cases``: ``compressible_box``, convection over a slab or a
+  fixed ground in dry, dilute or "full" air; ``thin_layer``, dry rolls between
+  plates that approach the Boussinesq ones, with
+  ``superadiabatic_nusselt``; and ``pauluis_held``, the equilibrium of Pauluis
+  and Held (2002). ``box.run`` and ``box.max_stable_dt`` refuse plates without
+  a ``viscosity``, ``prandtl`` and ``t_lid`` above 0.
 
 0.2.0
 -----

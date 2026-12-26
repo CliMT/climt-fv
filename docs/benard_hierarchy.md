@@ -1,10 +1,15 @@
-# What a face scheme takes from convection between plates
+# What a face scheme takes from convection
 
-climt-fv moves winds and scalars with a choice of face values. This page measures what each choice takes out of the kinetic energy of convection
-between two plates, in dry air and with rain, hydrostatic and not (`climt_fv.benard`). It needs no reference solution: the budgets of the model
-are exact, so the scheme's part is computed like any other term.
+climt-fv moves winds and scalars with a choice of face values. This page measures what each choice takes out of the kinetic energy of convection,
+in dry air and with rain, hydrostatic and not (`climt_fv.benard`). There are two models: Boussinesq air between two plates (sections 1 to 6), and
+compressible air over a warm slab, whose vapour and rain may have weight ([section 7](#7-the-compressible-box)). No reference solution is needed:
+the budgets of the models are exact, so the scheme's part is computed like any other term.
 
-**The answer.** Kinetic energy taken out by the scheme, in % of what viscosity takes out, on 24 levels. In brackets the range of the averages
+**The answer.** `upwind5` takes least of the upwind-biased schemes, in all four columns between the plates and in five of the six cases of the
+compressible box. The order of the others does not carry over from one model to the other. In the box these schemes end up taking nearly the same
+amount. What differs is how much wind they leave, and `upwind5` leaves most (measured in one case).
+
+Between the plates: kinetic energy taken out by the scheme, in % of what viscosity takes out, on 24 levels. In brackets the range of the averages
 over half of the time. A negative number means that the scheme puts energy in.
 
 | scheme | dry, full | dry, hydrostatic | dilute, full | dilute, hydrostatic |
@@ -19,7 +24,7 @@ over half of the time. A negative number means that the scheme puts energy in.
 "Dilute" is moist air whose vapour has no weight and whose rain leaves at once. The dilute columns average three runs from different initial
 noise, except `centred2`, which has one; the dry ones hold one run each. Section 6 has every run.
 
-**The picture.** The share of a scheme is a product:
+**The picture between the plates.** The share of a scheme is a product:
 
     scheme / friction = (wind speed × cell size / viscosity) × (a number set by the pattern of the wind on the grid)
 
@@ -404,14 +409,200 @@ and 32 levels.
 | dilute | hydrostatic | weno5z | 24 | 1 | +0.0149 | +0.0139, +0.0158 | 2.352 | – | – | +0.0103, +0.0049 | 0.018, 0, 0.0295 | 1.74e-04, 1.51e-04 | +8.0e-05, +2.7e-05 | 2e-16 | 7e-16 | 0.051 | 0.0233 | 0 | 28 |
 | dilute | hydrostatic | weno5z | 24 | 2 | +0.0142 | +0.0147, +0.0137 | 2.363 | – | – | +0.0104, +0.0033 | 0.0184, 0, 0.0276 | 1.62e-04, 1.75e-04 | +1.5e-04, +5.0e-05 | -1e-16 | 3e-16 | 0.051 | 0.0233 | 0 | 23 |
 
-## 7. What is not shown
+## 7. The compressible box
 
-- **Convergence with resolution.** Everything is on 24 levels. The shares belong to that grid, not to the schemes alone.
-- **High Rayleigh number.** Nothing here goes beyond Ra = 4×10⁶, where viscosity still takes four times as much as `upwind3`.
-- **Significance of small differences.** In dry air there is one run per entry, averaged over 40 time units, and its two halves are not
+`climt_fv.benard.box` runs convection on the equations of [the dycore](dycore_box.md): a doubly periodic box of air over a slab that gives it heat
+and water, cooled towards 200 K. **It has no viscosity.** What takes kinetic energy out is the scheme, the drag of the ground and falling rain. The
+dycore gives the scheme's part back to the air as heat, and the ledger counts it: the *returned heat*, in W/m².
+
+**The answer.** *Measured*, one run per entry, means over 4 h:
+
+| returned heat (W/m²) | dry, full | dry, hydrostatic | dilute, full | dilute, hydrostatic | with weight, full | with weight, hydrostatic |
+|---|---|---|---|---|---|---|
+| centred2 | 0.3 | 0.3 | 0.1 | −0.1 | 0.1 | 0.2 |
+| upwind5 | 304 | **282** | **309** | **180** | **298** | **175** |
+| weno5z | 313 | 293 | 324 | 197 | 317 | 183 |
+| upwind3 | 309 | 288 | 315 | 192 | 306 | 184 |
+| upwind3, monotone entropy and water | **297** | 289 | 314 | 207 | 304 | 190 |
+
+As above, "full" and "hydrostatic" name the model. "Dilute" is vapour without weight, whose rain leaves at once; "with weight" is vapour and rain
+that weigh, with rain that falls and evaporates (`kind="full"` in the code). Bold is the least without `centred2`.
+
+- `upwind5` returns least in five cases, by 5 to 12 W/m². There both halves of its average lie below both halves of every other scheme, but one run
+  per entry does not make the order certain. In the sixth, dry air in the full model, `upwind3` with the limiter returns 6 W/m² less.
+- The gaps are small: the scheme that returns most returns 3 to 9 % more than `upwind5`, and 15 % in dilute hydrostatic air.
+- `centred2` returns nothing. That is no merit: its largest w is 70 m/s, against 28 to 38 m/s with the others, and it needed half the step in four
+  of the six cases.
+
+**Why the gaps are small: the convection sets the returned heat, and the scheme sets how much wind is left** (*mechanism*, tested below). The
+kinetic energy of the box changes by (*identity*)
+
+    d/dt kinetic energy = work done on the winds − returned heat − what the ground and falling rain take
+
+So once the winds have settled, the returned heat is the work less the other two. It can differ between schemes only as far as these do. Two tests:
+
+- *One flow, every scheme.* From one and the same state, `upwind5` would take 0.57 to 0.65 of what `upwind3` takes, and `weno5z` 1.27 to 1.43, over
+  the six cases. In their own flows, 2 to 6 h later, these are 0.94 to 0.98 and 0.99 to 1.04.
+- *Every scheme in its own flow,* with weight, hydrostatic, last half hour of 1 h from the same state. `centred2` takes
+  nothing, and the energy of its winds (u and v; the hydrostatic model leaves w out) grows by what the other schemes return:
+
+| | kinetic energy (kJ/m²) | its growth (W/m²) | returned heat (W/m²) |
+|---|---|---|---|
+| centred2 | 597 | 175 | 1 |
+| upwind5 | 85 | 2 | 174 |
+| upwind3, monotone entropy and water | 75 | 0 | 181 |
+| upwind3 | 72 | −5 | 184 |
+| weno5z | 57 | 7 | 172 |
+
+So to compare how strongly schemes damp in the box, compare the winds they leave, or let them act on one flow; the returned heat hardly tells them
+apart. The second test was made in this one case. That the other cases work in the same way is a *conjecture*, which the first test supports.
+
+**Against the plates.** The two tables measure different things. Between the plates viscosity takes most of the energy, and the table gives the
+scheme's share. In the box the scheme takes most: in the spun-up dry states and those with weight, the drag of the ground takes only 7 to 12 W/m²
+(what falling rain takes was not measured). So only the order can be compared:
+
+- `upwind5` least: in both models, dry and moist, hydrostatic or not, but for the one case above.
+- The most: `weno5z` in dry hydrostatic air, in both. In the full model, dry or with rain, it is `upwind3` between the plates and `weno5z` in the
+  box; in hydrostatic air with rain it is `weno5z` between the plates and `upwind3` with the limiter in the box.
+
+### Mixing of vapour and rain
+
+A scheme also changes the entropy of the air when it moves vapour and rain. In dry air this part is zero, because the scheme carries the entropy of
+dry air itself (*identity*), and for dilute air there is no entropy budget. With weight, *measured*, as production × 300 K in W/m². Negative means
+that entropy is destroyed. The budget takes the logarithm of the vapour's share of the molecules, with a floor of 10⁻²⁰ under it. The last four
+columns are the short hydrostatic runs of the table above, with that floor and with others:
+
+| | full | hydrostatic | short run, floor 10⁻³⁰ | 10⁻²⁰ | 10⁻¹⁰ | 10⁻⁶ |
+|---|---|---|---|---|---|---|
+| centred2 | −1412 | −2242 | −3192 | −1980 | −768 | −283 |
+| upwind5 | 14 | −107 | −186 | −70 | 46 | 93 |
+| upwind3 | 67 | 45 | −3 | 59 | 120 | 145 |
+| weno5z | 141 | 187 | 194 | 195 | 196 | 197 |
+| upwind3, monotone entropy and water | 155 | 205 | 214 | 214 | 214 | 214 |
+
+- **`centred2` destroys entropy** in both models, far more than its returned heat makes, and in the short run with every floor. How much depends on
+  the floor. The second law forbids it.
+- **For `upwind5` in both models, and for `upwind3` in hydrostatic air, the sign is not established.** Transport can leave the vapour at zero or
+  slightly below, and there the floor, a number without physical meaning, stands in for it. In hydrostatic air it changes the sign, as the table
+  shows. In the full model a short run of `upwind5` gives 18, 51, 84 and 97 with the four floors, so the 14 of the long run
+  rests on the floor as well.
+- **The evaporation of rain depends on the floor too,** in the opposite sense: 292 to 93 in a short hydrostatic run of `upwind5`, from the lowest
+  floor to the highest. So does the column "scheme's share" below: in that short run it goes from 2 to 16 %. With vapour, compare shares only
+  between the two schemes of the next point.
+- With the monotone limiter the vapour stays above zero, and with `weno5z` nearly everywhere, so their values do not depend on the floor. These two
+  mix most.
+
+### What the runs are, and are not
+
+The box is 32 km wide and 8 km deep, on 16 × 24 × 24 cells. Each case starts from one state, spun up for 18 h with `upwind3`. A run takes 2 h with
+its own scheme and then averages over 4 h.
+
+- **This is not an equilibrium.** Without `centred2`: radiation takes 9.7 to 10.0 kW/m² (dry 6.7), about a hundred times more than on Earth. The
+  ground gives 9.0 to 9.4 kW/m² (dry 6.4 to 6.5), 93 to 96 % of that, and the air loses the rest, 0.2 to 0.7 kW/m². What the ground gives comes out
+  of the slab, which nothing heats: it cools by 0.2 to 0.3 K per hour. So only the air is near a balance, and air and slab cool together.
+- **One run per entry, one grid, a small box.** The two halves of a run differ by up to 7 W/m² in returned heat. Another start could change more.
+- **The budgets close.** The energy that the time step leaves unexplained is at most 0.07 W/m², and 2.1 W/m² with `centred2`, where half the step
+  divides it by 5 to 9. Mass is kept to 1.4×10⁻¹¹ kg/m².
+- **The code has changed since.** The table was made at commits `d100d61` and `75ff6ef`, before the dycore's exchange of mass between layers was
+  changed (pull request 17). Five runs were repeated after it, at `be81f26`: `upwind3` in dry air and with weight, in both models, and `upwind5` with
+  weight, hydrostatic. Returned heat differs by at most 1.6 W/m² and mixing × 300 K by at most 3.6 W/m², less than two halves of one run can differ
+  (6.7 and 10.9).
+
+### How to run the box
+
+`cases.compressible_box` returns the configuration, the parameters, the dycore's `Column` and a state. Level 0 is at the **top** here, and the
+functions are those of the module `box`, not the Boussinesq ones of the same names:
+
+```python
+from climt_fv.benard import box
+
+config, params, column, start = cases.compressible_box("full", cells=(8, 8, 8), width=16e3, scheme="upwind5")
+steps = int(np.ceil(120. / box.max_stable_dt(start, config, params, column)))
+end = box.run(start, config, params, column, 120. / steps, steps).state          # two minutes
+gaps = box.budget(start, end, config, params, column, 120.)
+
+cooling = -end.ledger.radiation / 120.
+print(f"radiation takes {cooling:.0f} W/m2, the scheme returns {end.ledger.returned / 120.:.1f} W/m2, "
+      f"the energy budget misses {gaps['energy']:.2f} W/m2")
+for process, produced in end.ledger.entropy.production.items():
+    print(f"{process:>24}: {300. * produced / 120.:+.2f} W/m2")                  # production of entropy x 300 K
+assert abs(gaps["energy"]) < 1e-4 * cooling
+assert abs(gaps["mass"]) < 1e-9 and abs(gaps["water"]) < 1e-9
+```
+
+For longer runs, turn the state into JAX arrays, `jax.tree.map(jax.numpy.asarray, start)`, with 64-bit numbers switched on; `box.run` then compiles
+the steps. `hydrostatic=True` chooses the other model and allows steps more than twice as long. So do the acoustic sub-steps of
+[the dycore](dycore_box.md#how-long-a-step-may-be) without hydrostatic balance: replace `config.dycore` by one with `n_acoustic=4`. They remove a
+little energy, which `box.budget` then shows. Plates refuse them.
+
+**Which kind of air.** `"dry"`; `"dilute"`, to compare with models whose vapour has no weight; `"full"` otherwise. Dilute air is checked against
+"full" air over 300 s from the same start, with less vapour than here (saturation pressures at 300 K of 250 and 1000 Pa; the default is 3533).
+From a lapse rate of 6.5 K/km, the default, their temperatures differ in proportion to the vapour, by 4.9 K per unit of its mass fraction. From
+9 K/km the difference grows faster than the vapour and misses the test's bar, for a reason that is not known
+([issue 21](https://github.com/CliMT/climt-fv/issues/21)). So do not count on dilute air in strongly unstable starts.
+
+**The table.** One line is one call. The first call of a case makes the spun-up state, or `--spin-up` alone does:
+
+```bash
+PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --rung RUNG --scheme SCHEME [--limiter monotone] [--hydrostatic]
+PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --table
+```
+
+RUNG is `box-dry`, `box-dilute` or `box-full`. A run took 8 minutes to 2.5 hours on the efficiency cores of a busy laptop. The two tests
+above and the floors are [`scheme_or_flow.py` and `floors.py`](superpowers/specs/evidence/2026-12-26-benard-box-schemes/README.md).
+
+### Every run of the box
+
+"Full" in the first column is vapour and rain with weight, and in the second the model that is not hydrostatic. Brackets hold the two halves. Rain is
+given as latent heat. "Change of energy" is that of air and slab. The scheme's share is that of its returned heat and mixing in all entropy
+produced. The largest w is that of a snapshot every 200 s; the hydrostatic state holds none. The gaps are what the budgets leave unexplained, for
+the energy over 200 s after the average, with the step dt and with dt/2. A restart halves the step.
+
+| rung | model | scheme | cells | heat from the ground (W/m2) | rain (W/m2) | returned heat (W/m2) | change of energy (W/m2) | scheme: mixing x 300 K (W/m2) | scheme's share (1) | largest w (m/s) | energy gap at dt, dt/2 (W/m2) | entropy gap x 300 K (W/m2) | mass gap (kg/m2) | most negative vapour (1) | negative vapour mass (kg/m2) | dt (s) | restarts | seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dry | full | centred2 | 16x24x24 | 6581.8 (6605.6, 6558.0) | 0.0 (0.0, 0.0) | +0.26 (+0.15, +0.37) | -6643.7 (-6692.7, -6594.6) | -0.00 (-0.00, +0.00) | -0.001 (-0.001, -0.002) | 71.1 | -2.0e-01, -2.3e-02 | +4.4e-05 | +8e-12 | – | – | 0.355 | 1 | 3368 |
+| dry | full | upwind3 | 16x24x24 | 6450.6 (6462.4, 6438.8) | 0.0 (0.0, 0.0) | +308.92 (+309.28, +308.55) | -6705.9 (-6748.3, -6663.5) | -0.00 (-0.00, -0.00) | +0.245 (+0.244, +0.245) | 28.7 | -3.6e-03, -1.8e-03 | -1.9e-03 | +3e-12 | – | – | 0.709 | 0 | 2894 |
+| dry | full | upwind3 monotone | 16x24x24 | 6398.2 (6408.2, 6388.1) | 0.0 (0.0, 0.0) | +297.48 (+297.62, +297.33) | -6681.1 (-6728.0, -6634.2) | -0.00 (-0.00, -0.00) | +0.241 (+0.240, +0.242) | 28.4 | -5.6e-04, -2.8e-04 | -3.7e-04 | -9e-12 | – | – | 0.709 | 0 | 3823 |
+| dry | full | upwind5 | 16x24x24 | 6468.1 (6480.9, 6455.2) | 0.0 (0.0, 0.0) | +303.52 (+303.19, +303.85) | -6714.9 (-6756.1, -6673.8) | +0.00 (+0.00, -0.00) | +0.240 (+0.239, +0.241) | 33.0 | +3.4e-03, +1.8e-03 | -2.0e-03 | +3e-12 | – | – | 0.709 | 0 | 8405 |
+| dry | full | weno5z | 16x24x24 | 6419.0 (6430.5, 6407.6) | 0.0 (0.0, 0.0) | +313.21 (+313.20, +313.22) | -6689.7 (-6734.3, -6645.1) | +0.00 (+0.00, +0.00) | +0.249 (+0.248, +0.250) | 29.0 | -1.3e-03, -6.7e-04 | -1.4e-03 | -7e-12 | – | – | 0.709 | 0 | 7825 |
+| dry | hydrostatic | centred2 | 16x24x24 | 6594.5 (6606.8, 6582.1) | 0.0 (0.0, 0.0) | +0.27 (+0.32, +0.22) | -6660.2 (-6701.5, -6619.0) | +0.00 (+0.00, -0.00) | +0.000 (+0.000, +0.000) | – | -2.1e+00, -2.3e-01 | +2.7e-04 | -6e-12 | – | – | 0.962 | 1 | 2340 |
+| dry | hydrostatic | upwind3 | 16x24x24 | 6441.7 (6448.9, 6434.5) | 0.0 (0.0, 0.0) | +287.72 (+287.69, +287.75) | -6693.7 (-6735.3, -6652.2) | -0.00 (-0.00, -0.00) | +0.236 (+0.236, +0.237) | – | +3.2e-03, +2.2e-03 | -1.7e-02 | +3e-12 | – | – | 1.923 | 0 | 4485 |
+| dry | hydrostatic | upwind3 monotone | 16x24x24 | 6409.6 (6414.9, 6404.2) | 0.0 (0.0, 0.0) | +288.99 (+288.74, +289.25) | -6677.0 (-6721.0, -6633.0) | +0.00 (+0.00, +0.00) | +0.238 (+0.238, +0.239) | – | +2.9e-04, +5.8e-04 | -1.8e-02 | -3e-12 | – | – | 1.923 | 0 | 731 |
+| dry | hydrostatic | upwind5 | 16x24x24 | 6469.1 (6478.1, 6460.1) | 0.0 (0.0, 0.0) | +282.10 (+282.80, +281.40) | -6707.4 (-6746.7, -6668.1) | +0.00 (+0.00, +0.00) | +0.232 (+0.232, +0.232) | – | -1.5e-02, -5.3e-03 | -3.6e-02 | -1e-11 | – | – | 1.923 | 0 | 849 |
+| dry | hydrostatic | weno5z | 16x24x24 | 6423.2 (6428.3, 6418.2) | 0.0 (0.0, 0.0) | +292.70 (+293.63, +291.77) | -6684.5 (-6727.6, -6641.5) | +0.00 (+0.00, +0.00) | +0.239 (+0.239, +0.239) | – | -6.2e-04, +9.7e-05 | -2.4e-02 | -3e-12 | – | – | 1.923 | 0 | 903 |
+| dilute | full | centred2 | 16x24x24 | 9291.7 (9376.6, 9206.7) | 4748.7 (4835.3, 4662.1) | +0.14 (+0.30, -0.01) | -9767.2 (-9873.6, -9660.8) | – | – | 70.0 | -2.8e-01, -4.5e-02 | – | +9e-13 | -1.6e-03 | -2.3e-01 | 0.358 | 1 | 9176 |
+| dilute | full | upwind3 | 16x24x24 | 9061.1 (9130.8, 8991.4) | 4596.5 (4691.9, 4501.2) | +314.70 (+313.48, +315.91) | -9750.4 (-9860.4, -9640.4) | – | – | 32.2 | -4.0e-03, -2.0e-03 | – | -1e-11 | -5.7e-04 | -1.5e-02 | 0.717 | 0 | 1706 |
+| dilute | full | upwind3 monotone | 16x24x24 | 9000.9 (9070.1, 8931.8) | 4571.9 (4650.8, 4493.0) | +313.91 (+313.79, +314.04) | -9714.8 (-9827.9, -9601.8) | – | – | 34.2 | -3.3e-03, -1.6e-03 | – | +6e-12 | 0.0e+00 | 0.0e+00 | 0.717 | 0 | 1969 |
+| dilute | full | upwind5 | 16x24x24 | 9100.2 (9172.6, 9027.9) | 4621.7 (4717.8, 4525.6) | +308.96 (+309.67, +308.25) | -9770.2 (-9876.6, -9663.9) | – | – | 37.8 | -8.1e-03, -4.1e-03 | – | -5e-12 | -8.3e-04 | -1.6e-02 | 0.717 | 0 | 2254 |
+| dilute | full | weno5z | 16x24x24 | 9012.2 (9078.3, 8946.1) | 4576.9 (4666.0, 4487.8) | +324.08 (+323.98, +324.18) | -9720.5 (-9832.6, -9608.5) | – | – | 32.8 | -9.2e-04, -4.6e-04 | – | -9e-13 | -1.7e-04 | -1.2e-04 | 0.717 | 0 | 2637 |
+| dilute | hydrostatic | centred2 | 16x24x24 | 9321.1 (9406.8, 9235.4) | 4789.9 (4883.8, 4696.0) | -0.06 (+0.01, -0.14) | -9881.3 (-9979.7, -9783.0) | – | – | – | -2.0e+00, -2.3e-01 | – | +8e-12 | -1.7e-03 | -3.5e-01 | 1.887 | 0 | 498 |
+| dilute | hydrostatic | upwind3 | 16x24x24 | 9087.9 (9161.6, 9014.2) | 4616.3 (4703.9, 4528.8) | +192.28 (+190.91, +193.66) | -9775.6 (-9885.8, -9665.3) | – | – | – | -2.4e-02, -1.1e-02 | – | -3e-12 | -5.9e-04 | -2.2e-02 | 1.887 | 0 | 538 |
+| dilute | hydrostatic | upwind3 monotone | 16x24x24 | 9031.6 (9100.3, 8963.0) | 4580.9 (4682.9, 4479.0) | +207.14 (+204.25, +210.02) | -9737.4 (-9849.8, -9625.1) | – | – | – | -1.5e-02, -7.2e-03 | – | +4e-12 | 0.0e+00 | 0.0e+00 | 1.887 | 0 | 594 |
+| dilute | hydrostatic | upwind5 | 16x24x24 | 9138.3 (9215.3, 9061.2) | 4656.5 (4747.3, 4565.8) | +179.92 (+178.92, +180.92) | -9805.6 (-9912.4, -9698.8) | – | – | – | -6.7e-02, -2.8e-02 | – | -6e-12 | -7.9e-04 | -3.0e-02 | 1.887 | 0 | 618 |
+| dilute | hydrostatic | weno5z | 16x24x24 | 9047.9 (9115.6, 8980.3) | 4603.8 (4696.9, 4510.8) | +197.02 (+199.17, +194.87) | -9749.8 (-9861.4, -9638.2) | – | – | – | -7.4e-03, -3.3e-03 | – | -1e-11 | -2.0e-04 | -4.7e-04 | 1.887 | 0 | 904 |
+| full | full | centred2 | 16x24x24 | 9516.3 (9607.5, 9425.1) | 4733.9 (4822.4, 4645.4) | +0.09 (+0.20, -0.02) | -9959.8 (-10064.0, -9855.6) | -1412.00 (-1435.28, -1388.71) | -0.787 (-0.805, -0.769) | 70.1 | -1.6e-01, -3.2e-02 | -2.5e-01 | -5e-12 | -1.9e-03 | -1.7e-01 | 0.360 | 1 | 8648 |
+| full | full | upwind3 | 16x24x24 | 9311.5 (9398.6, 9224.5) | 4625.7 (4727.1, 4524.2) | +306.32 (+306.15, +306.50) | -9944.1 (-10053.2, -9835.0) | +67.39 (+72.16, +62.62) | +0.233 (+0.233, +0.233) | 33.3 | -7.6e-03, -3.8e-03 | -5.6e-03 | -9e-12 | -5.6e-04 | -7.8e-03 | 0.719 | 0 | 2792 |
+| full | full | upwind3 monotone | 16x24x24 | 9234.0 (9314.9, 9153.1) | 4586.0 (4678.4, 4493.6) | +304.25 (+306.26, +302.24) | -9907.4 (-10020.4, -9794.4) | +154.70 (+157.61, +151.79) | +0.279 (+0.279, +0.278) | 34.8 | -5.3e-04, -2.4e-04 | -6.4e-03 | +1e-11 | 0.0e+00 | 0.0e+00 | 0.719 | 0 | 3306 |
+| full | full | upwind5 | 16x24x24 | 9339.9 (9433.3, 9246.5) | 4637.7 (4741.5, 4533.9) | +298.24 (+300.94, +295.53) | -9965.6 (-10072.2, -9859.1) | +14.35 (+18.31, +10.38) | +0.200 (+0.202, +0.199) | 34.4 | -1.3e-02, -6.3e-03 | -2.8e-02 | +7e-12 | -6.1e-04 | -8.3e-03 | 0.719 | 0 | 3464 |
+| full | full | weno5z | 16x24x24 | 9247.4 (9319.2, 9175.6) | 4598.0 (4681.8, 4514.3) | +317.12 (+316.60, +317.65) | -9912.4 (-10025.6, -9799.3) | +141.07 (+143.91, +138.22) | +0.279 (+0.278, +0.280) | 34.8 | -5.9e-03, -2.9e-03 | -5.8e-03 | +5e-12 | -1.3e-04 | -2.6e-05 | 0.719 | 0 | 4664 |
+| full | hydrostatic | centred2 | 16x24x24 | 9536.4 (9627.7, 9445.2) | 4760.8 (4850.6, 4671.0) | +0.15 (+0.25, +0.05) | -10075.4 (-10171.3, -9979.6) | -2241.55 (-2224.94, -2258.16) | -1.147 (-1.141, -1.154) | – | -1.1e+00, -1.6e-01 | -1.2e+00 | -5e-12 | -1.5e-03 | -2.2e-01 | 1.887 | 0 | 838 |
+| full | hydrostatic | upwind3 | 16x24x24 | 9330.3 (9404.7, 9255.9) | 4635.3 (4721.5, 4549.1) | +184.28 (+182.15, +186.42) | -9973.2 (-10083.4, -9863.1) | +44.50 (+45.90, +43.11) | +0.142 (+0.140, +0.144) | – | -2.4e-02, -1.1e-02 | -4.2e-02 | +2e-12 | -5.5e-04 | -8.0e-03 | 1.887 | 0 | 1049 |
+| full | hydrostatic | upwind3 monotone | 16x24x24 | 9274.6 (9338.8, 9210.5) | 4609.2 (4684.6, 4533.7) | +190.41 (+187.03, +193.78) | -9935.5 (-10048.6, -9822.3) | +204.73 (+210.08, +199.39) | +0.229 (+0.228, +0.230) | – | -2.0e-02, -8.9e-03 | -3.3e-02 | +4e-12 | 0.0e+00 | 0.0e+00 | 1.887 | 0 | 1200 |
+| full | hydrostatic | upwind5 | 16x24x24 | 9370.9 (9456.7, 9285.2) | 4657.3 (4753.7, 4560.9) | +174.93 (+173.52, +176.34) | -10001.5 (-10108.5, -9894.4) | -106.68 (-105.80, -107.56) | +0.060 (+0.059, +0.061) | – | -5.4e-02, -2.2e-02 | -2.9e-01 | +7e-12 | -7.6e-04 | -1.1e-02 | 1.887 | 0 | 1020 |
+| full | hydrostatic | weno5z | 16x24x24 | 9296.9 (9364.8, 9228.9) | 4630.1 (4710.9, 4549.4) | +182.62 (+180.75, +184.50) | -9949.6 (-10061.9, -9837.4) | +187.22 (+190.29, +184.15) | +0.214 (+0.213, +0.215) | – | -1.8e-02, -8.5e-03 | -3.7e-02 | +5e-12 | -1.5e-04 | -6.3e-05 | 1.887 | 0 | 1358 |
+
+## 8. What is not shown
+
+- **Convergence with resolution.** Everything between the plates is on 24 levels, and everything in the box on 16. The
+  shares and the returned heat belong to that grid, not to the schemes alone.
+- **High Rayleigh number.** Nothing between the plates goes beyond Ra = 4×10⁶, where viscosity still takes four times as much as `upwind3`.
+- **Significance of small differences.** In the box, and in dry air between the plates, there is one run per entry, and its two halves are not
   independent of its initial state. The rainy cases show why that matters: the first run of `upwind3`, hydrostatic, gives 0.30 % in both halves,
   and another start gives 0.3 and 1.8 %.
 - **Variance of b and q.** The faces, and the limiter above all, also remove or add variance of the scalars. The model does not record it.
-- **Three-dimensional rain.** The rainy case is two-dimensional.
-- **Geometry, rotation, compressibility and water that is not dilute.** The rungs that follow in the
-  [design](superpowers/specs/2026-12-23-rayleigh-benard-hierarchy-design.md) add the last two.
+- **Three-dimensional rain between the plates.** The rainy case there is two-dimensional. The box is three-dimensional.
+- **Equilibrium in the box.** The slab and the air cool during the runs. The runs to the equilibrium of Pauluis and Held (2002) are written
+  (`scripts/experiments/benard_equilibrium.py`) but not made ([issue 63](https://github.com/CliMT/climt-fv/issues/63)).
+- **Clouds and entrainment.** The box has no cloud water that stays in the air ([issue 67](https://github.com/CliMT/climt-fv/issues/67)), and
+  its cells of 1.3 km say nothing about entrainment ([issue 64](https://github.com/CliMT/climt-fv/issues/64)).
+- **Geometry and rotation.** Both models are flat, periodic and do not rotate.

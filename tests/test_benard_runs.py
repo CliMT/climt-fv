@@ -9,7 +9,16 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from climt_fv.benard import BoussinesqConfig, BoussinesqParams, budget, cases, divergence, max_stable_dt, run
+from climt_fv.benard import (
+    BoussinesqConfig,
+    BoussinesqParams,
+    budget,
+    cases,
+    divergence,
+    max_stable_dt,
+    run,
+    tendency,
+)
 from tests.benard_helpers import on_jax, random_state
 
 both_models = pytest.mark.parametrize("hydrostatic", (False, True))
@@ -199,3 +208,19 @@ def test_every_reference_names_its_source():
         assert isinstance(reference.source, str) and reference.source, name
         values = reference.value.values() if isinstance(reference.value, dict) else (reference.value,)
         assert all(isinstance(value, float) for value in values), name
+
+
+@pytest.mark.parametrize("name", ("ra", "pr", "alpha", "gamma", "exchange"))
+def test_an_infinite_parameter_is_named(name):
+    config = BoussinesqConfig((4, 4, 4), moist=True, lower="bulk")
+    with pytest.raises(ValueError, match=f"^{name} must be finite and >=? 0, got inf"):
+        max_stable_dt(config, BoussinesqParams(**{"ra": 1e4, name: np.inf}))
+
+
+def test_condensation_may_take_for_ever():
+    """tau = inf: vapour is carried and never rains out."""
+    config = BoussinesqConfig((4, 4, 4), moist=True)
+    params = BoussinesqParams(ra=1e4, gamma=.3, tau=np.inf)
+    assert 0 < max_stable_dt(config, params) < np.inf
+    state = random_state(config)._replace(q=np.ones(config.shape))
+    assert tendency(state, config, params).ledger.rain == 0
