@@ -5,7 +5,18 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from climt_fv.shallow_water import SpongeSpec, SWState, max_stable_dt, rest_state, run, step, tendency
+from climt_fv.shallow_water import (
+    SpongeSpec,
+    SWState,
+    energy,
+    max_stable_dt,
+    potential_enstrophy,
+    rest_state,
+    run,
+    step,
+    tendency,
+    total_mass,
+)
 from tests import tracer_promises as promise
 from tests.sw_tracer_helpers import PARAMS, model, rough
 
@@ -76,6 +87,13 @@ def test_the_flux_that_step_returns_is_still_that_of_the_water():
     for a, b in zip(fluxes, step(state, PARAMS, 100.)[1], strict=True):
         np.testing.assert_array_equal(a, b)
     assert len(tendency(state, PARAMS)[1]) == 2
+
+
+def test_the_diagnostics_ignore_the_tracers():
+    state = rough(PARAMS)
+    dye = state._replace(tracers=np.stack([state.h] * 2))
+    for diagnostic in (energy, potential_enstrophy, total_mass):
+        assert diagnostic(dye, PARAMS) == diagnostic(state, PARAMS) > 0
 
 
 def test_run_prepares_the_tracers():

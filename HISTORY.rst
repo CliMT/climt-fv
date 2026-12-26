@@ -13,7 +13,8 @@ Unreleased
   ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.
   Damped water has the concentration of its cell; ``forcing`` may bring
   tracers. **Unpacking a state into three names,** ``u, v, h = state``, **now
-  fails:** read ``state.u``, ``state.v`` and ``state.h``. ``lcs.run_modes``
+  fails:** read ``state.u``, ``state.v`` and ``state.h``. A loop over all
+  fields now also meets ``tracers``. ``lcs.run_modes``
   refuses tracers, because a mode's wind is only a part of the wind.
 * **Added** — passive tracers in the Boussinesq box: the last field
   ``BoussinesqState.tracers``, concentrations (n, nz, ny, nx), empty by
