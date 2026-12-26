@@ -64,7 +64,7 @@ def _pressure_departure(frozen, departure):
     """Linear departure of the layers' pressure (Pa) for the ``departure`` of the state."""
     slope = frozen.pressure
     return (slope.mass * departure.mass + slope.entropy * departure.entropy
-            + sum(s * water for s, water in zip(slope.water, departure.water))
+            + sum(s * water for s, water in zip(slope.water, departure.water, strict=True))
             + slope.depth * (departure.z[:-1] - departure.z[1:]))
 
 
@@ -151,7 +151,7 @@ def sub_step(y, slow, frozen, dtau, config, planet, column):
     (mass_rate, entropy_rate, water_rate, z_rate), across, heat = _moved_by(frozen, departure, config, planet, column)
     mass = y.mass + dtau * (slow.mass + mass_rate)
     entropy = y.entropy + dtau * (slow.entropy + entropy_rate)
-    water = tuple(q + dtau * (a + b) for q, a, b in zip(y.water, slow.water, water_rate))
+    water = tuple(q + dtau * (a + b) for q, a, b in zip(y.water, slow.water, water_rate, strict=True))
 
     # z = free + dtau new w, and w follows from the pressure at that z: put in, one tridiagonal system per column
     new = .5 * (1 + config.off_centring)

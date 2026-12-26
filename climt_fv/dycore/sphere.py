@@ -25,7 +25,7 @@ from ..reconstruct import HALO
 from .config import _LIMITERS, _SCHEMES, _edges, _upwind, layer_mean, level_value, with_ends
 from .model import _text
 from .motion import by_height, by_mass
-from .thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
+from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water, sigma
 
 
 @functools.lru_cache(maxsize=32)
@@ -307,8 +307,8 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
     static = planet.g0 * layer_mean(at.z) + g_dry
     climb_x, climb_y, climb_z = static - _west(static), _north(static), static[1:] - static[:-1]
     rates, scheme = [], config.scalar_scheme
-    slopes = (at.T, *(g - g_dry for g, _ in zip(g_water, state.water)))
-    for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes)):     # 0 is entropy
+    slopes = (at.T, *(g - g_dry for g in per_water(*g_water, state.water)))
+    for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes, strict=True)):    # 0 is entropy
         c, limiter = total / mass, config.limiters[n > 0]
         on_x, on_y = _face_x(c, F, scheme, limiter), _face_y(c, G_in, scheme, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
@@ -485,7 +485,7 @@ def totals(state, config, planet, column):
     gas = mixture(state.mass, state.water, planet)[0]
     h_dry, *h_water = enthalpies(at.T, planet)
     rest = state.mass * (planet.g0 * layer_mean(at.z) + h_dry - gas * at.T)
-    rest = rest + sum(m * (h - h_dry) for m, h in zip(state.water, h_water))
+    rest = rest + sum(m * (h - h_dry) for m, h in zip(state.water, per_water(*h_water, state.water), strict=True))
     return Totals(xp.sum(state.mass * rows.area), tuple(xp.sum(w * rows.area) for w in state.water),
                   xp.sum(m_u * rows.R * u), planet.omega * xp.sum(m_u * rows.R**2),
                   .5 * (xp.sum(m_u * u**2) + xp.sum(m_v * state.v**2)),

@@ -10,7 +10,7 @@ from typing import NamedTuple
 from .._xp import namespace
 from .config import ahead
 from .state import interface_mass
-from .thermo import balanced_temperature, enthalpies, gibbs, mixture, pressure_temperature
+from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water, pressure_temperature
 
 
 class Slopes(NamedTuple):
@@ -46,7 +46,7 @@ def total_energy(state, config, planet, column):
     _, T = pressure_temperature(mass, state.entropy, water, z[:-1] - z[1:], planet)
     R, _ = mixture(mass, water, planet)
     h_dry, *h_water = enthalpies(T, planet)
-    enthalpy = mass * h_dry + sum(m * (h - h_dry) for m, h in zip(water, h_water))
+    enthalpy = mass * h_dry + sum(m * (h - h_dry) for m, h in zip(water, per_water(*h_water, water), strict=True))
     layers = mass * (kinetic(state, config) + _potential(z, planet) - R * T) + enthalpy
     return xp.mean(xp.sum(layers, axis=0) + column.p_top * z[0])
 
@@ -63,7 +63,7 @@ def slopes(state, config, planet, column):
     weight = planet.g0 * xp.concatenate([interface_mass(mass), .5 * mass[-1:]])
     return Slopes(mass=kinetic(state, config) + _potential(z, planet) + g_dry,
                   entropy=T,
-                  water=tuple(g - g_dry for g, _ in zip(g_water, water)),
+                  water=tuple(g - g_dry for g in per_water(*g_water, water)),
                   z=weight + p_above - p_below)
 
 

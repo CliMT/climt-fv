@@ -23,6 +23,17 @@ class PressureSlopes(NamedTuple):
     depth: object   # with the thickness, Pa/m
 
 
+def per_water(vapour, condensate, water):
+    """One value for each of the masses ``water``: ``vapour`` for the first and ``condensate`` for all others."""
+    return tuple(condensate if n else vapour for n in range(len(water)))
+
+
+def _more_than_dry(water, planet):
+    """(R, cp), J/kg/K: what each of ``water`` has more than the dry air it replaces, one tuple each."""
+    return (per_water(planet.r_vap - planet.r_dry, -planet.r_dry, water),
+            per_water(planet.cp_vap - planet.cp_dry, planet.cp_cond - planet.cp_dry, water))
+
+
 def mixture(mass, water, planet):
     """(R, cp) of the layers, J/kg/K."""
     if len(water) > 2:
@@ -61,16 +72,14 @@ def pressure_slopes(mass, entropy, water, depth, p, planet):
     R, cp = mixture(mass, water, planet)
     cv = cp - R
     volume = xp.log(R * planet.t_ref * mass / (planet.p_ref * depth))
-    # what vapour and condensate have more than the dry air they replace
-    R_more = planet.r_vap - planet.r_dry, -planet.r_dry
-    cp_more = planet.cp_vap - planet.cp_dry, planet.cp_cond - planet.cp_dry
+    R_more, cp_more = _more_than_dry(water, planet)
     # cv times the change of ln p with the mass fraction of each water
-    each = [c * volume + cp * r / R - xp.log(p / planet.p_ref) * (c - r) for r, c in zip(R_more, cp_more)]
+    each = [c * volume + cp * r / R - xp.log(p / planet.p_ref) * (c - r) for r, c in zip(R_more, cp_more, strict=True)]
     per_entropy = p / cv / mass
     # more mass at fixed waters lowers their mass fractions
-    lowered = sum(e * w / mass for e, w in zip(each, water))
+    lowered = sum(e * w / mass for e, w in zip(each, water, strict=True))
     by_mass = per_entropy * (cp - entropy / mass - lowered)
-    by_water = tuple(per_entropy * e for e, _ in zip(each, water))
+    by_water = tuple(per_entropy * e for e in each)
     return PressureSlopes(by_mass, per_entropy, by_water, -p * cp / cv / depth)
 
 
