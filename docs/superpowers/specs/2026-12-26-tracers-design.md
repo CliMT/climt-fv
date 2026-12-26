@@ -53,9 +53,9 @@ config = DycoreConfig(..., tracer_limiter="monotone", tracer_positive=True)
 
   | | sharp edges | smooth peaks | tag + rest = 1 | a tag = the sum of its parts |
   | --- | --- | --- | --- | --- |
-  | "monotone" (default) | false extremes below 0.002 | flattened | to round-off | no: off by 0.13 |
+  | "monotone" (default) | false extremes below 0.002, up to 0.15 beside the lid and the ground | flattened | to round-off | no: off by 0.13 |
   | None | false extremes of 0.4 | best | to round-off | to round-off |
-  | "monotone" and `tracer_positive` | the same, nothing below 0 | flattened | off by up to 0.006 | no: off by 0.13 |
+  | "monotone" and `tracer_positive` | the same, nothing below 0 | flattened | off by up to 0.15 beside the lid and the ground | no: off by 0.13 |
   | None and `tracer_positive` | nothing below 0, 0.3 above 1 | best | no: off by 0.35 | no: off by 0.25 |
 
   Measured in the box, from random fields of 0 and 1, the roughest there are. Whoever adds up more than two tags, as in an
@@ -116,7 +116,8 @@ from the range over 60 steps of the box with sub-steps, monotone, without the cu
 The first two columns are the worst of slice, squares and hexagons. "colella_sekora" keeps the extrapolated ends, as None does.
 
 The price is the first column: beside a sharp edge at the ground or the lid a tracer can leave its range by up to 0.15 of it.
-`tracer_positive` still keeps it at or above 0. Constant layers would keep the range, but what leaves them is then of first
+`tracer_positive` still keeps it at or above 0, but what it cuts there is missing in the sum of a tag and its rest, which is
+then off by up to 0.15 (0.006 with constant layers). Two or more layers inside nothing changes. Constant layers would keep the range, but what leaves them is then of first
 order: the lowest layer hands up its mean where the value at its upper edge is lower, so a tracer released there leaves the
 ground too fast. That is the interface that matters for entrainment, and on the sphere it made the error three to five times
 as large.
@@ -148,8 +149,8 @@ The tests are written once, as functions in `tests/tracer_promises.py` that take
 6. **NumPy and JAX agree** to 1e-12 over 5 steps, and the gradient by a tracer is finite, with everything else NumPy, at 0 and
    at 10⁻³⁰⁰.
 7. **A bad value is caught:** a NaN in one tracer stops `run` with a message that names the tracers.
-8. **The limiter holds everywhere:** with "monotone", false extremes stay below 0.01 in every layer, or below 0.2 in the box and on the
-   hydrostatic sphere, whose end layers are tapered; and a tag and its rest add up to 1 within 1e-12.
+8. **The limiter holds everywhere:** with "monotone", false extremes stay below 0.01 in every layer; in the box and on the hydrostatic
+   sphere, whose end layers are tapered, below 0.2 in the two layers next to the lid and to the ground; and a tag and its rest add up to 1 within 1e-12.
 
 Besides these: in the box without sub-steps and on the hydrostatic sphere, a tracer that starts equal to the vapour follows it
 to round-off in air without sources, if neither has a limiter. (With one, water treats the end layers differently, and on the
