@@ -95,3 +95,25 @@ def test_run_prepares_the_tracers():
 def test_options_are_checked(option, value):
     with pytest.raises(ValueError, match=option):
         replace(PARAMS, **{option: value})
+
+
+def wave_error(n, scheme="upwind3", limiter=None):
+    """Largest error of a wave that uniform water has carried once through the domain, on n cells."""
+    p = replace(PARAMS, nx=n, ny=4, periodic_x=True, periodic_y=True, f0=0., beta=0., A=0., r=0., gprime=1e-6,
+                scalar_scheme=scheme, tracer_limiter=limiter)
+    x = np.arange(n + 1) / n * 2 * np.pi
+    # means over the cells of 1 + sin(x)/2
+    wave = np.broadcast_to(1 + .5 * n / (2 * np.pi) * np.diff(-np.cos(x)), (4, n))
+    state = SWState(np.ones((4, n)), np.zeros((4, n)), np.full((4, n), p.H), p.H * wave[None])
+    for _ in range(2 * n):
+        state = step(state, p, .5 * p.Lx / n)[0]
+    return np.abs(state.tracers[0] / state.h - wave).max()
+
+
+def test_a_wave_comes_back_at_the_order_of_its_scheme():
+    """Third order for "upwind3", first for "upwind1", so the option is used and nothing else mixes the tracer."""
+    for scheme, order in (("upwind3", 3), ("upwind1", 1)):
+        coarse, fine = wave_error(32, scheme), wave_error(64, scheme)
+        assert np.log2(coarse / fine) == pytest.approx(order, abs=.25)
+    assert wave_error(64) < 2e-3
+    assert wave_error(64, limiter="monotone") < .02
