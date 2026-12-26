@@ -11,7 +11,6 @@ import pytest
 from climt_fv._xp import is_jax_array, namespace
 
 TOLERANCE = 1e-12
-FALSE_EXTREME = .01         # largest, of the range 0 to 1, under the limiter "monotone"
 
 
 class Model(NamedTuple):
@@ -21,6 +20,7 @@ class Model(NamedTuple):
     air: Callable           # air(state): the mass or depth per cell that carries the tracers; ones at constant density
     area: Any               # of the cells, a scalar or an array that broadcasts to them
     step: Callable          # step(state, limiter, positive) -> state after one time step
+    false_extreme: float = .01      # largest, of the range 0 to 1, under "monotone"; .2 with ``tracer_levels``
 
 
 def ratios(model, n=3, seed=0):
@@ -122,11 +122,11 @@ def limited(model, steps=30):
     for _ in range(steps):
         free = model.step(free, None, False)
         most = max(most, (free.tracers / model.air(free)).max())
-    assert most > 1 + 2 * FALSE_EXTREME, "nothing leaves its range even without a limiter"
+    assert most > 1 + 2 * model.false_extreme, "nothing leaves its range even without a limiter"
     for _ in range(steps):
         state = model.step(state, "monotone", False)
         ratio = state.tracers / model.air(state)
-        assert ratio.min() > -FALSE_EXTREME and ratio.max() < 1 + FALSE_EXTREME
+        assert ratio.min() > -model.false_extreme and ratio.max() < 1 + model.false_extreme
         np.testing.assert_allclose(ratio[0] + ratio[1], 1., rtol=TOLERANCE)
 
 

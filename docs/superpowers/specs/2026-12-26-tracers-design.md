@@ -94,27 +94,32 @@ If c is 1 everywhere, this is the equation of the mass, so a uniform tracer stay
 - **Boussinesq:** advected as q is, and diffused with the diffusivity of heat, without a flux through the plates.
 
 **The layers beside the lid and the ground.** The box and the hydrostatic sphere extrapolate a field beyond both ends, so
-the limiter sees no extreme there. For tracers "monotone" takes these two layers as constant instead, as it does with every
-extreme: what leaves them has their mean. The planar and the Boussinesq model already drop to first order at a wall. Extremes
-over 60 steps of the box with sub-steps, monotone, without the cut, tracers of 0 and 1 (`ends.py`):
+the limiter sees no extreme there. For tracers "monotone" keeps the extrapolated slope of these two layers only as far as the
+profile goes on in the same direction beside them: the deviation of the layer's edges from its mean is multiplied by
 
-| end layers | smallest | largest − 1 | tag + rest − 1 |
-| --- | --- | --- | --- |
-| extrapolated | −0.29 | 0.29 | 2×10⁻¹⁵ |
-| kept above 0, as water is (`positive_ends`) | −1.6×10⁻³ | 0.28 | 0.3 |
-| constant (chosen) | −1.6×10⁻³ | 1.5×10⁻³ | 3×10⁻¹⁵ |
+    min(1, max(0, 2 (step of the next pair of layers) / (step of the end pair)))
 
-The worst of slice, squares and hexagons. The price: in a smooth overturning flow on 20 layers the error (rms) of the lowest
-layer grows from 0.077 to 0.110 for a tracer that decays upward from the ground, and from 0.076 to 0.101 for a wave. Without a
-limiter it is 0.061 and 0.056, and the end layers are extrapolated. Over all layers the first grows from 0.032 to 0.049 and the
-second from 0.041 to 0.048; in the top layer they grow from 0.060 to 0.101 and from 0.046 to 0.053. "colella_sekora" keeps the
-extrapolated ends, as None does.
+which is 1 in a smooth profile and 0 where the profile turns or is flat. (The design first took both layers as constant; this
+was changed on 26 December 2026.) The planar and the Boussinesq model already drop to first order at a wall. Largest departure
+from the range over 60 steps of the box with sub-steps, monotone, without the cut, tracers of 0 and 1 (`ends.py`,
+`tapered_ends.py`), and the error (rms) of the lowest layer in smooth flows:
 
-Flow out of an end layer is then first order, which acts like extra mixing across its one interface. For a tracer released in
-the lowest layer that is the interface that matters: the layer hands up its mean where the value at its upper edge is lower, so
-the tracer leaves the ground too fast (derived, not measured). An entrainment run should show that its result does not change
-with thinner lowest layers or with `tracer_limiter=None`. Thinner layers near the ground make it smaller, and `tracer_limiter=None`
-avoids it. The docs of the box and of the sphere say so, and part 2 measures it once on the sphere.
+| end layers | out of range | tag + rest − 1 | box, decaying upward | box, wave | sphere, 10 levels | sphere, 20 levels |
+| --- | --- | --- | --- | --- | --- | --- |
+| no limiter, extrapolated | | | 0.061 | 0.056 | 0.020 | 0.007 |
+| extrapolated | 0.29 | 2×10⁻¹⁵ | 0.077 | 0.076 | 0.021 | 0.007 |
+| kept above 0, as water is (`positive_ends`) | 0.28 | 0.3 | | | | |
+| tapered (chosen) | 0.15 | 2×10⁻¹⁵ | 0.088 | 0.088 | 0.021 | 0.007 |
+| tapered with 1 instead of 2 | 0.10 | 2×10⁻¹⁵ | 0.095 | 0.092 | 0.038 | 0.014 |
+| constant | 0.002 | 3×10⁻¹⁵ | 0.110 | 0.101 | 0.060 | 0.035 |
+
+The first two columns are the worst of slice, squares and hexagons. "colella_sekora" keeps the extrapolated ends, as None does.
+
+The price is the first column: beside a sharp edge at the ground or the lid a tracer can leave its range by up to 0.15 of it.
+`tracer_positive` still keeps it at or above 0. Constant layers would keep the range, but what leaves them is then of first
+order: the lowest layer hands up its mean where the value at its upper edge is lower, so a tracer released there leaves the
+ground too fast. That is the interface that matters for entrainment, and on the sphere it made the error three to five times
+as large.
 
 **Keeping tracers at or above 0.** A limiter does not suffice: several faces of a cell together can take more than it holds.
 So, with `tracer_positive`, no cell may lose more than it held at the start of the step: its outflows are scaled down
@@ -143,8 +148,8 @@ The tests are written once, as functions in `tests/tracer_promises.py` that take
 6. **NumPy and JAX agree** to 1e-12 over 5 steps, and the gradient by a tracer is finite, with everything else NumPy, at 0 and
    at 10⁻³⁰⁰.
 7. **A bad value is caught:** a NaN in one tracer stops `run` with a message that names the tracers.
-8. **The limiter holds everywhere:** with "monotone", false extremes stay below 0.01 in every layer, the end layers included,
-   and a tag and its rest add up to 1 within 1e-12.
+8. **The limiter holds everywhere:** with "monotone", false extremes stay below 0.01 in every layer, or below 0.2 in the box and on the
+   hydrostatic sphere, whose end layers are tapered; and a tag and its rest add up to 1 within 1e-12.
 
 Besides these: in the box without sub-steps and on the hydrostatic sphere, a tracer that starts equal to the vapour follows it
 to round-off in air without sources, if neither has a limiter. (With one, water treats the end layers differently, and on the
@@ -172,7 +177,7 @@ model and written in its docs; it is not a test.
 
 | part | what | files |
 | --- | --- | --- |
-| 0, first | the options and their check, "no tracers", one function over all tracers (`vmap` in JAX, a loop in NumPy), the constant end layers in `level_value`, `per_dry_air`, `tests/tracer_promises.py` | `climt_fv/tracers.py` (new), `dycore/config.py` (`level_value` only) |
+| 0, first | the options and their check, "no tracers", one function over all tracers (`vmap` in JAX, a loop in NumPy), the tapered end layers in `level_value`, `per_dry_air`, `tests/tracer_promises.py` | `climt_fv/tracers.py` (new), `dycore/config.py` (`level_value` only) |
 | 1 | the box, with and without sub-steps; `Sources.tracers`; the cut on both lattices; the hook in `ws_rk3` | `dycore/{state,config,model,motion,sources,budgets}.py`, `integrate.py` |
 | 2 | both spheres; their shared faces and cut in a new core module; `simple_physics` | `latlon_transport.py` (new), `dycore/sphere.py`, `shallow_water/sphere.py`, `dycore/cases/` |
 | 3 | the Boussinesq and the compressible Bénard box; planar shallow water; `lcs` reads fields by name | `benard/{boussinesq,config,box,entropy}.py`, `shallow_water/{model,params}.py`, `lcs/driver.py` |
@@ -186,8 +191,8 @@ after part 1.
 
 ## Decided here, open to correction
 
-- "monotone" as the default of `tracer_limiter`, and constant end layers with it: no false extremes rather than the smallest
-  error.
+- "monotone" as the default of `tracer_limiter`, and tapered end layers with it: second order in smooth profiles, at the
+  price of some false extremes beside the lid and the ground.
 - One limiter and one positive switch for all tracers of a run.
 - Diffusion like heat in the Boussinesq box.
 - The concentration of relaxed water in the planar model.
@@ -197,8 +202,6 @@ after part 1.
 - A limiter and a positive switch per tracer. The transport core has the former already.
 - A guaranteed upper bound.
 - A limiter under which several tags add up.
-- End layers that are constant only where the layer is an extreme among its neighbours, so that smooth profiles keep second
-  order. A guess, not tried.
 - Tracers in `lcs`.
 - The same cut for vapour with sub-steps, with the energy returned (belongs to issue 45).
 
