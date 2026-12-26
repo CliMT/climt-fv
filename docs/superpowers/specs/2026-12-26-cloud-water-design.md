@@ -63,14 +63,19 @@ until
 
 ## Rain
 
-Rain keeps what it has: fall speed and evaporation from single drops. Two rates turn cloud into rain, those of Kessler (1969) in
-the form of Klemp and Wilhelmson (1978):
+Rain keeps what it has: fall speed and evaporation from single drops. Two rates turn cloud into rain:
 
-    cloud drops merging:            k₁ (q_cloud − q₀)₊          k₁ = 10⁻³ s⁻¹,  q₀ = 1 g/kg
-    falling rain sweeps cloud up:   k₂ q_cloud q_rain^0.875     k₂ = 2.2 s⁻¹
+    cloud drops merging:            k₁ (q_cloud − q₀)₊                 k₁ = 10⁻³ s⁻¹,  q₀ = 1 g/kg
+    falling rain sweeps cloud up:   3.48 ρ^−0.38 r^0.94 q_cloud        r the rain and ρ the air, kg/m³; in s⁻¹
 
-The numbers are those of the Kessler routine of DCMIP 2016, which cites equations 2.13a, b of that paper; the paper itself is
-still to be read before they are coded. Kessler's own threshold is 0.5 g/m³. They are parameters, so runs can vary q₀. Both rates are held over a step and together take no more than cloud/dt. Cloud and rain are the same
+The first is Kessler's (1969) with the numbers of the Kessler routine of DCMIP 2016, which cites equations 2.13a, b of Klemp and
+Wilhelmson (1978); the paper is still to be read before they are coded. The second follows from the box's own drops (`sweep.py`):
+the fit of the fall speed fixes how fast a drop of each size falls, and each drop takes all the cloud on its way. It agrees with
+Klemp and Wilhelmson's 2.2 q_rain^0.875 within 8 % at 1 g/kg near the ground, and is 30 to 40 % slower at 0.5 kg/m³.
+
+q₀, k₁ and the share of cloud that a drop catches (1) are parameters. Both rates are held over a step and together take no more than
+cloud/dt. This alone does not keep cloud above zero, because the wind takes cloud from the same cell. Measured with both rates on under
+10 g/kg of rain (`sinks.py`), the lowest cloud was −2.3×10⁻⁸ g/kg, against −2.1×10⁻⁸ without them. Cloud and rain are the same
 liquid at the same temperature, so turning one into the other changes neither energy nor entropy.
 
 Rain evaporates only where the air is below saturation, so not inside cloud. What it brings to a layer is part of that layer
@@ -78,14 +83,17 @@ before the condensation step.
 
 ## One step of the box
 
+0. Once, at the start of a run: vapour and cloud of the initial state come to saturation, as in 3.
 1. Rates at the start: radiation, surface, cloud to rain, rain that falls and evaporates.
 2. The dycore's step with these rates held, three waters and the tracers.
 3. Condensation or evaporation of cloud, straight to saturation.
 
-The bound "tau" on the step goes. The state after a step is always saturated wherever it has cloud.
+The state after a step, and the one a run starts from, is saturated wherever it has cloud. The bound "tau" on the step stays: rain
+still evaporates at up to rain/tau, held over the step.
 
 **Budgets.** Step 3 exchanges nothing with the outside. Its entropy is the difference of `entropy.total` across it and is
-booked as "condensation"; it must not be negative.
+booked as "condensation"; it must not be negative. The page says that
+this entry is a difference over the step, while the others are rates at its start.
 
 The condensation step itself keeps energy, to below 10⁻⁷ W/m². What the budget misses is the error of the dycore's step, as now. In
 a coarser bubble of 400 m and 6 minutes (`energy.py`) the air gains 0.39 W/m² with 4 acoustic sub-steps and steps of 1.5 s, 0.17
@@ -94,7 +102,7 @@ with half of that, and −0.001 with explicit sound and steps of 0.19 s. With co
 ## What a user sees
 
 `BoxConfig(kind="cloudy")`, beside "dry", "dilute" and "full". Its waters are (vapour, cloud, rain). The other kinds keep their
-results bit for bit. `BoxParams` gets `rain_from` (q₀), `rain_rate` (k₁) and `sweep_rate` (k₂). `tau` stays for the
+results bit for bit. `BoxParams` gets `rain_from` (q₀), `rain_rate` (k₁) and `catch` (the share caught). `tau` stays for the
 others and limits how fast rain evaporates.
 
 ## What changes in the code
@@ -107,8 +115,11 @@ others and limits how fast rain evaporates.
 | `benard/cloud.py` (new) | the condensation step, from the prototype |
 | `benard/{physics,box,entropy,cases}.py` | the new kind |
 
-**The danger is silence.** At least six loops in the box and two in the sphere pair waters with slopes and would drop a third
-water without an error. So the order is: first make every such pairing strict, then let slopes repeat for each condensate,
+**The danger is silence, in two ways.** The box reads rain as `water[1]`, for its fall, its evaporation and the bound on the step. With
+(vapour, cloud, rain) that would be cloud, without an error: cloud would fall and rain hang in the air. So the box finds each water by
+its name in the kind's list, everywhere, and `entropy.total` no longer takes one water to mean dilute air. And at least six loops in the box and two in the sphere pair waters with slopes and would drop a third
+water without an error. So the order is: first names in the
+box and strict pairings in the dycore, then let slopes repeat for each condensate,
 and only then lift the checks.
 
 ## Tests
@@ -118,6 +129,8 @@ and only then lift the checks.
 | Condensate split in any way between two waters, no limiter: the run of one condensate | round-off |
 | Every kind that exists now | bit for bit |
 | A layer after condensation: saturated or without cloud; energy kept; entropy not destroyed | 10⁻¹², 10⁻¹² relative, −10⁻¹² J/kg/K |
+| Cloud without rain: no fall speed, no rain at the ground, no bound on the step from it. Rain without cloud: as in "full" | exact |
+| Cloud turning into rain makes no entropy and no energy | round-off |
 | Budgets of mass, water, energy and entropy of a cloudy box | as for "full" now |
 | Saturated air at rest with noise, 0 and 4 sub-steps | noise does not grow |
 | Half the step in the bubble | updraft within 1 % |
@@ -148,7 +161,7 @@ After pull request 116 (the box) and after tracers in the box, since both touch 
 - The name "cloudy", and a new kind instead of changing "full", so that the published table of the box stays reproducible.
 - q₀ = 1 g/kg, that of Klemp and Wilhelmson and close to the 1.1 g/kg of climt's Emanuel scheme.
 - Condensation once per step and not in each of its three stages: halving the step changes the updraft by 0.6 %.
-- No bound that keeps cloud exactly above zero. With the "monotone" limiter the lowest was −1.4×10⁻⁵ g/kg. A bound with sub-steps
+- No bound that keeps cloud exactly above zero. With the "monotone" limiter the lowest in any run was −1.4×10⁻⁵ g/kg. A bound with sub-steps
   is issue 45.
 - Liquid water at any temperature, also far below freezing.
 
