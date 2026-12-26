@@ -76,9 +76,9 @@ def test_only_air_with_rain_takes_a_cloud_and_it_must():
 
 
 def random_rain(vapour, cloud, rain, T, p, density, params):
-    """Amounts and speeds that no physics would give, of either sign; ``params`` is their size."""
+    """Amounts and speeds that no physics would give, of either sign; ``params.cloud`` is their size."""
     odd = np.sin(1e4 * T)
-    return 0 * T, params * 1e-6 * odd, params * (1 + np.cos(1e4 * T))
+    return 0 * T, params.cloud * 1e-6 * odd, params.cloud * (1 + np.cos(1e4 * T))
 
 
 @pytest.mark.parametrize("hydrostatic", (False, True))
@@ -114,7 +114,7 @@ def test_the_cloud_physics_sees_each_water_under_its_name(monkeypatch):
     assert np.all(seen["cloud"] == 0.) and np.array_equal(seen["rain"], rain / depth)
     np.testing.assert_allclose(seen["density"], state.air.mass / depth, rtol=1e-15)
     np.testing.assert_allclose(seen["p"], layers.p, rtol=1e-15)
-    assert seen["params"] is PARAMS.cloud
+    assert seen["params"] is PARAMS
     three = state.air._replace(water=(vapour, 2 * vapour, rain))
     _rates(three, "three", cloud, PARAMS, layers)
     for name, water in zip(("vapour", "cloud", "rain"), three.water):

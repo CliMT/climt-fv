@@ -3,12 +3,13 @@
 import numpy as np
 import pytest
 
-from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet, balanced_heights, thermo, totals
+from climt_fv.benard.physics import saturation_pressure
+from climt_fv.dycore import Column, DycoreConfig, DycoreState, balanced_heights, thermo, totals
 from climt_fv.dycore.sources import condensed
-from tests.cloud_physics import CloudParams, condense, saturation_pressure
+from tests.benard_box_helpers import PARAMS
+from tests.cloud_physics import condense
 
-PLANET = Planet.earth()
-PARAMS = CloudParams(PLANET, 3533.)
+PLANET = PARAMS.planet
 BOTH = pytest.mark.parametrize("hydrostatic", (False, True))
 
 
@@ -21,7 +22,7 @@ def moist_air(hydrostatic, rain=True, seed=0):
     p = .5 * (p_i[1:] + p_i[:-1]) + np.zeros(config.shape)
     mass = np.diff(p_i, axis=0) / PLANET.g0 + np.zeros(config.shape)
     T = np.linspace(225., 305., 8)[:, None, None] + k.uniform(-5, 5, config.shape)
-    e = k.uniform(.3, 1.3, config.shape) * saturation_pressure(T, PARAMS)
+    e = k.uniform(.3, 1.3, config.shape) * saturation_pressure(T, "cloudy", PARAMS)
     q = PLANET.r_dry / PLANET.r_vap * e / (p - (1 - PLANET.r_dry / PLANET.r_vap) * e)
     cloud = np.maximum(k.uniform(-5e-3, 5e-3, config.shape), 0.)
     water = (mass * q, mass * cloud, mass * (k.uniform(0, 3e-3, config.shape) if rain else 0.))
@@ -46,7 +47,7 @@ def to_condense(state, hydrostatic, params=PARAMS):
 def humidity(state):
     p, T, _ = air_of(state)
     R = thermo.mixture(state.mass, state.water, PLANET)[0]
-    return state.water[0] / state.mass * PLANET.r_vap / R * p / saturation_pressure(T, PARAMS)
+    return state.water[0] / state.mass * PLANET.r_vap / R * p / saturation_pressure(T, "cloudy", PARAMS)
 
 
 def entropy_of(state):
@@ -122,7 +123,7 @@ def test_a_saturation_pressure_of_another_latent_heat_destroys_entropy():
     for _ in range(60):                 # by bisection: ``condense`` would warm the air by the wrong latent heat too
         x = .5 * (low + high)
         warm = thermo.temperature_after(x, state.mass, state.water, T, False, PLANET)
-        above = (state.water[0] - x) * PLANET.r_vap * warm / depth > saturation_pressure(warm, wrong)
+        above = (state.water[0] - x) * PLANET.r_vap * warm / depth > saturation_pressure(warm, "cloudy", wrong)
         low, high = np.where(above, x, low), np.where(above, high, x)
     x = np.where(state.water[1] > 0, x, 0.)
     made = entropy_of(condensed(x, state, config, PLANET, column, into=1)) - entropy_of(state)

@@ -56,8 +56,9 @@ class Cloud(NamedTuple):
 
     ``rates(vapour, cloud, rain, T, p, density, params)`` returns (cloud that turns into rain, rain that evaporates,
     both kg/m3/s, fall speed of the rain, m/s). ``vapour``, ``cloud`` and ``rain`` are contents and ``density`` is that
-    of the air, all kg/m3, T in K, p in Pa; transport can leave a content slightly below 0. ``params`` is
-    ``BoxParams.cloud``.
+    of the air, all kg/m3, T in K, p in Pa; transport can leave a content slightly below 0. ``params`` is the whole
+    ``BoxParams``: take the planet and ``e_ref`` from there, not from copies, and parameters that the box does not have
+    from its field ``cloud``.
 
     ``condense(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params)`` is for "cloudy" air, else None. It returns
     the vapour (kg/m2) that must condense in each layer for saturation, or below 0 the cloud that evaporates. All masses
@@ -88,7 +89,7 @@ class BoxParams(NamedTuple):
     viscosity: Any = 0.     # kg/m/s
     prandtl: Any = 1.       # Prandtl number
     t_lid: Any = 0.         # temperature of the lid, K
-    cloud: Any = ()         # parameters of the functions of ``BoxConfig.cloud``, a pytree
+    cloud: Any = ()         # what the functions of ``BoxConfig.cloud`` need beyond the above, a pytree
 
 
 class Slab(NamedTuple):
@@ -137,16 +138,14 @@ def _check_cloud(kind, cloud):
         if not (callable(getattr(cloud, "condense", None)) and callable(getattr(cloud, "rates", None))):
             raise ValueError(f'kind="{kind}" needs cloud, a benard.Cloud with two functions: `condense` says how much '
                              "vapour must condense for saturation and `rates` how fast rain forms, evaporates and "
-                             f"falls; their parameters go into BoxParams.cloud; got {cloud!r}")
+                             f"falls; parameters of their own go into BoxParams.cloud; got {cloud!r}")
         return
     if not _KINDS[kind].rains:
         if cloud is not None:
             raise ValueError(f'kind="{kind}" has no rain in the air, so it takes no cloud: leave cloud=None')
     elif not callable(getattr(cloud, "rates", None)):
         raise ValueError(f'kind="{kind}" needs cloud, a benard.Cloud whose function `rates` says how rain evaporates '
-                         "and falls, and its parameters in BoxParams.cloud; got "
-                         f"{cloud!r}. For rain on Earth take benard.earth_rain.EARTH and, for BoxParams, "
-                         "benard.earth_rain.parameters(params)")
+                         f"and falls; got {cloud!r}. For rain on Earth take benard.earth_rain.EARTH")
 
 
 def _balanced(air, config, planet, column):
@@ -196,7 +195,7 @@ def _rates(state, kind, cloud, params, layers):
     """What ``cloud.rates`` gives for the :class:`_Layers` of ``state``: (cloud that turns into rain, rain that
     evaporates, both kg/m3/s, fall speed, m/s). Its only caller, so that all see the same rain."""
     contents = (_water(state, kind, name) / layers.depth for name in ("vapour", "cloud", "rain"))
-    return cloud.rates(*contents, layers.T, layers.p, state.mass / layers.depth, params.cloud)
+    return cloud.rates(*contents, layers.T, layers.p, state.mass / layers.depth, params)
 
 
 def _layers(state, kind, params):
@@ -288,7 +287,7 @@ def saturated(state, kind, cloud, config, params, column):
     layers = _layers(state, kind, params)
     vapour, held, rain = (_water(state, kind, name) for name in ("vapour", "cloud", "rain"))
     amount = cloud.condense(state.mass, vapour, held, rain, layers.T, layers.p, layers.depth, config.hydrostatic,
-                            params.cloud)
+                            params)
     xp = namespace(vapour, held, amount)
     least = -xp.maximum(held, 0.)
     amount = xp.clip(amount, least, xp.maximum(vapour, least))

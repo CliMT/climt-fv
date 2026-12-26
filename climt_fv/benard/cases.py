@@ -184,9 +184,9 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     humidity ``humidity`` and normal noise of standard deviation ``noise`` (K) in the temperature, drawn with ``seed``.
     The pressure at the ground is 1e5 Pa.
 
-    ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, and its parameters ``cloud_params`` say how the rain of "full"
-    air evaporates and falls; None is the rain on Earth of ``benard.earth_rain``. "cloudy" air needs one that also says
-    how much condenses.
+    ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how the rain of "full" air evaporates and falls, and
+    ``cloud_params`` are parameters of its own; None is the rain on Earth of ``benard.earth_rain``. "cloudy" air needs
+    one that also says how much condenses.
 
     Warns (UserWarning) if ``kind`` is "dilute" and the saturation mass fraction at the ground exceeds 0.1, where vapour
     without weight is no approximation any more.
@@ -205,8 +205,6 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     planet = Planet.earth()
     params = BoxParams(planet, e_ref=e_ref, exchange=exchange, tau=tau, t_rad=200., tau_rad=tau_rad,
                        slab_heat=slab_heat, t_ground=t_ground, cloud=cloud_params)
-    if earths:
-        params = params._replace(cloud=earth_rain.parameters(params))
     if air.dilute:
         share = float(saturation_mass_fraction(planet.p_ref, t_ground, 1., (0.,), kind, params))
         if share > .1:
@@ -335,7 +333,7 @@ def _root(f, low, high):
     return .5 * (low + high)
 
 
-def moist_bubble(cloud, cloud_params=None, cells=(100, 1, 200), scheme="upwind5", n_acoustic=4):
+def moist_bubble(cloud, cloud_params=(), cells=(100, 1, 200), scheme="upwind5", n_acoustic=4):
     """The benchmark of Bryan and Fritsch (2002, Mon. Wea. Rev. 130, 2917-2928): a bubble that rises through cloud.
 
     A slice 20 km wide and 10 km deep, saturated everywhere, with 0.02 kg of water per kg of dry air and an equivalent
@@ -345,8 +343,8 @@ def moist_bubble(cloud, cloud_params=None, cells=(100, 1, 200), scheme="upwind5"
 
     The constants are those of the authors' program for the initial state. Two things differ from their run: the lid is
     a pressure and not a wall, and the saturation pressure is that of the constants, not Bolton's fit. ``cloud`` is a
-    :class:`climt_fv.benard.physics.Cloud` whose ``rates`` should make no rain; ``cloud_params`` its parameters, or a
-    function that makes them from the ``BoxParams``. Nothing crosses the ground, and there is no radiation.
+    :class:`climt_fv.benard.physics.Cloud` whose ``rates`` should make no rain and ``cloud_params`` are parameters of
+    its own. Nothing crosses the ground, and there is no radiation.
     """
     planet = Planet.earth()._replace(r_dry=287.04, cp_dry=1005.7, r_vap=461.5, cp_vap=1870., cp_cond=4190.,
                                      latent_ref=2.501e6, t_ref=273.15)
@@ -400,8 +398,7 @@ def moist_bubble(cloud, cloud_params=None, cells=(100, 1, 200), scheme="upwind5"
 
     grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, n_acoustic=n_acoustic)
     config = BoxConfig(grid, kind="cloudy", surface="fixed", cloud=cloud)
-    params = params._replace(t_ground=float(T[-1, 0, 0]))
-    params = params._replace(cloud=cloud_params(params) if callable(cloud_params) else cloud_params)
+    params = params._replace(t_ground=float(T[-1, 0, 0]), cloud=cloud_params)
     still = tuple(np.zeros(cells) for _ in grid.geometry.shifts)
     air = DycoreState(still, mass, entropy, water, z, np.zeros(cells))
     slab = slab_at(np.full((ny, nx), params.t_ground), np.zeros((ny, nx)), "cloudy", params)

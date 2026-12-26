@@ -27,10 +27,14 @@ climt returns amounts and speeds and never a temperature. The dycore finds the n
 So the budgets of energy, mass, water and momentum close as well as now for any cloud physics, also a wrong one. climt has the condensibles, their
 constants and their saturation curves already, and its other models can use the same rain.
 
-climt-fv never imports climt. The box takes the cloud physics as an argument, two functions of arrays and their parameters:
+climt-fv never imports climt. The box takes the cloud physics as an argument, two functions of arrays:
 
     condense(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params)      -> kg/m2 that condense; below 0, cloud that evaporates
     rates(vapour, cloud, rain, T, p, density, params)                -> (cloud to rain, rain to vapour, kg/m3/s; fall speed, m/s)
+
+`params` is the box's whole `BoxParams`, so that the planet and the saturation pressure exist once; a review found that a copy in the cloud
+physics' own parameters stays behind without an error when the box's are changed. Its field `cloud` holds what the box does not have. climt
+need not know these names: whoever builds the `Cloud` wraps climt's functions and hands them the constants from `params`.
 
 This is a function argument, not a second kind of plug-in beside climt's components, which climt's rules forbid. climt keeps these
 formulas in its core, and a component wraps the same ones for climt's column models when one needs them.
@@ -165,8 +169,8 @@ sub-steps, so it is not part of this work. Until then, runs for training data wa
 
 ## What a user sees
 
-`BoxConfig(kind="cloudy", cloud=...)`, beside "dry", "dilute" and "full", with the two functions from climt, and their parameters in
-`BoxParams`. Its waters are (vapour, cloud, rain). Without `cloud` this kind is refused, with a message that says where to get one. climt
+`BoxConfig(kind="cloudy", cloud=...)`, beside "dry", "dilute" and "full", with the two functions from climt, and parameters of their own in
+`BoxParams.cloud`. Its waters are (vapour, cloud, rain). Without `cloud` this kind is refused, with a message that says where to get one. climt
 also gives the box's `Planet` from its own constants, so that both sides have the same condensible. Dry and dilute air keep their results
 bit for bit, "full" to round-off.
 

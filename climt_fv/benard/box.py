@@ -37,8 +37,8 @@ class BoxConfig:
     plates blew up at half the dycore's limit.
 
     ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how rain evaporates and falls, and in "cloudy" air how it
-    forms and how much vapour condenses; "full" and "cloudy" need it, the others take None. Its parameters are
-    ``BoxParams.cloud``. ``benard.earth_rain`` has that of the cases with "full" air.
+    forms and how much vapour condenses; "full" and "cloudy" need it, the others take None. Parameters of its own go
+    into ``BoxParams.cloud``. ``benard.earth_rain`` has the one of the cases with "full" air.
     """
 
     dycore: DycoreConfig
@@ -267,9 +267,9 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
 
     ``jax.vmap`` of ``run`` over states or ``dt`` fails with a TracerBoolConversionError, because the checks before the
     first step need values. So does ``vmap`` over the parameters that a limit on ``dt`` depends on: ``tau`` in "dilute"
-    and "full" air; between plates ``viscosity`` and ``prandtl``; and of ``planet`` those of the sound speed (gas
-    constants, heat capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic run, ``g0`` and the column's ``p_top``.
-    ``vmap`` over :func:`step` works for all of them.
+    and "full" air; between plates ``viscosity`` and ``prandtl``; of ``cloud`` those of the fall speed; and of
+    ``planet`` those of the sound speed (gas constants, heat capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic
+    run, ``g0`` and the column's ``p_top``. ``vmap`` over :func:`step` works for all of them.
 
     Raises ValueError before stepping for a state that is not of ``config``, between plates unless ``viscosity``,
     ``prandtl`` and ``t_lid`` are > 0, unless 0 < ``dt``, or for a ``dt`` above a limit of

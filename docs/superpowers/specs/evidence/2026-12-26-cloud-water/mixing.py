@@ -19,13 +19,12 @@ from climt_fv.benard import box  # noqa: E402
 from climt_fv.benard.cases import _balanced_air, _pressure  # noqa: E402
 from climt_fv.benard.physics import BoxParams, saturation_pressure, slab_at  # noqa: E402
 from climt_fv.dycore import DycoreConfig, Planet, max_stable_dt  # noqa: E402
-from tests.cloud_physics import WITHOUT_RAIN, CloudParams  # noqa: E402
+from tests.cloud_physics import WITHOUT_RAIN  # noqa: E402
 
 spacing, scheme, around = float(sys.argv[1]), sys.argv[2], float(sys.argv[3])
 planet, depth, width, minutes = Planet.earth(), 8e3, 8e3, 10
 nz, nx = round(depth / spacing), round(width / spacing)
-params = BoxParams(planet, e_ref=3533., exchange=0., tau=np.inf, t_rad=0., tau_rad=np.inf, slab_heat=1., t_ground=299.,
-                   cloud=CloudParams(planet, 3533.))
+params = BoxParams(planet, e_ref=3533., exchange=0., tau=np.inf, t_rad=0., tau_rad=np.inf, slab_heat=1., t_ground=299.)
 grid = DycoreConfig((nz, 1, nx), spacing, scalar_scheme=scheme, momentum_scheme=scheme, limiter=(None, "monotone"),
                     tracer_limiter="monotone", n_acoustic=4)
 config = box.BoxConfig(grid, kind="cloudy", surface="fixed", cloud=WITHOUT_RAIN)

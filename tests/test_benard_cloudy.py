@@ -6,14 +6,14 @@ import numpy as np
 import pytest
 
 from climt_fv.benard import box, cases, entropy
-from climt_fv.benard.physics import Cloud, _fall_rate, _no_more_than_there_is, in_air, saturated
+from climt_fv.benard.physics import (Cloud, _fall_rate, _no_more_than_there_is, in_air, saturated,
+                                     saturation_pressure)
 from climt_fv.dycore import balanced_heights, thermo, totals
 from tests.benard_box_helpers import PARAMS, start
-from tests.cloud_physics import CLOUD, WITHOUT_RAIN, CloudParams, condense, no_rain, rates, saturation_pressure
+from tests.cloud_physics import CLOUD, WITHOUT_RAIN, CloudParams, condense, no_rain, rates
 
 PLANET = PARAMS.planet
-WATER = CloudParams(PLANET, PARAMS.e_ref)
-STRONG = PARAMS._replace(exchange=.05, tau_rad=86400., cloud=WATER)
+STRONG = PARAMS._replace(exchange=.05, tau_rad=86400., cloud=CloudParams())
 BOTH = pytest.mark.parametrize("hydrostatic", (False, True))
 
 
@@ -27,10 +27,10 @@ def cloudy(cloud=CLOUD, *, share=.5, with_entropy=False, **options):
     return config, column, box.BoxState(air, state.slab, box.zero_ledger(config))
 
 
-def humidity(air):
+def humidity(air, params=PARAMS):
     p, T = thermo.pressure_temperature(air.mass, air.entropy, air.water, air.z[:-1] - air.z[1:], PLANET)
     R = thermo.mixture(air.mass, air.water, PLANET)[0]
-    return air.water[0] / air.mass * PLANET.r_vap / R * p / saturation_pressure(T, WATER)
+    return air.water[0] / air.mass * PLANET.r_vap / R * p / saturation_pressure(T, "cloudy", params)
 
 
 def test_cloudy_air_needs_both_functions():
@@ -53,6 +53,16 @@ def test_wherever_there_is_cloud_the_air_is_saturated(hydrostatic):
         assert H[~cloud].max() <= 1 + 1e-12
     rain = result.state.air.water[2]
     assert rain.max() > 0 and rain.min() > -1e-3 * rain.max()          # without a limiter
+
+
+def test_the_cloud_physics_follows_the_box_when_a_constant_changes():
+    """It has no copy of the saturation pressure that would stay behind."""
+    config, column, state = cloudy()
+    other = STRONG._replace(e_ref=.9 * STRONG.e_ref)
+    air = box.run(state, config, other, column, .5, 2).state.air
+    cloud = air.water[1] > 0
+    assert cloud.mean() > .05
+    np.testing.assert_allclose(humidity(air, other)[cloud], 1., rtol=1e-12)
 
 
 def odd_rates(vapour, cloud, rain, T, p, density, params):
@@ -219,7 +229,7 @@ def test_condense_sees_each_thing_under_its_name(hydrostatic):
         np.testing.assert_array_equal(seen[name], want)
     np.testing.assert_allclose(seen["T"], T, rtol=1e-14)
     np.testing.assert_allclose(seen["p"], p, rtol=1e-14)
-    assert seen["hydrostatic"] is hydrostatic and seen["params"] is STRONG.cloud
+    assert seen["hydrostatic"] is hydrostatic and seen["params"] is STRONG
 
 
 def test_full_air_gives_no_more_rain_than_there_is():
@@ -270,7 +280,7 @@ def test_run_is_its_steps():
 
 
 def test_the_case_with_cloud():
-    case = cases.compressible_box("cloudy", cells=(8, 1, 12), cloud=CLOUD, cloud_params=WATER, humidity=1.)
+    case = cases.compressible_box("cloudy", cells=(8, 1, 12), cloud=CLOUD, cloud_params=CloudParams(), humidity=1.)
     config, params, column, state = case
     assert config.kind == "cloudy" and len(state.air.water) == 3 and config.entropy
     after = box.run(state, config, params, column, .5 * box.max_stable_dt(state, config, params, column), 20).state

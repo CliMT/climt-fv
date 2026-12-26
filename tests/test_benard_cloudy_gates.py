@@ -5,15 +5,11 @@ import pytest
 
 from climt_fv.benard import box, cases
 from climt_fv.dycore import tendency, thermo
-from tests.cloud_physics import WITHOUT_RAIN, CloudParams
-
-
-def params_of(params):
-    return CloudParams(params.planet, params.e_ref)
+from tests.cloud_physics import WITHOUT_RAIN
 
 
 def bubble(cells, **options):
-    return cases.moist_bubble(WITHOUT_RAIN, params_of, cells, **options)
+    return cases.moist_bubble(WITHOUT_RAIN, cells=cells, **options)
 
 
 def test_the_state_is_the_published_one():

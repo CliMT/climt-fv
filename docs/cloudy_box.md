@@ -37,8 +37,9 @@ def condense(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params):
 def rates(vapour, cloud, rain, T, p, density, params):
     """(cloud that turns into rain, rain that evaporates, both kg/m3/s, fall speed of the rain, m/s)"""
     xp = namespace(vapour, cloud, rain, T, p, density)
-    _, evaporating, speed = earth_rain.rates(vapour, cloud, rain, T, p, density, earth_rain.parameters(params))
-    return 1e-3 * xp.maximum(cloud - 1e-3 * density, 0.), evaporating, speed
+    merging, threshold = params.cloud                                       # 1/s, and kg of cloud per kg of air
+    _, evaporating, speed = earth_rain.rates(vapour, cloud, rain, T, p, density, params)
+    return merging * xp.maximum(cloud - threshold * density, 0.), evaporating, speed
 ```
 
 | | gets | returns |
@@ -46,7 +47,8 @@ def rates(vapour, cloud, rain, T, p, density, params):
 | `condense` | masses per layer in kg/m², T, p, the layers' depth in m | vapour that condenses, kg/m²; below 0 cloud that evaporates |
 | `rates` | contents and density of the air in kg/m³, T, p | cloud to rain and rain to vapour in kg/m³/s, fall speed in m/s |
 
-Both also get `BoxParams.cloud`, any parameters of yours. Under JAX they are compiled, so write them over `namespace(...)` as above. This `condense` is short, not fast.
+Both also get the box's `BoxParams`. Take the planet and `e_ref` from there, not from a copy of your own: a copy stays behind, without an error, when you change the box's.
+Parameters that the box does not have go into its field `cloud`. Under JAX they are compiled, so write them over `namespace(...)` as above. This `condense` is short, not fast.
 climt is to provide both, for water and for other condensibles ([climt issue 257](https://github.com/CliMT/climt/issues/257)).
 
 ## A run
@@ -55,8 +57,7 @@ climt is to provide both, for water and for other condensibles ([climt issue 257
 import numpy as np
 
 given = dict(cells=(12, 1, 16), width=8e3, depth=6e3, humidity=1., noise=1., limiter=(None, "monotone"))
-params = cases.compressible_box("full", **given)[1]                         # its constants are those of the saturation curve
-config, params, column, start = cases.compressible_box("cloudy", cloud=Cloud(condense, rates), cloud_params=params, **given)
+config, params, column, start = cases.compressible_box("cloudy", cloud=Cloud(condense, rates), cloud_params=(1e-3, 1e-3), **given)
 steps = int(np.ceil(300. / box.max_stable_dt(start, config, params, column)))
 end = box.run(start, config, params, column, 300. / steps, steps).state     # five minutes
 gaps = box.budget(start, end, config, params, column, 300.)
