@@ -12,6 +12,7 @@ import jax.numpy as jnp  # noqa: E402
 from climt_fv.shallow_water import SWState, max_stable_dt, run  # noqa: E402
 from tests import tracer_promises as promise  # noqa: E402
 from tests.sw_tracer_helpers import PARAMS, model, rough  # noqa: E402
+from tests.test_sw_tracers import check_forcing_of_tracers  # noqa: E402
 
 
 COMPILED = promise.in_jax(model(wrap=lambda one: jax.jit(one, static_argnums=(1, 2))))    # one for all tests
@@ -25,6 +26,10 @@ def test_promises(check):
 
 def test_numpy_and_jax_agree():
     promise.numpy_is_jax(model(), compiled=COMPILED)
+
+
+def test_forcing_of_tracers_is_checked():
+    check_forcing_of_tracers(jnp.asarray)
 
 
 def test_the_gradient_is_finite():

@@ -33,6 +33,9 @@ Section 3 shows both.
 
 Statements below are marked *identity* (true by construction), *measured* or *conjecture*.
 
+The model also carries any number of passive tracers (`BoussinesqState.tracers`), which diffuse as heat does and do not pass through the plates.
+They act on nothing, so they change no number on this page.
+
 ## 1. The laws
 
 Lengths are in units of the depth, times in free-fall times, b is the buoyancy, z the height, γ the warming per unit of rain, ν and κ the

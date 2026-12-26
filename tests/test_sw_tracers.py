@@ -49,6 +49,7 @@ def test_relaxed_water_has_the_ratio_of_its_cell():
     end = step(state._replace(h=h, tracers=h * ratio), replace(DAMPED, gprime=1e-12), 100.)[0]
     assert np.all(end.h < h)
     np.testing.assert_allclose(end.tracers / end.h, ratio, rtol=1e-6)
+    assert np.all(end.tracers.sum((1, 2)) < (h * ratio).sum((1, 2)))        # the total is not kept
 
 
 def test_the_cut_counts_what_the_damping_takes():
@@ -79,6 +80,35 @@ def test_forcing_feeds_the_tracers():
     np.testing.assert_allclose(fed.tracers.sum((1, 2)), (amounts + dt * rate).sum((1, 2)), rtol=1e-12)
     without = step(state._replace(tracers=amounts), PARAMS, dt, forcing=lambda t: zero)[0]
     np.testing.assert_allclose(without.tracers.sum((1, 2)), amounts.sum((1, 2)), rtol=1e-12)
+
+
+def check_forcing_of_tracers(asarray=np.asarray):
+    """One entry per tracer, scalar or field, in an array or a tuple; everything else is refused by name."""
+    state = SWState(*(asarray(x) for x in rough(PARAMS)[:3]))
+    cells, some = state.h.shape, asarray(promise.ratios(model(), 2))
+    state = state._replace(tracers=state.h * some)
+
+    def rate(given, state=state):
+        forcing = SWState(0 * state.u, 0 * state.v, 0 * state.h, given)
+        return tendency(state, PARAMS, forcing=lambda t: forcing)[0].tracers
+
+    still = rate(())
+    np.testing.assert_array_equal(still, tendency(state, PARAMS)[0].tracers)
+    np.testing.assert_array_equal(rate(asarray(np.zeros(0))), still)
+    two, field = asarray([1., 2.]), np.ones(cells)
+    for given, added in ((some, some), (tuple(some), some), (two, two[:, None, None]), ((1., 2.), two[:, None, None]),
+                         ((1., some[1]), np.stack([field, np.asarray(some[1])]))):
+        np.testing.assert_allclose(rate(given), still + added, rtol=1e-13)
+    for wrong in (1., some[0], some[:1], some[:, :1], (some[0],), (1., 2., 3.), asarray(np.ones(cells[1])),
+                  (some[0], some[1].T)):
+        with pytest.raises(ValueError, match="tracers of the forcing must have one entry for each of the 2 tracers"):
+            rate(wrong)
+    with pytest.raises(ValueError, match="each of the 0 tracers"):
+        rate(some, state._replace(tracers=()))
+
+
+def test_forcing_of_tracers_is_checked():
+    check_forcing_of_tracers()
 
 
 def test_the_flux_that_step_returns_is_still_that_of_the_water():

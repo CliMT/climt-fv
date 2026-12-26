@@ -17,6 +17,11 @@ Passive tracers, amounts q = h c per area, move with the same mass fluxes:
 
 c on the faces is upwinded by ``p.scalar_scheme`` and ``p.tracer_limiter``,
 and S is what the damping of h adds to h, so that a uniform c stays uniform.
+The total of a tracer is kept but for this term: where the relaxation of h or a
+sponge takes water, its tracer goes with it, and water that they bring has the
+concentration c of its cell. ``forcing`` changes amounts only through its own
+``tracers``: water that its ``h`` brings has none, and water that it takes
+leaves its tracer behind, so that c rises.
 
 ``run`` checks its arguments and hands ``step`` to the shared run loop
 (``climt_fv.driver``). Under JAX, ``p`` and ``forcing`` are static, and the
@@ -78,14 +83,35 @@ def _carry(state, U, V, damped, p, g):
     return _Carried(x, y, c * damped, 0.0 * c)
 
 
+def _arriving(given, amounts, nothing):
+    """``given``, the tracers of the forcing, as one array of the shape of ``amounts``; ``nothing`` if it has none."""
+    if isinstance(given, (tuple, list)):
+        shapes = [np.shape(one) for one in given]
+    else:
+        shapes = [np.shape(given)[1:]] * len(given) if np.ndim(given) else None
+    if shapes == []:
+        return nothing
+    cells = np.shape(amounts)[1:]
+    if shapes is None or len(shapes) != len(amounts) or any(shape not in ((), cells) for shape in shapes):
+        found = (f"fields of the shapes {shapes}" if isinstance(given, (tuple, list))
+                 else f"an array of the shape {np.shape(given)}")
+        raise ValueError(f"the tracers of the forcing must have one entry for each of the {len(amounts)} tracers of "
+                         f"the state, a scalar or a field {cells or '(ny, nx)'}, or be () if none arrives; got {found}")
+    if isinstance(given, (tuple, list)):
+        fields = [one + zero for one, zero in zip(given, nothing)]
+        return namespace(*fields).stack(fields)
+    return nothing + (given if np.ndim(given) == 3 else given[:, None, None])
+
+
 def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     """(d/dt of ``state`` as an SWState, mass fluxes (U, V)).
 
     ``forcing(t) -> SWState`` (e.g. for manufactured solutions) is added to
-    the tendency if given; ``wind_scale`` multiplies the wind stress (a
+    the tendency if given; its ``tracers`` are the amounts that arrive per area
+    and second, one entry per tracer of the state, each a scalar or a field
+    (ny, nx), or () if none arrives (ValueError for anything else);
+    ``wind_scale`` multiplies the wind stress (a
     traced scalar under JAX, so gradients with respect to τ₀ flow through it);
-    its ``tracers``, if there are some, are amounts that arrive per area and
-    second, and water that its ``h`` brings has none of its own;
     ``phys`` (an ``SWPhys``; None means ``p.phys()``) supplies g′, H, r, γ_h and A,
     and may hold traced scalars; wall-face tendencies are set to 0 last. The
     rates of the tracers are those without ``p.tracer_positive``, which needs
@@ -127,8 +153,7 @@ def _tendency(state, p, t, forcing, wind_scale, phys):
     if forcing is not None:
         F = forcing(t)
         du, dv, dh = du + F.u, dv + F.v, dh + F.h
-        if not tracers.none(F.tracers):
-            carried = carried._replace(source=carried.source + F.tracers)
+        carried = carried._replace(source=_arriving(F.tracers, state.tracers, carried.source))
     du = xp.where(g.wall_u[None, :], 0.0, du)
     dv = xp.where(g.wall_v[:, None], 0.0, dv)
     return SWState(du, dv, dh, _rate(state.tracers, carried, p, g)), (U, V), carried

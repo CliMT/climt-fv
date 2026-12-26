@@ -11,8 +11,9 @@ Unreleased
 * **Added** — passive tracers in the planar shallow-water model: the last field
   ``SWState.tracers``, amounts per area (n, ny, nx), empty by default, and
   ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.
-  Damped water has the concentration of its cell; ``forcing`` may bring
-  tracers. **Unpacking a state into three names,** ``u, v, h = state``, **now
+  Damped water has the concentration of its cell, so damping changes the total
+  of a tracer; ``forcing`` may bring tracers, a scalar or a field for each.
+  **Unpacking a state into three names,** ``u, v, h = state``, **now
   fails:** read ``state.u``, ``state.v`` and ``state.h``. A loop over all
   fields now also meets ``tracers``. ``lcs.run_modes``
   refuses tracers, because a mode's wind is only a part of the wind.

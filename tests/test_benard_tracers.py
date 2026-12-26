@@ -47,7 +47,8 @@ def test_the_cut_counts_the_diffusion():
 def test_a_tracer_moves_and_diffuses_as_vapour_does():
     """Vapour that never condenses has the rate of a tracer in every cell away from the plates; through a plate vapour
     diffuses and a tracer does not."""
-    config, params = replace(CONFIG, moist=True, tracer_limiter=None), MOIST._replace(gamma=0., alpha=0., tau=np.inf)
+    config = replace(CONFIG, moist=True, tracer_limiter=None)
+    params = MOIST._replace(gamma=0., alpha=0., tau=np.inf, pr=3.)      # nu is not kappa
     state = random_state(config)
     q = np.random.default_rng(3).random(config.shape)
     rate = tendency(state._replace(q=q, tracers=q[None]), config, params)
