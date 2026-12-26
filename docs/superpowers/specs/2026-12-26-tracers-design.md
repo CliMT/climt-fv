@@ -1,10 +1,10 @@
 # Any number of tracers in every dycore: design
 
-Status: approved by Joy on 26 December 2026, after two reviews.
+Status: approved on 26 December 2026, after two reviews.
 
 ## Why
 
-Joy, 26 December 2026: all dycores should support an arbitrary number of tracers. Today none can carry a passive one:
+All dycores should support an arbitrary number of tracers. Today none can carry a passive one:
 
 | model | module | carries besides mass and wind |
 | --- | --- | --- |
