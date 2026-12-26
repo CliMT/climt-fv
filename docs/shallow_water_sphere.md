@@ -56,6 +56,27 @@ assert abs(turn.sum()) < 1e-13 * abs(turn).sum()                                
   then grid-scale noise fills the flow. How much of it climate runs need is not known.
 - **Potential enstrophy** is not conserved.
 
+## Tracers
+
+`state.tracers` holds any number of passive tracers, one array (tracer, row, column) of ratio × depth, in m. The water's own fluxes carry them in each stage of a step, so a uniform ratio stays uniform:
+
+```python
+from climt_fv.shallow_water.sphere import tracer_totals
+
+ratio = np.zeros((2, *state.h.shape))
+ratio[0] = 1.                                           # uniform
+ratio[1, 8:] = 1.                                       # a tag of the northern half
+marked = state._replace(tracers=ratio * state.h)
+end = run(marked, config, planet, dt, 5, ground=ground).state
+assert abs(end.tracers[0] / end.h - 1).max() < 1e-12
+assert np.allclose(tracer_totals(end, config, planet), tracer_totals(marked, config, planet), rtol=1e-13)
+```
+
+- **Options:** `scalar_scheme` is their reconstruction, `tracer_limiter` "monotone" (the default), "colella_sekora" or None. Tags that must add up need None, because a limiter treats each tracer by itself.
+- **`tracer_positive=True`** takes no more out of a cell in a step than was there. Where the water is shallow and fast, more than a cell's own depth can pass through it in one step, and then even a uniform tracer is cut. At 10 m depth and
+  40 m/s over the poles the largest share was 1.32 per step.
+- Tracers need an even number of columns, and `max_stable_dt` is shorter for some schemes when there are tracers.
+
 ## Scores
 
 `tests/test_sphere_gates.py`, with third-order upwind faces. "†" marks bars that were set from runs of the prototype, so they only guard against getting worse.

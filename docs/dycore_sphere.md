@@ -63,6 +63,28 @@ assert abs(after.kinetic + after.rest - before.kinetic - before.rest) < 1e-11 * 
 - **Water never becomes negative** with a limiter for it, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step.
 - **Not conserved:** potential vorticity, entropy, and what the two test forcings do. Held and Suarez's drag loses its energy, and the simple physics keeps the mass of a layer when vapour leaves it, both as published.
 
+## Tracers
+
+A state carries any number of passive tracers in `state.tracers`, one array (tracer, level, row, column) in kg/m², mixing ratio × mass of the layer. The air's own mass fluxes carry them in each stage of a step, so a uniform ratio stays uniform. They act on nothing.
+
+```python
+ratio = np.zeros((2, *state.mass.shape))
+ratio[0] = 1.                                           # uniform
+ratio[1, :, 6:] = 1.                                    # a tag of the northern half
+marked = state._replace(tracers=ratio * state.mass)
+end = run(marked, config, planet, column, 600., 3).state
+assert abs(end.tracers[0] / end.mass - 1).max() < 1e-12
+assert np.allclose(totals(end, config, planet, column).tracers, totals(marked, config, planet, column).tracers, rtol=1e-13)
+```
+
+- **`tracer_limiter`**, "monotone" by default, "colella_sekora" or None, is the same for all tracers. Reconstruction is that of `scalar_scheme`.
+- **`tracer_positive=True`** takes no more out of a cell in a step than was there, so that no tracer falls below 0. `run` then refuses a negative one.
+- **Near the ground the default is inaccurate.** With "monotone" the air that leaves the lowest or the top layer has the mean ratio of that layer, which keeps the ratio within its range. In a smooth overturning flow, with a tracer that decays
+  upwards, the error of the lowest layer after a day was 0.060 on 10 levels and 0.035 on 20. Without limiter it was 0.020 and 0.007, and with the limiter but without that rule 0.021 and 0.007
+  ([script](superpowers/specs/evidence/2026-12-26-tracers/sphere_ends.py)).
+- **Tags that must add up** need `tracer_limiter=None`: a limiter treats each tracer by itself, so the sum of three or more tags is not that of the air.
+- **Compiling** one step under JAX took 38 s without tracers, 67 s with one and 73 s with 50, on a busy laptop.
+
 ## How long a step may be
 
 `max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. The spacing, the speed of sound and the wind over the poles set it: for air at rest at 280 K it gives 745 s at 32 rows, 373 s at 64 and 132 s at 180. The thickness of the layers matters only where

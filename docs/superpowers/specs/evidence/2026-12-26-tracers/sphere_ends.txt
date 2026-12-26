@@ -1,0 +1,8 @@
+10 levels; the lowest layer changed by 0.0335
+  None                                  lowest 0.0203 (mean -0.0189)  next 0.0074  top 0.0001  all 0.0071
+  monotone, extrapolated ends           lowest 0.0205 (mean -0.0190)  next 0.0080  top 0.0001  all 0.0072
+  monotone, constant ends (the library) lowest 0.0599 (mean -0.0543)  next 0.0373  top 0.0001  all 0.0226
+20 levels; the lowest layer changed by 0.0255
+  None                                  lowest 0.0069 (mean -0.0063)  next 0.0020  top 0.0000  all 0.0017
+  monotone, extrapolated ends           lowest 0.0071 (mean -0.0064)  next 0.0035  top 0.0000  all 0.0022
+  monotone, constant ends (the library) lowest 0.0352 (mean -0.0315)  next 0.0231  top 0.0001  all 0.0097

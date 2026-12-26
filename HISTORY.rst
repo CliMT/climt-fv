@@ -16,7 +16,15 @@ Unreleased
   ``Mixing.heat``.
 * **Added** — ``climt_fv.tracers``, what the models need to carry any number of
   passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
-  and ``check_options``. No model carries tracers yet.
+  and ``check_options``.
+* **Added** — any number of passive tracers in ``climt_fv.dycore.sphere`` and
+  ``climt_fv.shallow_water.sphere``: the state's last field ``tracers``, the
+  options ``tracer_limiter`` ("monotone") and ``tracer_positive`` (False),
+  ``Totals.tracers`` and ``shallow_water.sphere.tracer_totals``, and
+  ``scalar_scheme`` for shallow water. ``simple_physics.forcing`` mixes them
+  through the boundary layer. ``climt_fv.latlon_transport`` also has
+  ``SCHEMES``, ``LIMITERS`` and ``COURANT``, the longest stable Courant number
+  of each scheme. Without tracers all results stay as they were.
 * **Added** — ``climt_fv.dycore.config.level_value(constant_ends=True)``, which
   takes the layers beside the lid and the ground as constant, and
   ``tracer_levels``, which does so under the limiter "monotone";
