@@ -11,6 +11,10 @@ plates, so that nu = sqrt(Pr/Ra) and kappa = 1/sqrt(Ra Pr). With delta = 0 if hy
 q and C are there if ``config.moist``: the Rainy-Benard model of Vallis, Parker and Tobias (2019,
 doi:10.1017/jfm.2018.954). The vapour q is dilute: it has no weight and no heat capacity, so it acts on the flow only
 through the heat its condensation releases. What condenses leaves at once as rain.
+
+Any number of passive tracers c, which act on nothing and do not pass through the plates:
+
+    Dc/Dt = kappa lap(c)
 """
 
 import functools
@@ -19,15 +23,17 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from climt_fv import driver
+from climt_fv import driver, tracers
 from climt_fv._xp import namespace
 from climt_fv.benard.pressure import project
 from climt_fv.flux import flux_divergence
 from climt_fv.grids import CartesianGrid
 from climt_fv.integrate import ws_rk3
+from climt_fv.positivity import renormalise_outflow
 from climt_fv.transport import face_value
 
 _AXES = (-3, -2, -1)  # z, y, x
+_PERIODIC = (False, True, True)
 
 # The limits of ws_rk3 on a linear problem, where a step multiplies a mode of rate lambda by 1 + z + z²/2 + z³/6 with
 # z = lambda dt, which must not exceed 1 in size.
@@ -83,7 +89,8 @@ class BoussinesqLedger(NamedTuple):
 
 class BoussinesqState(NamedTuple):
     """The fields and the ledger. ``u``, ``v``, ``b`` and ``q`` have the shape (nz, ny, nx); ``w`` has nz + 1 levels and
-    is 0 on the first and the last, the plates. The wind is free of divergence."""
+    is 0 on the first and the last, the plates. The wind is free of divergence. ``tracers`` holds the concentrations of
+    any number n of passive tracers, (n, nz, ny, nx); ``()`` is none."""
 
     u: Any
     v: Any
@@ -91,6 +98,7 @@ class BoussinesqState(NamedTuple):
     b: Any
     q: Any
     ledger: BoussinesqLedger
+    tracers: Any = ()
 
 
 def _diffusivities(params):
@@ -147,16 +155,22 @@ def _outflow(fluxes, grid):
                for flux, axis, d in zip(fluxes, _AXES, grid.spacing))
 
 
-def _advection(c, winds, grid, scheme, limiter=None, extrapolate=False):
-    """(tendency of ``c`` in flux form, its face values in z); ``winds`` are those along z, y and x on the faces."""
+def _advective_fluxes(c, winds, grid, scheme, limiter=None, extrapolate=False):
+    """(fluxes of ``c`` along z, y and x, its face values in z); ``winds`` are those along z, y and x on the faces."""
     walls = "extrapolate" if extrapolate else "lower_order"
     values = [face_value(c, wind, grid, axis=axis, scheme=scheme, limiter=limiter, walls=walls)
               for wind, axis in zip(winds, _AXES)]
-    return -_outflow([wind * value for wind, value in zip(winds, values)], grid), values[0]
+    return [wind * value for wind, value in zip(winds, values)], values[0]
 
 
-def _diffusion(c, grid, lower=None, upper=None, transfer=None):
-    """(Laplacian of ``c``, -dc/dz on the faces in z), second order.
+def _advection(c, winds, grid, *how, **options):
+    """(tendency of ``c`` in flux form, its face values in z), with the arguments of ``_advective_fluxes``."""
+    fluxes, on_levels = _advective_fluxes(c, winds, grid, *how, **options)
+    return -_outflow(fluxes, grid), on_levels
+
+
+def _downgradient(c, grid, lower=None, upper=None, transfer=None):
+    """Minus the gradient of ``c`` along z, y and x on the faces, second order.
 
     ``lower`` and ``upper`` are the values on the plates, half a cell away from the first and last level; None lets no
     flux through. ``transfer`` replaces the 2/dz by which the difference between the lower plate and the first level is
@@ -170,8 +184,30 @@ def _diffusion(c, grid, lower=None, upper=None, transfer=None):
         bottom = (lower - first) / (0.5 * dz) if transfer is None else transfer * (lower - first)
     top = xp.zeros_like(last) if upper is None else (last - upper) / (0.5 * dz)
     flux_z = xp.concatenate([bottom, (c[..., :-1, :, :] - c[..., 1:, :, :]) / dz, top], axis=-3)
-    flux_y, flux_x = (xp.roll(c, 1, -2) - c) / dy, (xp.roll(c, 1, -1) - c) / dx
-    return -_outflow((flux_z, flux_y, flux_x), grid), flux_z
+    return flux_z, (xp.roll(c, 1, -2) - c) / dy, (xp.roll(c, 1, -1) - c) / dx
+
+
+def _diffusion(c, grid, *plates):
+    """(Laplacian of ``c``, -dc/dz on the faces in z), with the arguments of ``_downgradient``."""
+    fluxes = _downgradient(c, grid, *plates)
+    return -_outflow(fluxes, grid), fluxes[0]
+
+
+def _tracer_fluxes(state, cells, config, kappa):
+    """The fluxes of the tracers along z, y and x, by the wind and by diffusion; ``()`` if there are none."""
+    if tracers.none(state.tracers):
+        return ()
+    carried = _advective_fluxes(state.tracers, (state.w, state.v, state.u), cells, config.scalar_scheme,
+                                config.tracer_limiter)[0]
+    return tuple(a + kappa * d for a, d in zip(carried, _downgradient(state.tracers, cells)))
+
+
+def _cut(amounts, fluxes, cells, dt):
+    """The tracers after ``dt`` if no cell gives away more than it held at the start."""
+    # a hair less than all of it, so that rounding does not leave less than nothing
+    per_depth = [flux / d for flux, d in zip(fluxes, cells.spacing)]
+    kept = renormalise_outflow((1 - 1e-14) * amounts, per_depth, dt, axes=_AXES, periodic=_PERIODIC)
+    return amounts - dt * sum(flux_divergence(f, axis=axis, periodic=p) for f, axis, p in zip(kept, _AXES, _PERIODIC))
 
 
 def _hydrostatic_force(b_face, config):
@@ -180,6 +216,11 @@ def _hydrostatic_force(b_face, config):
     dz, dy, dx = config.spacing
     p = dz * xp.cumsum(b_face[..., :-1, :, :], axis=-3)  # b_face is 0 on the plate, so p is 0 at the lowest level
     return (xp.roll(p, 1, -1) - p) / dx, (xp.roll(p, 1, -2) - p) / dy
+
+
+def _cells(config):
+    """The grid of the cells of b, q and the tracers."""
+    return CartesianGrid(config.shape, config.spacing, _PERIODIC)
 
 
 def tendency(state, config, params):
@@ -211,14 +252,19 @@ def tendency(state, config, params):
     weak flow can remain. ``config.extrapolate = ("b",)`` removes that jump where b is a straight line in z, for all but
     "upwind1". Compare with linear theory on faces of that kind, or on centred ones without a limiter.
 
-    Nothing keeps q from falling below 0: a limiter bounds its face values only.
+    Nothing keeps q from falling below 0: a limiter bounds its face values only. The rates of the tracers are those
+    without ``config.tracer_positive``, which needs the length of a step.
 
     Without ``config.moist``, q stays as it is, and rain and the vapour fluxes are 0."""
-    u, v, w, b, q, _ = state
+    return _tendency(state, config, params)[0]
+
+
+def _tendency(state, config, params):
+    """(``tendency``, the fluxes of the tracers along z, y and x)."""
+    u, v, w, b, q = state[:5]
     xp = namespace(u, v, w, b, q, *params)
     nz, ny, nx = config.shape
-    periodic = (False, True, True)
-    cells = CartesianGrid(config.shape, config.spacing, periodic)
+    cells = _cells(config)
     nu, kappa = _diffusivities(params)
 
     # A positive limiter would make b, which has no sign, first order wherever it is negative.
@@ -251,7 +297,7 @@ def tendency(state, config, params):
         force = _hydrostatic_force(b_face, config)
     else:
         # The cells of w are centred on the levels. Those on the plates only supply w = 0 to their neighbours.
-        levels = CartesianGrid((nz + 1, ny, nx), config.spacing, periodic)
+        levels = CartesianGrid((nz + 1, ny, nx), config.spacing, _PERIODIC)
         winds = [_between_levels(wind) for wind in (w, v, u)]
         advected.append(_advection(w, winds, levels, config.momentum_scheme, extrapolate=wind_walls)[0])
         diffused.append(nu * _diffusion(w, levels)[0])
@@ -275,7 +321,10 @@ def tendency(state, config, params):
         *through_plates(heat), *through_plates(vapour), rain=_box_mean(xp, rain, config),
         work=_box_mean(xp, w * b_face, config), friction=-power(diffused), scheme_loss=-power(advected),
         potential_source=-_box_mean(xp, _heights(config) * b_source, config))
-    return BoussinesqState(*project(rates[0], rates[1], w_rate, config), b_advected + b_source, q_rate, ledger)
+    fluxes = _tracer_fluxes(state, cells, config, kappa)
+    tracer_rates = -_outflow(fluxes, cells) if fluxes else state.tracers
+    return BoussinesqState(*project(rates[0], rates[1], w_rate, config), b_advected + b_source, q_rate, ledger,
+                           tracer_rates), fluxes
 
 
 def step(state, config, params, dt):
@@ -283,8 +332,12 @@ def step(state, config, params, dt):
 
     The means of b and q change by exactly the plate fluxes and the rain that the ledger gains, and the wind stays free
     of divergence. The energies change by what the ledger gains plus an error of the time step, which ``budget``
-    reports."""
-    return ws_rk3(state, lambda stage: (tendency(stage, config, params), ()), dt)[0]
+    reports. The means of the tracers stay. With ``config.tracer_positive`` what a cell loses over the step is cut to
+    what it held, so that no tracer falls below 0 (Skamarock 2006)."""
+    new, fluxes = ws_rk3(state, lambda stage: _tendency(stage, config, params), dt)
+    if config.tracer_positive and fluxes:
+        new = new._replace(tracers=_cut(state.tracers, fluxes, _cells(config), dt))
+    return new
 
 
 def _check(config, params):
@@ -351,9 +404,10 @@ def _run_step(state, t, dt, traced, static):
 
 
 def _health(xp, state):
-    """(whether every field is finite, the largest |w|/dz)."""
+    """(whether every field but the tracers is finite, the largest |w|/dz, whether the tracers are finite)."""
     finite = functools.reduce(operator.and_, [xp.all(xp.isfinite(a)) for a in state[:5]])
-    return finite, xp.max(abs(state.w)) * (state.w.shape[-3] - 1)  # the depth is 1
+    speed_over_dz = xp.max(abs(state.w)) * (state.w.shape[-3] - 1)  # the depth is 1
+    return finite, speed_over_dz, finite if tracers.none(state.tracers) else tracers.finite(state.tracers)
 
 
 def _number(x, digits=4):
@@ -364,7 +418,7 @@ def _number(x, digits=4):
         return "(traced)"
 
 
-def _guard(n, dt, finite, speed_over_dz):
+def _guard(n, dt, finite, speed_over_dz, tracers_finite):
     """Raise FloatingPointError naming step ``n`` unless the fields are finite and w is slow enough for ``dt``."""
     if not bool(finite):
         if n == 0:
@@ -373,6 +427,9 @@ def _guard(n, dt, finite, speed_over_dz):
         what = "u, v, w, b or q is no longer finite (NaN or inf)"
     elif bool(speed_over_dz * dt > _COURANT_LIMIT):
         what = f"the largest |w| dt/dz is {_number(speed_over_dz * dt, 3)}, above the stability limit {_COURANT_LIMIT}"
+    elif not bool(tracers_finite):
+        raise FloatingPointError(f"step {n}: a value of the tracers is not finite (t = {_number(n * dt, 6)}), but the "
+                                 "other fields are; check the tracers of the initial state")
     else:
         return
     raise FloatingPointError(f"step {n}: {what} (t = {_number(n * dt, 6)}); reduce dt, now {_number(dt, 3)}. "
@@ -385,6 +442,8 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
 
     The winds of ``state`` must have no divergence. ``project`` removes it; if some is left, no error is raised, and
     it shows in the ``unexplained_energy`` of ``budget``.
+
+    The tracers of ``state`` are first made one float64 array (n, nz, ny, nx).
 
     A state of NumPy arrays runs on NumPy, one of JAX arrays in compiled chunks. ``config`` is compiled in; runs that
     differ only in ``params`` or ``dt`` share the compiled code. ``params`` must hold concrete numbers: ``jax.grad``
@@ -400,6 +459,8 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
         raise ValueError(f"dt must be > 0 and at most max_stable_dt(config, params, safety=1.0) = "
                          f"{_number(limit)}, got dt = {_number(dt)}{exceeded}; use max_stable_dt(config, params) = "
                          f"{_number(max_stable_dt(config, params))}")
+    state = state._replace(
+        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracer_positive))
     return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=params, static=(config,),
                       save_every=save_every, check_every=check_every)
 
