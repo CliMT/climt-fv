@@ -9,6 +9,7 @@ from climt_fv.dycore import sphere as hydrostatic
 from climt_fv.dycore.cases import simple_physics
 from climt_fv.dycore.cases import sphere as cases
 from climt_fv.dycore.state import per_dry_air
+from climt_fv.shallow_water import cases as shallow_cases
 from climt_fv.shallow_water import sphere as shallow
 from tests import dycore_sphere_helpers, sphere_helpers
 from tests import tracer_promises as promise
@@ -155,3 +156,33 @@ def test_models_are_rough_enough():
         start = promise.with_tracers(model, promise.ratios(model))
         assert (promise.run(model, start, 3, "monotone", True).tracers
                 != promise.run(model, start, 3, "monotone", False).tracers).any()
+
+
+def carried_round(rows, over_the_poles, limiter="monotone", scheme="upwind3", days=1.):
+    """rms error of a smooth ratio that a rigid rotation of shallow water has carried for ``days``, 30 degrees a day."""
+    config, planet, ground, state = shallow_cases.steady_flow(rows, over_the_poles=over_the_poles,
+                                                              tracer_limiter=limiter, scalar_scheme=scheme)
+    lat, lon = np.meshgrid(config.latitudes, config.longitudes, indexing="ij")
+    x, y, z = np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)
+
+    def ratio(angle):
+        """That after the turn: the start's where the water came from. The axis is z, or -x over the poles."""
+        c, s = np.cos(angle), np.sin(angle)
+        a, b, d = (x, y * c - z * s, z * c + y * s) if over_the_poles else (x * c + y * s, y * c - x * s, z)
+        return np.exp(1.2 * a + b + .8 * d)
+
+    state = state._replace(tracers=(ratio(0.) * state.h)[None])
+    steps = int(np.ceil(days * shallow_cases.DAY / shallow.max_stable_dt(state, config, planet)))
+    end = shallow.run(state, config, planet, days * shallow_cases.DAY / steps, steps, ground=ground).state
+    error = end.tracers[0] / end.h - ratio(np.pi / 6 * days)
+    return np.sqrt((error**2 * np.cos(lat)).sum() / np.cos(lat).sum())
+
+
+@pytest.mark.parametrize("over_the_poles, limiter, scheme, at_least, at_most", [
+    (False, None, "upwind3", 7, 9), (False, "monotone", "upwind3", 3.5, 9), (False, None, "upwind1", 1.7, 2.3),
+    (True, None, "upwind3", 3, 9), (True, "monotone", "upwind3", 3, 9)])
+def test_shallow_water_carries_a_smooth_tracer_to_the_right_place(over_the_poles, limiter, scheme, at_least, at_most):
+    """The error falls by the order of the scheme when the spacing is halved; a limiter flattens the extremes."""
+    coarse, fine = (carried_round(rows, over_the_poles, limiter, scheme) for rows in (16, 32))
+    assert at_least < coarse / fine < at_most
+    assert fine < (.07 if scheme == "upwind1" else .005)
