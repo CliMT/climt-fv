@@ -1,0 +1,474 @@
+"""The hydrostatic dynamical core on a rotating sphere; docs/dycore_sphere.md says how to use it.
+
+One layer of shallow water per level, coupled by pressure and by the exchange of mass between layers. The transport of
+mass and momentum along the ground is that of :mod:`climt_fv.angular_momentum`, the column that of the box
+(:mod:`climt_fv.dycore`). Shallow atmosphere, explicit steps, NumPy and JAX. Level 0 is at the top, row 0 in the south.
+
+In space mass, water, angular momentum (but for the push of the ground) and energy close to round-off, with the polar
+filter and any limiter on. For energy that is because all the work that a flux does and no force pays for, and all that
+the upwind faces take from the winds, goes back to the air as heat. Over a time step mass, water and angular momentum
+still close; energy changes at the third order of RK3. Potential vorticity and entropy are not conserved.
+"""
+
+import functools
+from dataclasses import dataclass
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from .. import angular_momentum as am
+from .. import driver
+from .._xp import namespace
+from ..grids import LatLonGrid
+from ..integrate import ws_rk3
+from ..reconstruct import HALO
+from .config import _LIMITERS, _SCHEMES, _edges, _upwind, layer_mean, level_value, with_ends
+from .model import _text
+from .motion import _by_height, _by_mass
+from .thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
+
+
+@functools.lru_cache(maxsize=32)
+def _grid(rows, columns):
+    """The grid of radius 1. One object per shape: the polar filter keeps its response by the grid's identity."""
+    lat = -np.pi / 2 + (np.arange(rows) + .5) * np.pi / rows
+    return LatLonGrid.from_latitudes(np.degrees(lat), columns, radius=1.)
+
+
+@dataclass(frozen=True)
+class SphereConfig:
+    """Shape and scheme choices of a run; hashable, so static under ``jit``.
+
+    ``rows`` of equal width lie between the poles, the first one in the south. ``columns`` is 2 ``rows`` if None, and
+    even, because beyond a pole a row goes on half way around the globe. ``upwind``, from 0 (centred) to 1 (third
+    order), scales the part of the winds' face values that damps grid-scale waves. ``scalar_scheme`` is the
+    reconstruction of entropy and water, one of ``reconstruct.SCHEMES`` except "weno5js". ``lat_cut`` (radians) is where
+    the polar filter starts.
+
+    ``limiter`` is None, "monotone", "colella_sekora", which spares smooth peaks, or a pair of these, one for entropy
+    and one for the waters. The default limits the waters alone. With either limiter for the waters a step also takes
+    no more out of a cell than was there at its start, so that no water becomes negative."""
+
+    levels: int
+    rows: int
+    columns: int = None
+    upwind: float = 1.
+    scalar_scheme: str = "upwind3"
+    limiter: str | tuple = (None, "monotone")
+    lat_cut: float = np.pi / 4
+
+    def __post_init__(self):
+        if self.columns is None:
+            object.__setattr__(self, "columns", 2 * self.rows)
+        for name in ("levels", "rows", "columns"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or value != int(value) or value < 4:
+                raise ValueError(f"{name} must be an integer of at least 4, got {value!r}")
+            object.__setattr__(self, name, int(value))
+        if self.columns % 2:
+            raise ValueError("columns must be even, so that a row goes on half way around beyond a pole; got "
+                             f"{self.columns}")
+        if not 0 <= self.upwind <= 1:
+            raise ValueError(f"upwind must lie between 0 (centred) and 1 (third-order upwind), got {self.upwind!r}")
+        if self.scalar_scheme not in _SCHEMES:
+            raise ValueError(f"scalar_scheme must be one of {_SCHEMES}, got {self.scalar_scheme!r}")
+        if isinstance(self.limiter, list):
+            object.__setattr__(self, "limiter", tuple(self.limiter))
+        if len(self.limiters) != 2 or any(name not in _LIMITERS for name in self.limiters):
+            raise ValueError(f"limiter must be one of {_LIMITERS} or a pair of them, for entropy and for the waters, "
+                             f"got {self.limiter!r}")
+        if not 0 < self.lat_cut <= np.pi / 2:
+            raise ValueError(f"lat_cut must lie in (0, pi/2] radians, got {self.lat_cut!r}")
+        object.__setattr__(self, "upwind", float(self.upwind))
+        object.__setattr__(self, "lat_cut", float(self.lat_cut))
+
+    @property
+    def limiters(self):
+        """The names of the limiters of (entropy, waters)."""
+        return self.limiter if isinstance(self.limiter, tuple) else (self.limiter, self.limiter)
+
+    @property
+    def grid(self):
+        """The ``LatLonGrid`` of radius 1."""
+        return _grid(self.rows, self.columns)
+
+    @property
+    def latitudes(self):
+        """Latitudes of the centres of the cells, where all but v is, radians."""
+        return self.grid.lat
+
+    @property
+    def latitude_edges(self):
+        """Latitudes of the row edges between the poles, where v is, radians."""
+        return self.grid.lat_edges[1:-1]
+
+    @property
+    def longitudes(self):
+        """Longitudes of the centres, where all but u is, radians. u is half a cell further west."""
+        return self.grid.lon
+
+    @property
+    def shape(self):
+        """(levels, rows, columns)."""
+        return self.levels, self.rows, self.columns
+
+
+class SphereColumn(NamedTuple):
+    """What the layers lie in; traced under JAX."""
+
+    p_top: Any      # pressure at the lid, Pa
+    shares: Any     # share of each layer in a change of the column's mass, (levels, 1, 1), summing to 1
+    ground: Any     # height of the ground, m, () or (rows, columns)
+
+
+class SphereState(NamedTuple):
+    """The state per unit area; traced under JAX. ``from_winds`` makes it; ``winds`` and ``air`` read it."""
+
+    mass: Any               # of everything, (levels, rows, columns), kg/m2
+    angular_momentum: Any   # mass of a u-cell times R (u + Omega R), on the west faces, kg/s
+    v: Any                  # on the row edges between the poles, (levels, rows - 1, columns), m/s
+    entropy: Any            # mass x sigma, J/K/m2
+    water: tuple = ()       # (), (vapour,) or (vapour, condensate), kg/m2
+
+
+class Air(NamedTuple):
+    """What hydrostatic balance gives."""
+
+    p: Any      # in the layers, Pa
+    p_i: Any    # on the levels + 1 interfaces, Pa
+    T: Any      # K
+    z: Any      # of the interfaces, m
+
+
+class Report(NamedTuple):
+    """What a tendency knows besides the rates."""
+
+    F: Any          # eastward mass flux through the west faces, kg/s
+    G: Any          # northward through all row edges, kg/s
+    down: Any       # downward through the interfaces, kg/m2/s
+    heat: Any       # returned to the air, W/m2 per layer
+    removed: Any    # the part of it that is kinetic energy removed by the upwind faces, W/m2 per layer
+    torque: Any     # push of the ground on the air, N m
+
+
+# ------------------------------------------------------------------ state
+
+
+def rows_of(config, planet):
+    """The :class:`climt_fv.angular_momentum.Rows` of the grid on ``planet``. Make them inside a jitted function."""
+    return am.Rows.of(config.grid, planet.radius, config.lat_cut)
+
+
+def _check_shapes(config, column=None, **fields):
+    """Refuse fields and a column whose shapes are not those of ``config``. Reads shapes only, so tracers pass."""
+    nz, ny, nx = config.shape
+    wanted = {"v": [(nz, ny - 1, nx)]}
+    if column is not None:
+        fields.update({"column.shares": column.shares, "column.ground": column.ground})
+        wanted.update({"column.shares": [(nz, 1, 1)], "column.ground": [(ny, nx), ()]})
+    for name, field in fields.items():
+        shapes = wanted.get(name, [config.shape])
+        if np.shape(field) not in shapes:
+            raise ValueError(f"{name} has shape {np.shape(field)}, but a config of {nz} levels, {ny} rows and {nx} "
+                             f"columns needs {shapes[0]}")
+
+
+def _check(state, config, column=None):
+    if len(state.water) > 2:
+        raise ValueError(f"the state has {len(state.water)} waters, but its water must be (), (vapour,) or (vapour, "
+                         "condensate): leave the others out")
+    _check_shapes(config, column, **dict(zip(state._fields[:4], state)),
+                  **{f"water[{n}]": water for n, water in enumerate(state.water)})
+
+
+def from_winds(mass, u, v, T, water, config, planet, column):
+    """The state of layers of ``mass`` (kg/m2) with the ``water`` in them, winds u on the west faces and v on the row
+    edges between the poles (m/s), and temperatures ``T`` (K) at the pressures that the mass gives."""
+    xp = namespace(mass, u, v, T, *water, *planet)
+    mass, u, v, T, *water = (xp.asarray(q, dtype=xp.float64) for q in (mass, u, v, T, *water))
+    _check_shapes(config, column, mass=mass, u=u, v=v, T=T, **{f"water[{n}]": q for n, q in enumerate(water)})
+    R = rows_of(config, planet).R
+    p_i = interface_pressure(mass, planet, column)
+    s = sigma(T, .5 * (p_i[1:] + p_i[:-1]), mass, water, planet)
+    return SphereState(mass, am.u_mass(mass) * R * (u + planet.omega * R), v, mass * s, tuple(water))
+
+
+def winds(state, config, planet):
+    """(u, v) in m/s, on the west faces and on the row edges between the poles."""
+    R = rows_of(config, planet).R
+    return state.angular_momentum / (am.u_mass(state.mass) * R) - planet.omega * R, state.v
+
+
+def interface_pressure(mass, planet, column):
+    """Pressure on the interfaces, Pa: that at the lid and the weight above."""
+    xp = namespace(mass, column.p_top, planet.g0)
+    return column.p_top + planet.g0 * xp.concatenate([xp.zeros_like(mass[:1]), xp.cumsum(mass, axis=0)])
+
+
+def air(state, planet, column):
+    """The :class:`Air` of ``state``: pressure, temperature and heights in hydrostatic balance, without iteration."""
+    xp = namespace(state.mass, state.entropy, *state.water, column.ground, *planet)
+    p_i = interface_pressure(state.mass, planet, column)
+    p = .5 * (p_i[1:] + p_i[:-1])
+    T = balanced_temperature(state.mass, state.entropy, state.water, p, planet)
+    depth = mixture(state.mass, state.water, planet)[0] * T / p * state.mass
+    z = xp.concatenate([xp.cumsum(depth[::-1], axis=0)[::-1], xp.zeros_like(depth[:1])]) + column.ground
+    return Air(p, p_i, T, z)
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def _west(q):
+    return namespace(q).roll(q, 1, -1)
+
+
+def _east(q):
+    return namespace(q).roll(q, -1, -1)
+
+
+def _north(q):
+    """Differences between neighbouring rows, on the edges between them."""
+    return q[..., 1:, :] - q[..., :-1, :]
+
+
+def _to_cells(x, y):
+    """Amounts on the west faces and on the row edges between the poles, half to each cell beside."""
+    y = am.with_zeros(y)
+    return .5 * (x + _east(x) + y[..., 1:, :] + y[..., :-1, :])
+
+
+def _face_x(c, F, scheme, limiter):
+    xp = namespace(c, F)
+    left, right = _edges(xp.concatenate([c[..., -HALO:], c, c[..., :HALO]], axis=-1), scheme, limiter)
+    return _upwind(_west(right), left, F)
+
+
+def _face_y(c, G, scheme, limiter):
+    """c on the row edges between the poles. Beyond a pole a row goes on half way around the globe."""
+    xp = namespace(c, G)
+    over = xp.roll(c, c.shape[-1] // 2, -1)
+    padded = xp.concatenate([over[..., :HALO, :][..., ::-1, :], c, over[..., -HALO:, :][..., ::-1, :]], axis=-2)
+    left, right = [xp.swapaxes(q, -1, -2) for q in _edges(xp.swapaxes(padded, -1, -2), scheme, limiter)]
+    return _upwind(right[..., :-1, :], left[..., 1:, :], G)
+
+
+def _no_more_than(room, x, y, down):
+    """Factors in [0, 1] for the flows of a tracer on the west faces, the row edges between the poles and the interfaces
+    between layers, so that no cell loses more than ``room``. Each flow is scaled by the cell it leaves (Skamarock 2006;
+    ``climt_fv.positivity`` for a plain grid). All in kg/s."""
+    xp = namespace(room, x, y, down)
+    wide, deep = am.with_zeros(y), with_ends(down)
+    out = (xp.maximum(_east(x), 0) - xp.minimum(x, 0)
+           + xp.maximum(wide[..., 1:, :], 0) - xp.minimum(wide[..., :-1, :], 0)
+           + xp.maximum(deep[1:], 0) - xp.minimum(deep[:-1], 0))
+    room = xp.maximum(room, 0)      # also for ``short``: a cell that nothing leaves must not be short of anything
+    short = out > room
+    # a hair less than all of it, so that rounding does not leave less than nothing
+    share = xp.where(short, (1 - 1e-14) * room / xp.where(short, out, 1.), 1.)
+    return (xp.where(x > 0, _west(share), share), xp.where(y > 0, share[..., :-1, :], share[..., 1:, :]),
+            xp.where(down > 0, share[:-1], share[1:]))
+
+
+# ------------------------------------------------------------------ motion
+
+
+def tendency(state, config, planet, column, *, room=None, return_heat=True):
+    """(rates, report): the rates of change, a ``SphereState`` per second, and the :class:`Report`.
+
+    ``room`` holds, for each water, the most that may leave a cell, kg/m2/s; :func:`step` sets it. None is no bound,
+    and it counts only with a limiter for the waters. ``return_heat=False`` leaves the returned heat out of the entropy:
+    then energy is not conserved. It is for negative controls only."""
+    _check(state, config, column)
+    xp = namespace(state.mass, state.entropy, state.v, *state.water, *planet)
+    rows = rows_of(config, planet)
+    area, mass, v = rows.area, state.mass, state.v
+    at = air(state, planet, column)
+    depth = at.z[:-1] - at.z[1:]
+    u, cell = winds(state, config, planet)[0], mass * area
+
+    # mass
+    F, G = am.mass_fluxes(cell, u, v, rows)
+    G_in = G[..., 1:-1, :]
+    lost = am.outflow(F, G) / area
+    uneven = lost - column.shares * xp.sum(lost, axis=0)
+    down = with_ends(-xp.cumsum(uneven, axis=0)[:-1])
+    mass_rate = -lost - (down[1:] - down[:-1])
+
+    # entropy and water, with the energy that their fluxes and that of the mass climb
+    g_dry, *g_water = gibbs(at.T, at.p, planet)
+    static = planet.g0 * layer_mean(at.z) + g_dry
+    climb_x, climb_y, climb_z = static - _west(static), _north(static), static[1:] - static[:-1]
+    rates, scheme = [], config.scalar_scheme
+    slopes = (at.T, *(g - g_dry for g, _ in zip(g_water, state.water)))
+    for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes)):     # 0 is entropy
+        c, limiter = total / mass, config.limiters[n > 0]
+        on_x, on_y = _face_x(c, F, scheme, limiter), _face_y(c, G_in, scheme, limiter)
+        levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
+        if n == 0:
+            levels = _by_height(levels, c, depth, limiter)
+        elif limiter is not None and room is not None:
+            # before the energy is counted, so that the budget closes with the flows as they are
+            cut = _no_more_than(room[n - 1] * area, F * on_x, G_in * on_y, down[1:-1] * levels * area)
+            on_x, on_y, levels = on_x * cut[0], on_y * cut[1], levels * cut[2]
+        climb_x = climb_x + on_x * (slope - _west(slope))
+        climb_y = climb_y + on_y * _north(slope)
+        climb_z = climb_z + levels * (slope[1:] - slope[:-1])
+        across = am.outflow(F * on_x, am.with_zeros(G_in * on_y)) / area
+        sinking = with_ends(down[1:-1] * levels)
+        rates.append(-across - (sinking[1:] - sinking[:-1]))
+
+    # advection of the winds
+    flow = am.advect(cell, u, v, F, G, planet.omega, rows, config.upwind)
+    a_rate, removed_u = _carry_u_down(u, am.u_mass(down * area)[1:-1], planet.omega, rows, config)
+    v_force, removed_v = _carry_down(v, am.v_mass(down * area)[1:-1], config)
+    removed = flow.removed + _to_cells(layer_mean(with_ends(removed_u)), layer_mean(with_ends(removed_v)))
+
+    # pressure: a difference of face values, so that only the ground exerts a torque
+    column_force = at.p * depth
+    m_u, m_v = am.u_mass(mass), am.v_mass(mass)
+    on_slope = .5 * (at.p_i + _west(at.p_i)) * (at.z - _west(at.z))
+    force_x = (column_force - _west(column_force) + on_slope[1:] - on_slope[:-1]) / m_u
+    unpaid_x = F * (climb_x - force_x)
+    on_slope_y = am.v_mass(at.p_i) * _north(at.z)
+    force_y = (_north(column_force) + on_slope_y[1:] - on_slope_y[:-1]) / m_v
+    unpaid_y = G_in * (climb_y - force_y)
+
+    heat = (removed - _to_cells(unpaid_x, unpaid_y)) / area - _by_mass(down[1:-1] * climb_z, mass)
+    if return_heat:
+        rates[0] = rates[0] + heat / at.T
+
+    torque = -am.u_mass(cell) * force_x / rows.dlam
+    push_v = flow.turning - am.v_mass(cell) * force_y / rows.dy
+    new = SphereState(mass_rate, (flow.angular_momentum + a_rate + rows.smooth(torque)) / area,
+                      (flow.v_momentum + v_force + rows.smooth(push_v)) / am.v_mass(cell), rates[0], tuple(rates[1:]))
+    return new, Report(F, G, down, heat, removed / area, -xp.sum(on_slope[-1] * area) / rows.dlam)
+
+
+def _carry_down(c, flux, config):
+    """(force, energy removed on the interfaces) of c on layers moved by ``flux`` (kg/s, down) between them."""
+    step, extra = _extra(c, flux, config)
+    centred, beyond = with_ends(flux * step), with_ends(extra)
+    return -layer_mean(centred) - (beyond[1:] - beyond[:-1]), -extra * step
+
+
+def _carry_u_down(u, flux, omega, rows, config):
+    """The same for the angular momentum per unit mass, in flux form, from the wind u: R is that of the row."""
+    step, extra = _extra(u, flux, config)
+    carried = with_ends(rows.R * (.5 * flux * (u[1:] + u[:-1]) + extra) + flux * omega * rows.R**2)
+    return -(carried[1:] - carried[:-1]), -extra * step
+
+
+def _extra(c, flux, config):
+    """(difference of the layers, flux x (face value - mean))."""
+    mean = .5 * (c[1:] + c[:-1])
+    return c[1:] - c[:-1], config.upwind * flux * (level_value(c, flux, "upwind3") - mean)
+
+
+# ------------------------------------------------------------------ time
+
+
+def step(state, config, planet, column, dt):
+    """(state, report) after one Wicker-Skamarock RK3 step of ``dt`` seconds. The :class:`Report` is that of the last
+    stage, so the mass changes by -dt times the divergence of its fluxes to round-off."""
+    room = tuple(water / dt for water in state.water)       # every stage starts from here and goes no further than dt
+    return ws_rk3(state, lambda stage: tendency(stage, config, planet, column, room=room), dt)
+
+
+def max_stable_dt(state, config, planet, column, *, safety=.8):
+    """``safety`` times an estimate of the longest stable RK3 step for ``state``, s.
+
+    The limit is sqrt(3) over the sum of the frequencies of the wind, |u|/dx + |v|/dy, where they are largest, and of
+    waves at the speed of sound c, 2 c sqrt(1/dx^2 + 1/dy^2). The thickness of the layers does not matter. The polar
+    filter holds the waves to their dx at ``lat_cut``, but lets the broad flow over a pole pass: a wind W over a pole
+    alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from the winds to come, not from
+    air at rest. An estimate, not a guarantee, and a cautious one."""
+    _check(state, config, column)
+    u, v = winds(state, config, planet)
+    xp = namespace(state.mass, *planet)
+    rows = rows_of(config, planet)
+    R, cp = mixture(state.mass, state.water, planet)
+    sound = xp.max(xp.sqrt(cp / (cp - R) * R * air(state, planet, column).T))
+    dx_cut = planet.radius * np.cos(config.lat_cut) * rows.dlam
+    speed_v = am.with_zeros(abs(v)) / rows.dy
+    wind = abs(rows.smooth(u)) / rows.dx + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :])
+    return safety * 3**.5 / (xp.max(wind) + 2 * sound * xp.sqrt(1 / dx_cut**2 + 1 / rows.dy**2))
+
+
+def _step(state, t, dt, traced, static):
+    config, forcing = static
+    planet, column = traced
+    new, report = step(state, config, planet, column, dt)
+    return (new if forcing is None else forcing(new, dt, config, planet, column)), report
+
+
+def _health(xp, state):
+    healthy = xp.all(state.mass > 0)
+    for field in (*state[:4], *state.water):
+        healthy = healthy & xp.all(xp.isfinite(field))
+    return (healthy,)
+
+
+def _guard(n, dt, healthy):
+    if bool(healthy):
+        return
+    if n == 0:
+        raise FloatingPointError("step 0: the initial state has a field that is not finite or a layer without mass; "
+                                 "correct the state")
+    raise FloatingPointError(f"step {n}: a field is no longer finite or a layer has no mass (t = {n * dt:.6g} s). The "
+                             "run became unstable: reduce dt. Wind over a pole shortens the longest step; "
+                             "max_stable_dt of a state shortly before says by how much.")
+
+
+def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=None, check_every=200, snapshot=None):
+    """Advance ``state`` by ``nsteps`` steps of ``dt`` seconds; returns ``climt_fv.driver.RunResult``.
+
+    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. A NumPy state runs a
+    Python loop, a JAX state a jitted scan with ``config`` and ``forcing`` static (compared by identity: a function made
+    anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after steps save_every,
+    2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of the last step.
+
+    Raises ValueError before stepping if a shape is not that of ``config`` or if ``dt`` exceeds
+    ``max_stable_dt(..., safety=1)`` of the initial state, and FloatingPointError("step n: ...") if a check, at step 0
+    and at least every ``check_every`` steps, finds a field that is not finite or a layer without mass."""
+    driver.check_schedule(nsteps, save_every, check_every)
+    _check(state, config, column)
+    _guard(0, dt, *_health(namespace(*state[:4], *state.water), state))
+    if not dt > 0:
+        raise ValueError(f"dt must be > 0, got {_text(dt)}")
+    limit = max_stable_dt(state, config, planet, column, safety=1.)
+    if dt > limit:
+        raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, column, "
+                         f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
+    return driver.run(_step, SphereState(*state), dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
+                      static=(config, forcing), save_every=save_every, check_every=check_every, snapshot=snapshot)
+
+
+# ------------------------------------------------------------------ budgets
+
+
+class Totals(NamedTuple):
+    """Sums over the globe."""
+
+    mass: Any               # kg
+    water: tuple            # kg
+    wind: Any               # angular momentum of the winds, kg m2/s
+    rotation: Any           # and of the planet's rotation
+    kinetic: Any            # J
+    rest: Any               # internal and potential energy with the work against the lid, J
+
+
+def totals(state, config, planet, column):
+    """The :class:`Totals` of ``state``. Over flat ground and without forcing the mass, the waters and the sum of the
+    two angular momenta stay to round-off; the energy, ``kinetic + rest``, changes by the error of the time scheme."""
+    xp = namespace(state.mass, state.entropy, state.v, *state.water, *planet)
+    rows, at = rows_of(config, planet), air(state, planet, column)
+    u, m_u, m_v = winds(state, config, planet)[0], am.u_mass(state.mass) * rows.area, am.v_mass(state.mass * rows.area)
+    gas = mixture(state.mass, state.water, planet)[0]
+    h_dry, *h_water = enthalpies(at.T, planet)
+    rest = state.mass * (planet.g0 * layer_mean(at.z) + h_dry - gas * at.T)
+    rest = rest + sum(m * (h - h_dry) for m, h in zip(state.water, h_water))
+    return Totals(xp.sum(state.mass * rows.area), tuple(xp.sum(w * rows.area) for w in state.water),
+                  xp.sum(m_u * rows.R * u), planet.omega * xp.sum(m_u * rows.R**2),
+                  .5 * (xp.sum(m_u * u**2) + xp.sum(m_v * state.v**2)),
+                  xp.sum(rest * rows.area) + column.p_top * xp.sum(at.z[0] * rows.area))
