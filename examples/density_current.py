@@ -6,9 +6,13 @@ relative change of mass. The published models put the front between 14 533 and 1
 lid, this one a lid of constant pressure (docs/vertical_slice.md). Runs under JAX if it is installed, else NumPy.
 
     python examples/density_current.py --spacing 200 --plot
+
+``--substeps 4`` moves sound in four acoustic sub-steps, so that a step can be about four times longer
+(docs/dycore_box.md, "How long a step may be"). Without it the step is explicit.
 """
 
 import argparse
+from dataclasses import replace
 
 import numpy as np
 
@@ -16,9 +20,10 @@ from climt_fv.dycore import max_stable_dt, run, thermo
 from climt_fv.dycore.cases.slice import density_current, diffusion, front
 
 
-def main(spacing=400., duration=900., plot=False):
+def main(spacing=400., duration=900., plot=False, substeps=None):
     config, planet, column, state = density_current(spacing)
-    nsteps = int(np.ceil(duration / max_stable_dt(state, config, planet)))
+    config = replace(config, n_acoustic=substeps)
+    nsteps = int(np.ceil(duration / max_stable_dt(state, config, planet, column=column)))
     start = state
     try:
         import jax
@@ -66,5 +71,7 @@ if __name__ == "__main__":
     parser.add_argument("--spacing", type=float, default=400., help="cells and layers, m")
     parser.add_argument("--duration", type=float, default=900., help="s")
     parser.add_argument("--plot", action="store_true")
+    parser.add_argument("--substeps", type=int, metavar="N",
+                        help="acoustic sub-steps, an even number (default: none, the explicit step)")
     args = parser.parse_args()
-    main(spacing=args.spacing, duration=args.duration, plot=args.plot)
+    main(spacing=args.spacing, duration=args.duration, plot=args.plot, substeps=args.substeps)

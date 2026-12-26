@@ -44,6 +44,18 @@ class _Carried(NamedTuple):
     rate: object        # whole rate of change
 
 
+class Parts(NamedTuple):
+    """What ``motion_and_parts`` computes on the way to the rates."""
+
+    fluxes: tuple       # the mass fluxes: face_mass (kg/m2), across (kg/m/s) and down (kg/m2/s)
+    carried: list       # for entropy and each water: faces, levels, exchange and rate of its transport
+    p: object           # pressure of the layers, Pa
+    T: object           # temperature of the layers, K
+    lift: object        # derivative of the energy with an interface's height per unit mass, m/s2; None if hydrostatic
+    unpaid_along: tuple  # per direction, the force whose work the transport does less the pressure force, J/kg
+    unpaid_down: object  # the difference of energy per unit mass that the flux between layers climbs, J/kg
+
+
 # ------------------------------------------------------------------ between faces, interfaces and layers
 
 
@@ -276,6 +288,12 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     rate of entropy already, as heat/T. Mass, water and momentum are exact in space, and so is energy with the heat.
     ``return_heat=False`` leaves it out of the entropy: then energy is not conserved. It is for negative controls only.
     """
+    rates, heat, _ = motion_and_parts(state, slopes, mass_source, config, planet, column, return_heat=return_heat)
+    return rates, heat
+
+
+def motion_and_parts(state, slopes, mass_source, config, planet, column, *, return_heat=True):
+    """(rates, heat, parts): ``motion``, and the :class:`Parts` it computes on the way."""
     xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, mass_source,
                    column.p_top, column.shares, *planet)
     lattice = config.geometry
@@ -290,6 +308,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     along, between = _workless_force(state, slopes, carried, config)
     forces, heat = _momentum_advection(state, fluxes, config)
     z_rate, w_rate = xp.zeros_like(state.z), xp.zeros_like(state.w)
+    lift = None
 
     if not config.hydrostatic:
         mass = interface_mass(state.mass)
@@ -307,12 +326,14 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
         between = between + more_between
 
     pressure_force = _pressure_force(p, state.mass, state.z, slopes, fluxes.face_mass, lattice, column)
-    for flux, wanted, force, shift in zip(fluxes.across, along, pressure_force, lattice.shifts):
-        unpaid = lattice.per_area * flux * (wanted - force)
+    unpaid_along = tuple(wanted - force for wanted, force in zip(along, pressure_force))
+    for flux, short, shift in zip(fluxes.across, unpaid_along, lattice.shifts):
+        unpaid = lattice.per_area * flux * short
         heat = heat - .5 * (unpaid + ahead(unpaid, shift))
     heat = heat - _by_mass(fluxes.down[1:-1] * between, state.mass)
 
     wind_rate = tuple(advection / mass - force / lattice.distance
                       for advection, mass, force in zip(forces, fluxes.face_mass, pressure_force))
     entropy_rate = carried[0].rate + (heat / slopes.entropy if return_heat else 0.)
-    return DycoreState(wind_rate, mass_rate, entropy_rate, tuple(c.rate for c in carried[1:]), z_rate, w_rate), heat
+    rates = DycoreState(wind_rate, mass_rate, entropy_rate, tuple(c.rate for c in carried[1:]), z_rate, w_rate)
+    return rates, heat, Parts(fluxes, carried, p, T, lift, unpaid_along, between)

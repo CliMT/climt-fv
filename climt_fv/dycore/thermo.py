@@ -9,7 +9,18 @@ The energy variable is sigma = cp ln(T/t_ref) - R ln(p/p_ref), J/kg/K: the entro
 the constants.
 """
 
+from typing import NamedTuple
+
 from climt_fv._xp import namespace
+
+
+class PressureSlopes(NamedTuple):
+    """Partial derivatives of the p of ``pressure_temperature`` with each of its arguments, the others held fixed."""
+
+    mass: object    # Pa per kg/m2
+    entropy: object     # Pa per J/K/m2
+    water: tuple    # one per water, Pa per kg/m2
+    depth: object   # with the thickness, Pa/m
 
 
 def mixture(mass, water, planet):
@@ -37,6 +48,30 @@ def pressure_temperature(mass, entropy, water, thickness, planet):
     log_p = (entropy / mass + cp * xp.log(R * planet.t_ref / (planet.p_ref * alpha))) / (cp - R)
     p = planet.p_ref * xp.exp(log_p)
     return p, p * alpha / R
+
+
+def pressure_slopes(mass, entropy, water, depth, p, planet):
+    """The :class:`PressureSlopes` of the layers, ``p`` being their ``pressure_temperature`` at these arguments.
+
+    With cv = cp - R, cv ln(p/p_ref) = entropy/mass + cp ln(R t_ref mass/(p_ref depth)). Water changes R and cp of
+    the mixture as well as entropy/mass at given entropy, hence the terms with ln(p/p_ref) of the slopes with mass
+    and water.
+    """
+    xp = namespace(mass, entropy, depth, p, *water, *planet)
+    R, cp = mixture(mass, water, planet)
+    cv = cp - R
+    volume = xp.log(R * planet.t_ref * mass / (planet.p_ref * depth))
+    # what vapour and condensate have more than the dry air they replace
+    R_more = planet.r_vap - planet.r_dry, -planet.r_dry
+    cp_more = planet.cp_vap - planet.cp_dry, planet.cp_cond - planet.cp_dry
+    # cv times the change of ln p with the mass fraction of each water
+    each = [c * volume + cp * r / R - xp.log(p / planet.p_ref) * (c - r) for r, c in zip(R_more, cp_more)]
+    per_entropy = p / cv / mass
+    # more mass at fixed waters lowers their mass fractions
+    lowered = sum(e * w / mass for e, w in zip(each, water))
+    by_mass = per_entropy * (cp - entropy / mass - lowered)
+    by_water = tuple(per_entropy * e for e, _ in zip(each, water))
+    return PressureSlopes(by_mass, per_entropy, by_water, -p * cp / cv / depth)
 
 
 def balanced_temperature(mass, entropy, water, p, planet):

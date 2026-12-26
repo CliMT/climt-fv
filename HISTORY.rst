@@ -21,6 +21,29 @@ Unreleased
   ``climt_fv.dycore.cases.simple_physics``, the physics of Reed and Jablonowski
   (2012): ``SimplePhysics``, ``Mixing``, ``columns``, ``mix_wind`` and
   ``forcing``.
+* **Added** — ``climt_fv.dycore.acoustic``: ``frozen`` (which makes a
+  ``Frozen``), ``sub_step`` (which also returns a ``Moved``) and
+  ``wind_departure``, the acoustic sub-steps of the non-hydrostatic model. With
+  ``DycoreConfig.n_acoustic``, ``dycore.step`` moves sound in them, implicitly
+  in the vertical.
+* **Added** — ``column`` of ``dycore.max_stable_dt``. With
+  ``DycoreConfig.n_acoustic`` it returns the limit of the step with sub-steps,
+  and ``dycore.run`` refuses a longer step. The depth of the layers no longer
+  limits sound; it still enters through the exchange of mass between layers,
+  which limits the step more where they are thin. Without ``n_acoustic``
+  nothing changes.
+* **Added** — ``--substeps N`` of ``examples/density_current.py``, a run with
+  acoustic sub-steps. ``docs/dycore_box.md`` says how long a step may be, when
+  to use the sub-steps, and what they cost in accuracy and energy.
+* **Added** — ``climt_fv.dycore``: ``DycoreConfig.n_acoustic`` (the number of
+  acoustic sub-steps in the last stage; ``None``, the default, is the explicit
+  step) and ``DycoreConfig.off_centring``, the weight of the new values in
+  their implicit part;
+  ``thermo.pressure_slopes`` with ``thermo.PressureSlopes``, the derivatives of
+  the pressure; and ``motion.motion_and_parts`` with ``motion.Parts``, which
+  also returns what ``motion`` computes on the way.
+* **Added** — ``climt_fv.tridiagonal.solve``, which solves one tridiagonal
+  system along the first axis for every column, with NumPy or JAX arrays.
 * **Added** — ``climt_fv.shallow_water.sphere``, shallow water on a rotating
   sphere with ground: ``SphereConfig``, ``SphereState``, ``StepFlux``,
   ``from_winds``, ``winds``, ``tendency``, ``step``, ``max_stable_dt``, ``run``,

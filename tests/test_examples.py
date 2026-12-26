@@ -30,3 +30,20 @@ def test_density_current_runs_coarse_and_conserves_mass():
     assert 0 < out["front"] < 25600, out
     assert -15 < out["lowest_theta"] < -1, out
     assert abs(out["mass_drift"]) < 1e-12, out
+
+
+@pytest.mark.slow  # XLA compiles the explicit and the split step
+def test_density_current_with_sub_steps_takes_fewer_steps_to_the_same_front(monkeypatch):
+    example, taken = _load("density_current"), []
+    run = example.run
+
+    def counted(state, config, planet, column, dt, nsteps, **kwargs):
+        taken.append((config.n_acoustic, nsteps))
+        return run(state, config, planet, column, dt, nsteps, **kwargs)
+
+    monkeypatch.setattr(example, "run", counted)
+    explicit, split = (example.main(spacing=800., duration=450., substeps=n) for n in (None, 4))
+    (none, many), (four, few) = taken
+    assert (none, four) == (None, 4) and few < many / 3
+    assert abs(split["front"] - explicit["front"]) < 80., (explicit, split)      # a tenth of a cell
+    assert abs(split["mass_drift"]) < 1e-12, split
