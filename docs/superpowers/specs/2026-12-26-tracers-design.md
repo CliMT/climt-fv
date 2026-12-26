@@ -1,6 +1,6 @@
 # Any number of tracers in every dycore: design
 
-Status: written on 26 December 2026 and revised after two reviews, for Joy's approval. Nothing is built.
+Status: approved by Joy on 26 December 2026, after two reviews.
 
 ## Why
 
