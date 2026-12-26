@@ -102,7 +102,11 @@ def alone(model, steps=5, limiter="monotone", positive=True):
 def never_negative(model, steps=30, limiter="monotone"):
     """No tracer falls below 0 with ``positive``. Without it and without a limiter one does, or this proves nothing."""
     state = with_tracers(model, ratios(model))
-    assert run(model, state, steps, None, False).tracers.min() < 0, "nothing falls below 0 even without the cut"
+    free, least = state, 0.
+    for _ in range(steps):
+        free = model.step(free, None, False)
+        least = min(least, free.tracers.min())
+    assert least < 0, "nothing falls below 0 even without the cut"
     for name in {None, limiter}:
         moved = state
         for _ in range(steps):
@@ -113,9 +117,11 @@ def never_negative(model, steps=30, limiter="monotone"):
 def limited(model, steps=30):
     """Under "monotone" tracers keep their range, nearly, in every cell, and a tracer and its complement add up."""
     state = with_tracers(model, ratios(model, 2))
-    free = run(model, state, steps, None)
-    ratio = free.tracers / model.air(free)
-    assert ratio.max() > 1 + 2 * FALSE_EXTREME, "nothing leaves its range even without a limiter"
+    free, most = state, 0.
+    for _ in range(steps):
+        free = model.step(free, None, False)
+        most = max(most, (free.tracers / model.air(free)).max())
+    assert most > 1 + 2 * FALSE_EXTREME, "nothing leaves its range even without a limiter"
     for _ in range(steps):
         state = model.step(state, "monotone", False)
         ratio = state.tracers / model.air(state)
@@ -142,9 +148,10 @@ def in_jax(model):
     return model._replace(state=jax.tree_util.tree_map(jnp.asarray, model.state))
 
 
-def numpy_is_jax(model, steps=5, limiter="monotone", positive=True):
-    """JAX gives what NumPy gives; ``model`` holds a NumPy state."""
-    ratio, other = ratios(model), in_jax(model)
+def numpy_is_jax(model, steps=5, limiter="monotone", positive=True, compiled=None):
+    """JAX gives what NumPy gives; ``model`` holds a NumPy state. ``compiled`` is its twin in JAX, if there is one
+    whose step is compiled, which is faster."""
+    ratio, other = ratios(model), in_jax(model) if compiled is None else compiled
     expected = run(model, with_tracers(model, ratio), steps, limiter, positive)
     got = run(other, with_tracers(other, ratio), steps, limiter, positive)
     assert is_jax_array(got.tracers)
@@ -163,5 +170,6 @@ def gradient(model, limiter="monotone"):
     def total(amounts):
         return (model.step(model.state._replace(tracers=amounts), limiter, True).tracers**2).sum()
 
+    by_tracers = jax.jit(jax.grad(total))
     for ratio in (sharp, 0 * sharp, 1e-300 * sharp, sharp + 1e-300):
-        assert jnp.all(jnp.isfinite(jax.grad(total)(jnp.asarray(ratio * air))))
+        assert jnp.all(jnp.isfinite(by_tracers(jnp.asarray(ratio * air))))

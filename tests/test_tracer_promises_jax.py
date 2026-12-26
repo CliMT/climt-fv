@@ -21,6 +21,7 @@ def test_the_compiled_toy_keeps_every_promise(check):
 
 def test_numpy_and_jax_agree():
     promise.numpy_is_jax(toy())
+    promise.numpy_is_jax(toy(), compiled=promise.in_jax(toy(COMPILED)))
 
 
 def test_a_step_that_differs_in_jax_is_found():
