@@ -496,13 +496,13 @@ its own scheme and then averages over 4 h.
 - **This is not an equilibrium.** Without `centred2`: radiation takes 9.7 to 10.0 kW/m² (dry 6.7), about a hundred times more than on Earth. The
   ground gives 9.0 to 9.4 kW/m² (dry 6.4 to 6.5), 93 to 96 % of that, and the air loses the rest, 0.2 to 0.7 kW/m². What the ground gives comes out
   of the slab, which nothing heats: it cools by 0.2 to 0.3 K per hour. So only the air is near a balance, and air and slab cool together.
-- **One run per entry, one grid, a small box.** The two halves of a run differ by up to 6 W/m² in returned heat. Another start could change more.
+- **One run per entry, one grid, a small box.** The two halves of a run differ by up to 7 W/m² in returned heat. Another start could change more.
 - **The budgets close.** The energy that the time step leaves unexplained is at most 0.07 W/m², and 2.1 W/m² with `centred2`, where half the step
   divides it by 5 to 9. Mass is kept to 1.4×10⁻¹¹ kg/m².
 - **The code has changed since.** The table was made at commits `d100d61` and `75ff6ef`, before the dycore's exchange of mass between layers was
   changed (pull request 17). Five runs were repeated after it, at `be81f26`: `upwind3` in dry air and with weight, in both models, and `upwind5` with
   weight, hydrostatic. Returned heat differs by at most 1.6 W/m² and mixing × 300 K by at most 3.6 W/m², less than two halves of one run can differ
-  (5.8 and 10.9).
+  (6.7 and 10.9).
 
 ### How to run the box
 

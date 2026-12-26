@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement
 > this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Status: decided by the maintainer on 2026-12-25, not started.** It replaces `2026-12-23-benard-box.md`. Start in a fresh session, on a new branch
+> **Status: decided by the maintainer on 2026-12-25; built on `feature/benard-box`, but for the runs of Task 7
+> ([issue 63](https://github.com/CliMT/climt-fv/issues/63)).** It replaces `2026-12-23-benard-box.md`. Start in a fresh session, on a new branch
 > from
 > `main` that has pull requests 12 (dycore: air at rest over uneven layers) and 13 (Bénard: infinite parameters) and this plan. Check first that both
 > are
