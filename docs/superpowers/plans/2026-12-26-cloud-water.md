@@ -130,4 +130,5 @@ to round-off; steps of 0.496 s with 4 sub-steps, `upwind5`, 9 minutes.
 
 - [x] The page: who does what, the two functions and their units, a runnable example, the entry "condensation" of the entropy budget, what
   the data will not teach, the gate's numbers. The mixing experiment as a script, tried at 400 m only; the runs wait for Joy.
-- [ ] Every item set aside gets an issue. The whole fast suite in parts; commit. Review by another session; Joy decides on the push.
+- [x] Every item set aside gets an issue. The whole fast suite in parts; commit. Review by another session; Joy decides on the push.
+  Result on d8ccd26, with main and the symmetric sub-step merged in: 3200 passed, 2 expected failures; the benchmark of Bryan and Fritsch (2002) passes.
