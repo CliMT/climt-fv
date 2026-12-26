@@ -155,6 +155,25 @@ def test_wind_over_the_poles_is_not_pushed():
     assert left[0] > 1.6 * left[1] > 2.5 * left[2]
 
 
+def test_a_tracer_crosses_the_poles():
+    """The wind of the test above carries c = 2 + cos(lat) cos(lon), smooth and not even across the poles: a row goes on
+    beyond a pole half way around. The exact rate is -W sin(lat) / a. Measured in the rows next to the poles, as a share
+    of W/a: 0.016, 0.004, 0.001."""
+    left, W = [], 40.
+    for rows in (16, 32, 64):
+        config, planet, column, state = cases.held_suarez(rows, 4, limiter=None)
+        lat, lon = np.meshgrid(config.latitudes, config.longitudes, indexing="ij")
+        u = np.broadcast_to(-W * np.sin(lat) * np.sin(lon - np.pi / config.columns), config.shape)
+        v = np.broadcast_to(-W * np.cos(lon[1:]), (4, rows - 1, config.columns))
+        c = 2 + np.cos(lat) * np.cos(lon)
+        state = from_winds(state.mass, u, v, np.full(config.shape, 280.), (state.mass * c,), config, planet, column)
+        rates, _ = tendency(state, config, planet, column)
+        rate = (rates.water[0] - c * rates.mass) / state.mass
+        left.append(abs(rate + W * np.sin(lat) / planet.radius)[:, [0, -1]].max() / (W / planet.radius))
+    print("largest error next to the poles, in W/a:", left)
+    assert left[0] < .02 and left[0] > 3.5 * left[1] > 12 * left[2]
+
+
 # ------------------------------------------------------------------ water stays positive
 
 
@@ -259,6 +278,71 @@ def test_run_refuses_a_step_beyond_the_limit_and_names_the_step_that_fails():
         return state._replace(mass=0 * state.mass)
     with pytest.raises(FloatingPointError, match="step 2: a field"):
         run(state, config, PLANET, column, .5 * limit, 4, forcing=empties, check_every=2)
+
+
+def _overturning(thin):
+    """(config, column, state): air that turns over at 30 m/s, with a layer of ``thin`` times the others' mass."""
+    config, shares = SphereConfig(8, 16), np.ones((8, 1, 1))
+    shares[4] = thin
+    column = SphereColumn(1e3, shares / shares.sum(), 0.)
+    mass = column.shares * 9.9e4 / PLANET.g0 * np.ones(config.shape)
+    west = config.longitudes - np.pi / config.columns
+    u = (30. * np.where(np.arange(8) < 4, 1., -1.)[:, None, None] * np.cos(4 * west)
+         * np.cos(config.latitudes)[:, None]**4)
+    p = 1e3 + PLANET.g0 * (np.cumsum(mass, 0) - .5 * mass)
+    return config, column, from_winds(mass, u, np.zeros((8, 15, 32)), 300 * (p / 1e5)**.2, (), config, PLANET, column)
+
+
+def test_air_that_rushes_through_a_thin_layer_shortens_the_step():
+    """Without the exchange between layers in the limit it is 1770 s, and at 0.8 of that the fourth step fails."""
+    config, column, state = _overturning(.01)
+    limit = max_stable_dt(state, config, PLANET, column, safety=1.)
+    down, mass = tendency(state, config, PLANET, column)[1].down[1:-1], state.mass
+    assert limit * (abs(down) / np.minimum(mass[1:], mass[:-1])).max() < 1
+    end = run(state, config, PLANET, column, limit, 60).state
+    assert abs(winds(end, config, PLANET)[0]).max() < 100
+    config, column, state = _overturning(1.)
+    assert max_stable_dt(state, config, PLANET, column, safety=1.) > 5 * limit
+
+
+def test_sinking_air_takes_the_entropy_at_the_height_of_the_interface():
+    """Between the middles of two layers entropy per mass is linear in height, also where one layer is far deeper; the
+    mean of the two would let waves grow in air at rest (docs/vertical_slice.md, section 3)."""
+    config, column, state = _overturning(.2)
+    config = SphereConfig(8, 16, scalar_scheme="centred2", limiter=None)
+    rates, report = tendency(state, config, PLANET, column, return_heat=False)
+    z, s = air(state, PLANET, column).z[:, 0, 0], (state.entropy / state.mass)[:, 0, 0]     # the same everywhere
+    middle, between = .5 * (z[1:] + z[:-1]), np.zeros(9)
+    between[1:-1] = np.interp(z[1:-1], middle[::-1], s[::-1])
+    along = s[:, None, None] * (rates.mass + np.diff(report.down, axis=0))
+    want = along - np.diff(report.down * between[:, None, None], axis=0)
+    np.testing.assert_allclose(rates.entropy, want, rtol=0, atol=1e-12 * abs(want).max())
+
+
+def test_the_limit_of_air_at_rest_is_the_longest_stable_step():
+    """Not a cautious estimate: at 1.2 times the limit, which ``step`` takes, the air at rest blows up."""
+    config, planet, column, state = cases.held_suarez(8, 6)
+    limit = max_stable_dt(state, config, planet, column, safety=1.)
+    end = run(state, config, planet, column, limit, 200).state
+    assert abs(winds(end, config, planet)[0]).max() < 5
+    with np.errstate(all="ignore"):
+        for _ in range(200):
+            state, _ = step(state, config, planet, column, 1.2 * limit)
+    assert not np.isfinite(state.mass).all()
+
+
+def test_a_filter_that_starts_at_the_pole_allows_the_step_of_the_narrowest_row():
+    limits = []
+    for lat_cut in (np.radians(80), np.pi / 2):
+        config, planet, column, state = cases.held_suarez(8, 4, lat_cut=lat_cut)
+        limits.append(max_stable_dt(state, config, planet, column))
+    assert limits[1] == pytest.approx(limits[0], rel=.02)
+
+
+def test_shares_that_do_not_sum_to_one_are_refused():
+    config, planet, column, state = cases.held_suarez(8, 4)
+    with pytest.raises(ValueError, match="shares must sum to 1"):
+        run(state, config, planet, column._replace(shares=2 * column.shares), 60., 1)
 
 
 def test_forcing_acts_after_every_step_and_snapshots_are_taken():

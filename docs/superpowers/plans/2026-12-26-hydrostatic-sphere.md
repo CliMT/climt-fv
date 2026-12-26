@@ -99,7 +99,8 @@
 
 - [x] `_by_height` → `by_height`, `_by_mass` → `by_mass`, in every place that names them, the two stored prototypes included; no other change.
 - [x] `simple_physics._solve` calls `climt_fv.tridiagonal.solve` (`AGENTS.md`: one tridiagonal solve), checked by the climt fixture.
-- [ ] Fast suite; commit.
+- [x] Fast suite; commit. Run here: the tests of the dycore, the pages, the layers and the solver (1102 passed); all others in CI.
+- [x] Review of the whole branch; its findings are cured (spec, section 9, and `docs/dycore_sphere.md`), and the one about shallow water is issue 111.
 
 ### Runs still to do, each on Joy's word and with its own issue
 

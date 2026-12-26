@@ -124,7 +124,7 @@ def held_suarez_forcing(state, dt, config, planet, column):
 
     What the drag takes from the winds is lost, as in the paper, so energy is not conserved. Vapour is not counted in
     the heat capacity: the case is dry."""
-    xp = namespace(state.mass)
+    xp = namespace(*state[:4], *state.water, *column, *planet)
     at = air(state, planet, column)
     sin2 = np.sin(config.latitudes)[:, None]**2
     low = xp.maximum(0., (at.p / at.p_i[-1] - .7) / .3)

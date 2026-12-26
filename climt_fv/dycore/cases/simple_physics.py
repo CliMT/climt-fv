@@ -81,7 +81,7 @@ def columns(speed, T, q, p, p_i, dt, planet, physics):
 
 def mix_wind(mass, mixing, wind):
     """Drag on the lowest layer, then mixing."""
-    xp = namespace(mass, wind)
+    xp = namespace(mass, *mixing, wind)
     wind = xp.concatenate([wind[:-1], (wind[-1] / (1 + mixing.drag))[None]])
     return _solve(mass, mixing.exchange, wind)
 
@@ -95,7 +95,7 @@ def forcing(physics=SimplePhysics()):
     def apply(state, dt, config, planet, column):
         if not state.water:
             raise ValueError("the simple physics needs vapour, but the state has no water: give it water=(vapour,)")
-        xp = namespace(state.mass)
+        xp = namespace(*state[:4], *state.water, *column, *planet, *physics)
         at, R = air(state, planet, column), rows_of(config, planet).R
         u, v = winds(state, config, planet)
         ends = am.with_zeros(v[-1])                             # squares of the winds, as in the kinetic energy

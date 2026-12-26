@@ -5,10 +5,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from climt_fv import angular_momentum as am
 from climt_fv.dycore import cases as box_cases
 from climt_fv.dycore.cases import simple_physics as sp
 from climt_fv.dycore.cases import sphere as cases
-from climt_fv.dycore.sphere import air, from_winds, tendency, totals, winds
+from climt_fv.dycore.sphere import SphereConfig, air, from_winds, rows_of, tendency, totals, winds
 
 PHYSICS = sp.SimplePhysics()
 
@@ -122,6 +123,45 @@ def test_steady_jets_are_balanced_to_second_order():
         weight = np.broadcast_to(np.cos(config.latitude_edges)[:, None], rates.v.shape) * state.mass[:, 1:]
         size.append(np.sqrt((weight * rates.v**2).sum() / weight.sum()))
     assert size[0] / size[1] > 3
+
+
+def _jets_on_their_side(rows, levels):
+    """(config, planet, column, state): the balanced jets of ``baroclinic_wave`` on a planet that does not turn, with
+    their axis in the plane of the equator, so that both winds count. Over the poles there is no wind."""
+    config, planet = SphereConfig(levels, rows), cases.PLANET._replace(omega=0.)
+
+    def turned(lon, lat):
+        """(latitude about the jets' axis, the parts of their direction towards the east and the north)."""
+        sine = np.cos(lat) * np.cos(lon)
+        cosine = np.maximum(np.sqrt(1 - sine**2), 1e-30)      # 0 where the axis meets the equator, as is the wind
+        return np.arcsin(sine), np.sin(lat) * np.cos(lon) / cosine, -np.sin(lon) / cosine
+    at_u, at_v, at_centre = [turned(*np.broadcast_arrays(*points)) for points in cases._points(config)]
+    low = cases._U0 * np.cos((1 - cases._ETA0) * np.pi / 2)**1.5
+    ground = low**2 * cases._jw_shapes(at_centre[0])[0] / planet.g0
+    column, mass, p_i = cases._column_and_mass(config, planet, 1e5, ground)
+    eta = .5 * (p_i[1:] + p_i[:-1]) / 1e5
+    # the axis x: the wind along x cross r has the parts sin(lat) cos(lon) and -sin(lon)
+    u = cases._jw_wind(0., at_u[0], eta, 0.) * at_u[1]
+    v = cases._jw_wind(0., at_v[0], eta[:, 1:], 0.) * at_v[2]
+    T = cases._jw_temperature(at_centre[0], eta, planet)
+    return config, planet, column, from_winds(mass, u, v, T, (), config, planet, column)
+
+
+def test_jets_on_their_side_are_balanced_to_second_order():
+    """The only fast check of the pressure force on u that does not rest on the prototype: the budgets close with any
+    force, because the work that a force does not pay for becomes heat. Measured: 5.7e-6 and 1.5e-6 m/s2 for u, 4.2e-6
+    and 1.1e-6 for v; with the column's part of the force on u doubled, u stays at 7e-5."""
+    size = []
+    for n in (16, 32):
+        config, planet, column, state = _jets_on_their_side(n, n)
+        rates, _ = tendency(state, config, planet, column)
+        rows, u = rows_of(config, planet), winds(state, config, planet)[0]
+        m_u, m_v = am.u_mass(state.mass) * rows.area, am.v_mass(state.mass * rows.area)
+        du = (rates.angular_momentum / rows.R - u * am.u_mass(rates.mass)) / am.u_mass(state.mass)
+        size.append([np.sqrt((m * q**2).sum() / m.sum()) for m, q in ((m_u, du), (m_v, rates.v))])
+    print("rms of du/dt and dv/dt, m/s2:", size)
+    assert size[1][0] < 2e-6 and size[1][1] < 2e-6
+    assert size[0][0] > 3 * size[1][0] and size[0][1] > 3 * size[1][1]
 
 
 def test_rest_over_a_mountain_is_nearly_balanced():

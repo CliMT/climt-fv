@@ -33,6 +33,24 @@ def test_tendency_and_longest_step_are_numpys(options):
     assert_tree_allclose(jax.jit(both)(_to_jax(state), PLANET, column, room), want, rtol=0, atol_scale=1e-12)
 
 
+def test_any_one_input_may_be_traced():
+    """The others stay NumPy, as in a gradient by one field or one constant."""
+    config, planet, column, state = cases.tropical_cyclone(8, 4)
+    physics = simple_physics.forcing()
+
+    def everything(state, planet, column):
+        rates, _ = tendency(state, config, planet, column)
+        return (rates, max_stable_dt(state, config, planet, column), totals(state, config, planet, column),
+                cases.held_suarez_forcing(state, 600., config, planet, column),
+                physics(state, 600., config, planet, column))
+    leaves, tree = jax.tree.flatten((state, planet, column))
+    want = jax.tree.structure(everything(state, planet, column))
+    for n, leaf in enumerate(leaves):
+        def by_one(q):
+            return everything(*jax.tree.unflatten(tree, [*leaves[:n], q, *leaves[n + 1:]]))
+        assert jax.tree.structure(jax.eval_shape(by_one, jnp.asarray(leaf, dtype=float))) == want, n
+
+
 def test_run_with_physics_is_numpys():
     config, planet, column, state = cases.tropical_cyclone(8, 6)
     dt = max_stable_dt(state, config, planet, column)

@@ -207,7 +207,7 @@ def interface_pressure(mass, planet, column):
 
 def air(state, planet, column):
     """The :class:`Air` of ``state``: pressure, temperature and heights in hydrostatic balance, without iteration."""
-    xp = namespace(state.mass, state.entropy, *state.water, column.ground, *planet)
+    xp = namespace(state.mass, state.entropy, *state.water, column.p_top, column.ground, *planet)
     p_i = interface_pressure(state.mass, planet, column)
     p = .5 * (p_i[1:] + p_i[:-1])
     T = balanced_temperature(state.mass, state.entropy, state.water, p, planet)
@@ -273,6 +273,15 @@ def _no_more_than(room, x, y, down):
 # ------------------------------------------------------------------ motion
 
 
+def _exchange(F, G, area, column):
+    """(mass that each cell loses along the ground, mass that sinks through the interfaces), kg/m2/s: what keeps each
+    layer's share of a change of the column's mass."""
+    lost = am.outflow(F, G) / area
+    xp = namespace(lost, column.shares)
+    uneven = lost - column.shares * xp.sum(lost, axis=0)
+    return lost, with_ends(-xp.cumsum(uneven, axis=0)[:-1])
+
+
 def tendency(state, config, planet, column, *, room=None, return_heat=True):
     """(rates, report): the rates of change, a ``SphereState`` per second, and the :class:`Report`.
 
@@ -290,9 +299,7 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
     # mass
     F, G = am.mass_fluxes(cell, u, v, rows)
     G_in = G[..., 1:-1, :]
-    lost = am.outflow(F, G) / area
-    uneven = lost - column.shares * xp.sum(lost, axis=0)
-    down = with_ends(-xp.cumsum(uneven, axis=0)[:-1])
+    lost, down = _exchange(F, G, area, column)
     mass_rate = -lost - (down[1:] - down[:-1])
 
     # entropy and water, with the energy that their fluxes and that of the mass climb
@@ -376,23 +383,29 @@ def step(state, config, planet, column, dt):
 
 
 def max_stable_dt(state, config, planet, column, *, safety=.8):
-    """``safety`` times an estimate of the longest stable RK3 step for ``state``, s.
+    """``safety`` times an estimate of the longest stable RK3 step for ``state``, s:
 
-    The limit is sqrt(3) over the sum of the frequencies of the wind, |u|/dx + |v|/dy, where they are largest, and of
-    waves at the speed of sound c, 2 c sqrt(1/dx^2 + 1/dy^2). The thickness of the layers does not matter. The polar
+        1 / dt = (largest wind + waves) / sqrt(3) + max(|mass sinking per second| / mass of the lighter layer beside)
+
+    with |u|/dx + |v|/dy for the wind and 2 c sqrt(1/dx^2 + 1/dy^2) for waves at the speed of sound c. The thickness of
+    the layers does not matter to the waves; the last term counts where air rushes through a thin layer. The polar
     filter holds the waves to their dx at ``lat_cut``, but lets the broad flow over a pole pass: a wind W over a pole
     alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from the winds to come, not from
-    air at rest. An estimate, not a guarantee, and a cautious one."""
+    air at rest. An estimate, not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2
+    times it."""
     _check(state, config, column)
     u, v = winds(state, config, planet)
-    xp = namespace(state.mass, *planet)
+    xp = namespace(*state[:4], *state.water, *column, *planet)
     rows = rows_of(config, planet)
     R, cp = mixture(state.mass, state.water, planet)
     sound = xp.max(xp.sqrt(cp / (cp - R) * R * air(state, planet, column).T))
-    dx_cut = planet.radius * np.cos(config.lat_cut) * rows.dlam
+    narrowest = np.cos(min(config.lat_cut, np.abs(config.latitudes).max()))     # that the filter leaves alone
+    dx_cut = planet.radius * narrowest * rows.dlam
     speed_v = am.with_zeros(abs(v)) / rows.dy
     wind = abs(rows.smooth(u)) / rows.dx + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :])
-    return safety * 3**.5 / (xp.max(wind) + 2 * sound * xp.sqrt(1 / dx_cut**2 + 1 / rows.dy**2))
+    along = (xp.max(wind) + 2 * sound * xp.sqrt(1 / dx_cut**2 + 1 / rows.dy**2)) / 3**.5
+    down = _exchange(*am.mass_fluxes(state.mass * rows.area, u, v, rows), rows.area, column)[1][1:-1]
+    return safety / (along + xp.max(abs(down) / xp.minimum(state.mass[1:], state.mass[:-1])))
 
 
 def _step(state, t, dt, traced, static):
@@ -416,8 +429,9 @@ def _guard(n, dt, healthy):
         raise FloatingPointError("step 0: the initial state has a field that is not finite or a layer without mass; "
                                  "correct the state")
     raise FloatingPointError(f"step {n}: a field is no longer finite or a layer has no mass (t = {n * dt:.6g} s). The "
-                             "run became unstable: reduce dt. Wind over a pole shortens the longest step; "
-                             "max_stable_dt of a state shortly before says by how much.")
+                             "run became unstable: reduce dt. Wind over a pole shortens the longest step, and so does "
+                             "air that rushes through a thin layer; max_stable_dt of a state shortly before says by "
+                             "how much.")
 
 
 def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=None, check_every=200, snapshot=None):
@@ -428,14 +442,18 @@ def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=N
     anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after steps save_every,
     2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of the last step.
 
-    Raises ValueError before stepping if a shape is not that of ``config`` or if ``dt`` exceeds
-    ``max_stable_dt(..., safety=1)`` of the initial state, and FloatingPointError("step n: ...") if a check, at step 0
-    and at least every ``check_every`` steps, finds a field that is not finite or a layer without mass."""
+    Raises ValueError before stepping if a shape is not that of ``config``, if the column's shares do not sum to 1 or if
+    ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state, and FloatingPointError("step n: ...") if a
+    check, at step 0 and at least every ``check_every`` steps, finds a field that is not finite or a layer without
+    mass."""
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config, column)
     _guard(0, dt, *_health(namespace(*state[:4], *state.water), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
+    whole = column.shares.sum()
+    if not abs(whole - 1) < 1e-6:
+        raise ValueError(f"the column's shares must sum to 1, got {_text(whole)}: divide them by their sum")
     limit = max_stable_dt(state, config, planet, column, safety=1.)
     if dt > limit:
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, column, "

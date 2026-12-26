@@ -65,8 +65,9 @@ assert abs(after.kinetic + after.rest - before.kinetic - before.rest) < 1e-11 * 
 
 ## How long a step may be
 
-`max_stable_dt` estimates it. The thickness of the layers does not matter; the spacing, the speed of sound and the wind over the poles do: about 850 s at 32 rows, 425 s at 64 and 150 s at 180, for air at rest. **A wind W over a pole alone allows only √3 a Δφ Δλ/(2W),** which falls as the
-square of the spacing. So a climate run takes its step from the winds to come. `run` refuses a step beyond the estimate for its first state, also when a long run is restarted, although the estimate is cautious: 64 rows stayed stable at 306 s where it fell to 236 s.
+`max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. The spacing, the speed of sound and the wind over the poles set it: for air at rest at 280 K it gives 745 s at 32 rows, 373 s at 64 and 132 s at 180. The thickness of the layers matters only where
+air rushes through a thin one, because no more than the mass of the lighter layer beside may pass an interface in a step. In the wave and the cyclone at 32 rows this takes off less than 2 %. **A wind W over a pole alone allows only √3 a Δφ Δλ/(2W),** which falls as the
+square of the spacing. So a climate run takes its step from the winds to come. `run` refuses a step beyond the estimate for its first state, also when a long run is restarted. For wind over a pole the estimate is cautious: the prototype's climate at 64 rows stayed stable at 306 s where it fell to 236 s. For air at rest it is not: at 1.2 times the limit the run blows up.
 
 ## Scores
 
@@ -94,4 +95,5 @@ The climate gate takes hours and runs only with `CLIMT_FV_LONG_RUNS=1`.
 - **Over a mountain the levels set the error, not the rows.** The false push on air at rest is 7×10⁻⁵ m/s² on 26 levels for 32 rows and for 128. On 52 levels it is 2×10⁻⁵ at 32 rows.
 - **Not run yet:** the wave at 1°, the cyclone at 0.5°.
 - Steps are explicit, so fine grids are slow. There is no vertical wind w, and the planet turns about the axis of the grid.
-- Rows have equal width, and columns are even in number, because beyond a pole a row goes on half way around the globe. Transport over a pole is of order 1.5, not 2.
+- Rows have equal width, and columns are even in number, because beyond a pole a row goes on half way around the globe. **Flow over a pole is less accurate:** transport there is of order 1.5, not 2. In balanced jets that blow over the
+  poles the false accelerations fall by 1.8 to 2.4 when the spacing is halved from 32 to 64 rows, and by 4 in jets that do not.
