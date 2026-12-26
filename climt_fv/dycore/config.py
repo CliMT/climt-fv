@@ -13,6 +13,7 @@ from typing import NamedTuple
 from .._xp import namespace
 from ..limiters import apply_limiter, positive_parabola
 from ..reconstruct import HALO, SCHEMES, edge_pairs
+from ..tracers import check_options
 
 _LATTICES = ("squares", "hexagons")
 _SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")  # weno5js needs an eps, which the configuration lacks
@@ -61,6 +62,10 @@ class DycoreConfig:
     number: more do not lengthen the step. ``off_centring``, from 0 to 1, weights the new against the old values in the
     implicit vertical part of a sub-step: 0 is the trapezoidal rule and 1 backward Euler. With 0 sound grows in wind,
     by 25 e-foldings per hour on climt's 28 layers with cells of 1 km, steps of 6 s and a wind of 60 m/s.
+
+    ``tracer_limiter``, one of the limiters' names, is for all passive tracers. With "monotone" the layers next to the
+    lid and the ground are constant for them, so that they keep their range there too. ``tracer_positive`` keeps them
+    from falling below 0: no cell gives away more than it held at the start of the step.
     """
 
     shape: tuple
@@ -72,6 +77,8 @@ class DycoreConfig:
     limiter: str | tuple = None
     n_acoustic: int | None = None
     off_centring: float = .1
+    tracer_limiter: str | None = "monotone"
+    tracer_positive: bool = False
 
     def __post_init__(self):
         shape = tuple(self.shape)
@@ -113,6 +120,8 @@ class DycoreConfig:
             raise ValueError(f"off_centring must be from 0 (trapezoidal rule) to 1 (backward Euler), got "
                              f"{self.off_centring!r}")
         object.__setattr__(self, "off_centring", float(self.off_centring))
+        check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
+        object.__setattr__(self, "tracer_positive", bool(self.tracer_positive))
 
     @property
     def limiters(self):

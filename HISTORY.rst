@@ -5,9 +5,22 @@ History
 Unreleased
 ----------
 
+* **Added** — passive tracers in ``climt_fv.dycore``, any number of them, with
+  and without acoustic sub-steps: ``DycoreState.tracers`` (amounts per area in
+  one array, by default none), ``Sources.tracers``, ``Totals.tracers``,
+  ``DycoreConfig.tracer_limiter`` and ``DycoreConfig.tracer_positive``,
+  ``dycore.per_dry_air`` and ``motion.tracer_rates``. Runs without tracers give
+  the same results as before. Code that unpacks a ``DycoreState``, ``Sources``
+  or ``Totals`` into a fixed number of names must take one more, or read the
+  fields by name.
+* **Added** — ``after_stage`` of ``climt_fv.integrate.ws_rk3``: a function that
+  runs at the end of each stage, with the stage's flux and length, and may
+  change its result. Without it nothing changes.
+* **Added** — ``climt_fv.dycore.motion.no_more_than``, which cuts the flows of a
+  tracer so that no cell loses more than it may, on squares and hexagons.
 * **Added** — ``climt_fv.tracers``, what the models need to carry any number of
   passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
-  and ``check_options``. No model carries tracers yet.
+  and ``check_options``.
 * **Added** — ``climt_fv.dycore.config.level_value(constant_ends=True)``, which
   takes the layers beside the lid and the ground as constant, and
   ``tracer_levels``, which does so under the limiter "monotone";

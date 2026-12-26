@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .. import tracers
 from .._xp import namespace
 from .config import ahead, face_mean, layer_mean, to_layers
 from .energy import kinetic
@@ -35,6 +36,7 @@ class Sources(NamedTuple):
     momentum: tuple     # per lattice direction, on the faces, N/m2, the mass x wind that arrives included
     energy: object      # per layer, W/m2
     force_w: object     # on the interfaces 0 ... nz - 1, N/m2
+    tracers: object = ()    # of each tracer of the state, amount/m2/s, stacked or a tuple; () if none arrives
 
     @classmethod
     def zero(cls, state):
@@ -71,37 +73,62 @@ def _check_directions(first, second, what_first, what_second):
                          f"{what_second}; build the sources for this state, with Sources.zero(state) or a constructor")
 
 
-def _named(sources):
-    """(name, field) of all fields of ``sources``."""
-    return [("mass", sources.mass), ("energy", sources.energy), ("force_w", sources.force_w),
-            *((f"water[{i}]", field) for i, field in enumerate(sources.water)),
-            *((f"momentum[{i}]", field) for i, field in enumerate(sources.momentum))]
+def _shapes(sources):
+    """(name, shape) of all fields of ``sources``."""
+    fields = [("mass", sources.mass), ("energy", sources.energy), ("force_w", sources.force_w),
+              *((f"water[{i}]", field) for i, field in enumerate(sources.water)),
+              *((f"momentum[{i}]", field) for i, field in enumerate(sources.momentum))]
+    given = sources.tracers
+    if isinstance(given, (tuple, list)):
+        of_tracers = [np.shape(field) for field in given]
+    elif np.ndim(given) == 0:
+        raise ValueError("sources.tracers is a scalar, but it needs one entry per tracer of the state, each a scalar "
+                         "or per layer, or () if none arrives")
+    else:
+        of_tracers = [np.shape(given)[1:]] * len(given)
+    return ([(name, np.shape(field)) for name, field in fields]
+            + [(f"tracers[{i}]", shape) for i, shape in enumerate(of_tracers)])
+
+
+def _check_tracers(first, second, what_first, what_second):
+    """Refuse sources for another number of tracers; those that bring none fit any number."""
+    if not tracers.none(second) and len(first) != len(second):
+        raise ValueError(f"{what_second} is for {len(second)} tracers, but {what_first} has {len(first)}: give one "
+                         "entry per tracer, 0. for one that nothing brings, or () if none arrives")
 
 
 def _check_fields(sources, layers):
     """Refuse a field of ``sources`` that is neither a scalar nor of the shape ``layers``. Reads shapes only."""
-    for name, field in _named(sources):
-        if np.shape(field) not in ((), layers):
+    for name, shape in _shapes(sources):
+        if shape not in ((), layers):
             raise ValueError(
-                f"sources.{name} has shape {np.shape(field)}, but it must be a scalar or have the layers' shape "
+                f"sources.{name} has shape {shape}, but it must be a scalar or have the layers' shape "
                 f"{layers} as (nz, ny, nx). Put a flux at the ground into the lowest layer, xp.concatenate(["
                 "xp.zeros_like(state.mass[:-1]), flux[None]]); a profile is profile[:, None, None] + 0 * state.mass")
 
 
 def add(first, *others):
-    """The sum of the :class:`Sources`, which must be for the same waters, lattice and layers."""
+    """The sum of the :class:`Sources`, which must be for the same waters, tracers, lattice and layers. Those without
+    tracers add none."""
     sources = (first, *others)
-    shapes = [np.shape(field) for one in sources for _, field in _named(one) if np.ndim(field) == 3]
+    shapes = [shape for one in sources for _, shape in _shapes(one) if len(shape) == 3]
     layers = shapes[0] if shapes else "of the state"
     for one in sources:
         _check_waters(first.water, one.water, "one source", "another")
         _check_directions(first.momentum, one.momentum, "one source", "another")
         _check_fields(one, layers)
+    of_tracers = [one.tracers for one in sources if not tracers.none(one.tracers)]
+    for one in of_tracers:
+        _check_tracers(of_tracers[0], one, "one source", "another")
+    if any(isinstance(one, (tuple, list)) for one in of_tracers):
+        summed = tuple(sum(fields) for fields in zip(*of_tracers))
+    else:
+        summed = sum(of_tracers) if of_tracers else ()
     return Sources(sum(s.mass for s in sources),
                    tuple(sum(w) for w in zip(*(s.water for s in sources))),
                    tuple(sum(m) for m in zip(*(s.momentum for s in sources))),
                    sum(s.energy for s in sources),
-                   sum(s.force_w for s in sources))
+                   sum(s.force_w for s in sources), summed)
 
 
 def with_local_wind(mass, state, config):
@@ -129,13 +156,15 @@ def source_rates(sources, state, slopes, config):
     ``sources.mass`` goes to ``motion`` as its ``mass_source``, so it must not be added twice. In a hydrostatic run
     ``force_w`` does nothing, neither a rate of w nor work. The energy changes by ``sources.energy`` (with the mass
     given to ``motion``). Mass that arrives takes the w it finds, so w momentum is not conserved; nor is entropy.
+    The rates of the tracers are ``sources.tracers`` and nothing else.
 
-    Raises ValueError for other waters or directions than the state's, and for a field that is neither a scalar nor of
-    the layers' shape: a (ny, nx) flux would otherwise arrive in every layer.
+    Raises ValueError for other waters, tracers or directions than the state's, and for a field that is neither
+    a scalar nor of the layers' shape: a (ny, nx) flux would otherwise arrive in every layer.
     """
     _check_waters(state.water, sources.water, "the state", "the sources")
     _check_directions(state.wind, sources.momentum, "the state", "the sources")
     _check_fields(sources, np.shape(state.mass))
+    _check_tracers(state.tracers, sources.tracers, "the state", "sources.tracers")
     xp = namespace(state.mass, *state.wind, state.w, sources.mass, *sources.water, *sources.momentum,
                    sources.energy, sources.force_w)
     forces = [momentum - brought for momentum, brought in zip(
@@ -149,7 +178,17 @@ def source_rates(sources, state, slopes, config):
     heat = heat - sum(slope * water for slope, water in zip(slopes.water, sources.water, strict=True))
     water_rate = tuple(_per_layer(water, state) for water in sources.water)
     return DycoreState(tuple(wind_rate), xp.zeros_like(state.mass), heat / slopes.entropy, water_rate,
-                       xp.zeros_like(state.z), w_rate)
+                       xp.zeros_like(state.z), w_rate, _tracer_rate(sources.tracers, state))
+
+
+def _tracer_rate(given, state):
+    """``sources.tracers`` as one array of the shape of the state's tracers; () if it has none."""
+    if tracers.none(given) or tracers.none(state.tracers):
+        return tracers.each(lambda amount: 0 * amount, state.tracers)
+    if isinstance(given, (tuple, list)):
+        fields = [_per_layer(one, state) for one in given]
+        return namespace(*fields).stack(fields)
+    return given if np.ndim(given) == 4 else given[:, None, None, None] + 0 * state.tracers
 
 
 def _spreads(c, levels, state):

@@ -124,6 +124,41 @@ def test_time_mean_flux_is_mass_consistent():
     assert np.max(np.abs(new[1] - state[1])) > 0.1
 
 
+def followed_step(state, dt, sub_steps):
+    """A step of (u, p, q) in which only ``after_stage`` moves q, by the flux and the slow rate that moved p."""
+    lengths = []
+
+    def rhs(stage):
+        slow, _ = slow_rhs(stage[:2])
+        flux = 0.5 * C * (stage[0] + namespace(stage[0]).roll(stage[0], -1))
+        if sub_steps:
+            return (*slow, 0.0), None
+        return (slow[0] - C * ddx(stage[1]), slow[1] - face_divergence(flux), 0.0), flux
+
+    def fast_step(y, slow, aux, dtau):
+        new, flux = acoustic(y[:2], slow[:2], aux, dtau)
+        return (*new, y[2]), flux
+
+    def after_stage(start, stage, new, flux, length):
+        lengths.append(length)
+        assert np.array_equal(new[2], start[2])         # nothing else has moved q in this stage
+        moved = start[2] + length * (-U * ddx(stage[2]) - face_divergence(flux))
+        return (*new[:2], moved)
+
+    split = {"fast_step": fast_step, "n_substeps": NS} if sub_steps else {}
+    return ws_rk3(state, rhs, dt, after_stage=after_stage, **split)[0], lengths
+
+
+@pytest.mark.parametrize("sub_steps", [False, True])
+def test_a_field_moved_after_each_stage_follows_the_field_that_the_stage_moved(sub_steps):
+    u, p = initial_state()
+    dt = 4.0 if sub_steps else 1.0
+    (_, new_p, q), lengths = followed_step((u, p, p), dt, sub_steps)
+    np.testing.assert_allclose(q, new_p, rtol=0, atol=1e-14)
+    assert np.max(np.abs(new_p - p)) > 0.05
+    np.testing.assert_allclose(lengths, [dt / 3, dt / 2, dt], rtol=1e-15)
+
+
 def wavenumbers(mode):
     """k and the centred difference's κ = sin(kΔx)/Δx."""
     k = 2.0 * np.pi * mode / (N * DX)
