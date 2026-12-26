@@ -7,7 +7,16 @@ Unreleased
 
 * **Added** — ``climt_fv.tracers``, what the models need to carry any number of
   passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
-  and ``check_options``. No model carries tracers yet.
+  and ``check_options``.
+* **Added** — passive tracers in the planar shallow-water model: the last field
+  ``SWState.tracers``, amounts per area (n, ny, nx), empty by default, and
+  ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.
+  Damped water has the concentration of its cell; ``forcing`` may bring
+  tracers. **Unpacking a state into three names,** ``u, v, h = state``, **now
+  fails:** read ``state.u``, ``state.v`` and ``state.h``. ``lcs.run_modes``
+  refuses tracers, because a mode's wind is only a part of the wind.
+* **Added** — ``climt_fv.positivity.renormalise_outflow(sink=...)``, a loss
+  inside the cells that shares the cut.
 * **Added** — ``climt_fv.dycore.config.level_value(constant_ends=True)``, which
   takes the layers beside the lid and the ground as constant, and
   ``tracer_levels``, which does so under the limiter "monotone";

@@ -123,7 +123,9 @@ with either limiter, on slice, squares and hexagons; without the cut the smalles
 without a limiter.
 
 - **Sources are never cut,** so that what a process has booked stays true. The flows may take what the cell held less what
-  sinks take. The promise therefore needs sinks that take no more than the cell held; a test takes exactly that.
+  sinks take. The promise therefore needs sinks that take no more than the cell held; a test takes exactly that. The damping
+  of h in the planar model is not such a source: it takes water with the ratio it finds, also tracer that arrived during the
+  step, so an empty cell could end below 0. It shares the cut with the flows.
 - **A cell can lose more than its whole mass in a step,** and then even a uniform tracer is cut. This happens at ordinary steps
   in shallow, fast water: with 40 m/s over the poles on 32 rows and safety 0.8, the largest share is 0.63 at 8000 m depth,
   0.97 at 1000 m and 1.22 at 100 m. The docs say so.
