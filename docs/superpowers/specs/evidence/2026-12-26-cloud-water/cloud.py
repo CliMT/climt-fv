@@ -13,7 +13,7 @@ from climt_fv import dycore
 from climt_fv.benard.physics import saturation_pressure
 from climt_fv.dycore import namespace, thermo
 
-ITERATIONS = 5
+ITERATIONS = 7
 
 
 def condensed(mass, water, depth, p, T, hydrostatic, params, iterations=ITERATIONS):
@@ -36,8 +36,8 @@ def condensed(mass, water, depth, p, T, hydrostatic, params, iterations=ITERATIO
     def excess(x):
         """(vapour pressure less saturation pressure, times what makes it simplest; its derivative by x)
 
-        It falls with x and is concave, because the saturation pressure is convex in T. So Newton's method lands beyond
-        the solution after one step, whatever it starts from, and then comes down to it without passing it again."""
+        It falls with x and is concave (design, "Condensation"). So Newton's method lands beyond the solution after one
+        step, whatever it starts from, and then comes down to it without passing it again."""
         warm, left = temperature(x), vapour - x
         slope_T = (latent - change * warm) / (capacity + change * x)
         e_s = saturation_pressure(warm, "full", params)

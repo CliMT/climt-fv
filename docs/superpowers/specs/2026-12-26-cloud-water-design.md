@@ -1,6 +1,6 @@
 # Cloud water that stays in the air: design
 
-Status: written on 26 December 2026 for Joy's approval. The condensation step exists as a prototype; nothing is built in the
+Status: written on 26 December 2026 for Joy's approval; reviewed by the two other sessions, whose findings are in it. The condensation step exists as a prototype; nothing is built in the
 library. Issue 67.
 
 ## Why
@@ -41,7 +41,8 @@ Today vapour above saturation condenses over a time tau = 20 s. The lag is not s
 | the same, half the step | 38.2 m/s | 100 % | 4.52 kg/m² | 7160 m |
 
 A shorter tau is no way out: with tau = 1 s and steps of 0.77 s the run blew up, probably because condensing warms the air, which can then
-hold more, so the excess goes G = (L/c) dq_s/dT times faster than tau says, and steps must stay below about tau/(1 + G).
+hold more, so the excess goes 1 + G times faster than tau says, G = (L/c) dq_s/dT, and
+steps must stay below about tau/(1 + G).
 
 So the box no longer holds condensation over a step. After the step each layer condenses an amount x, or evaporates cloud,
 until
@@ -52,9 +53,16 @@ until
   *internal energy*. With it the pressure, so each layer keeps its *enthalpy*, and the heights are balanced again.
 - **T(x) needs no iteration.** Liquid has the enthalpy cp_cond T − L₀, L₀ the latent heat continued to 0 K. So
   T(x) = (C T + L₀ x)/(C + ΔC x), C the layer's heat capacity and ΔC its change per kg condensed.
-- **x needs five Newton steps.** The difference of the two pressures falls with x and is concave, since saturation pressure is
-  convex in T. So the first step lands beyond the solution, and the others come down to it without passing it again. Largest
-  error over 20 000 random layers: 3×10⁻³ g/kg after 3 steps, 7×10⁻⁷ after 4, round-off after 5. The library takes 5.
+- **x needs seven Newton steps.** The difference D(x) of the two pressures falls with x and is concave. So the first step lands beyond
+  the solution, and the others come down to it without passing it again. Largest error over random layers like the box's: 3×10⁻³ g/kg
+  after 3 steps, 7×10⁻⁷ after 4, round-off after 5. Far outside that range, with 30 g/kg of cloud in dry air at 50 hPa, 5 steps leave
+  10⁻⁴ g/kg and 7 leave round-off. The library takes 7.
+- **Why D is concave.** At fixed volume the vapour pressure is concave in x, since T rises while the vapour falls. T itself is concave
+  too, which works against the convexity of the saturation pressure e_s, but weakly. With c the vapour's heat capacity at fixed volume,
+  e_s(T(x)) is convex if (e_s″/e_s′)(L₀ − (cp_cond − c) T) > 2 (cp_cond − c), and from 150 to 340 K the left side is at least 15 times
+  the right. At fixed pressure c is that at fixed pressure and the margin 20; one more term works against it there, by estimate 40
+  times smaller. D falls as long as the air does not boil and, at fixed
+  volume, is not supersaturated about 18 times, also an estimate.
 - **It makes entropy, never destroys it.** In those layers −4×10⁻¹³ to 7 J/kg/K, energy to 3×10⁻¹⁰ J/kg. This needs the
   saturation pressure that belongs to the dycore's latent heat, which the box has.
 - **Cloud below zero counts as none.** It cannot evaporate, and it does not condense vapour either.
@@ -92,12 +100,16 @@ The state after a step, and the one a run starts from, is saturated wherever it 
 still evaporates at up to rain/tau, held over the step.
 
 **Budgets.** Step 3 exchanges nothing with the outside. Its entropy is the difference of `entropy.total` across it and is
-booked as "condensation"; it must not be negative. The page says that
-this entry is a difference over the step, while the others are rates at its start.
+booked as "condensation"; it must not be negative. The page says that this entry is a
+difference over the step, while the others are rates at its start.
 
 The condensation step itself keeps energy, to below 10⁻⁷ W/m². What the budget misses is the error of the dycore's step, as now. In
 a coarser bubble of 400 m and 6 minutes (`energy.py`) the air gains 0.39 W/m² with 4 acoustic sub-steps and steps of 1.5 s, 0.17
-with half of that, and −0.001 with explicit sound and steps of 0.19 s. With condensation held over 20 s it gains as much, 0.43.
+with half of that, and −0.001 with explicit sound and steps of 0.19 s. With condensation held over 20 s it gains as much there, 0.43.
+In the bubble of the table above it does not: straight to saturation gains 1.06 W/m² (0.51 with half the step), held condensation loses
+0.12. So the flow that this condensation makes can cost the dycore's step more. The gain halves with the length of a sub-step and comes
+late, with the strong updraft. Its cause is open; the session that owns the sub-steps files it as an issue. Until it is understood, runs
+for training data watch the energy budget at their own spacing and step.
 
 ## What a user sees
 
@@ -115,12 +127,19 @@ others and limits how fast rain evaporates.
 | `benard/cloud.py` (new) | the condensation step, from the prototype |
 | `benard/{physics,box,entropy,cases}.py` | the new kind |
 
-**The danger is silence, in two ways.** The box reads rain as `water[1]`, for its fall, its evaporation and the bound on the step. With
-(vapour, cloud, rain) that would be cloud, without an error: cloud would fall and rain hang in the air. So the box finds each water by
-its name in the kind's list, everywhere, and `entropy.total` no longer takes one water to mean dilute air. And at least six loops in the box and two in the sphere pair waters with slopes and would drop a third
-water without an error. So the order is: first names in the
-box and strict pairings in the dycore, then let slopes repeat for each condensate,
-and only then lift the checks.
+**The danger is silence.** Three things would go wrong without an error, so they come first, before the new kind exists:
+
+1. *Kinds by name.* The box asks `kind == "full"` where it means "water has weight" or "rain falls": in the slab's energy, the entropy
+   exchange of rain and evaporation, the bound on the step, the mass budget and the initial state. A "cloudy" box would take the wrong
+   branch in each. One property per question replaces the name.
+2. *Waters by number.* The box reads rain as `water[1]`, for its fall, its evaporation and the bound on the step. With (vapour, cloud,
+   rain) cloud would fall and rain hang in the air. The box finds each water by its name in the kind's list, everywhere, and
+   `entropy.total` no longer takes one water to mean dilute air.
+3. *Loops that pair waters with slopes* would drop a third water: in `thermo.pressure_slopes`, `energy.total_energy` and `slopes`,
+   `motion` (three), `acoustic` (one), `entropy` (two) and `dycore/sphere.py` (three). The functions that give the slopes always return
+   two, also for dry air, so `strict` alone would refuse dry air: first cut to the number of waters, then pair strictly.
+
+Then slopes repeat for each condensate, and only then the checks for at most two waters go.
 
 ## Tests
 
@@ -128,10 +147,12 @@ and only then lift the checks.
 | --- | --- |
 | Condensate split in any way between two waters, no limiter: the run of one condensate | round-off |
 | Every kind that exists now | bit for bit |
+| Dry air and vapour alone still run; three waters are refused until the last step | |
 | A layer after condensation: saturated or without cloud; energy kept; entropy not destroyed | 10⁻¹², 10⁻¹² relative, −10⁻¹² J/kg/K |
 | Cloud without rain: no fall speed, no rain at the ground, no bound on the step from it. Rain without cloud: as in "full" | exact |
 | Cloud turning into rain makes no entropy and no energy | round-off |
-| Budgets of mass, water, energy and entropy of a cloudy box | as for "full" now |
+| Budgets of mass, water and entropy of a cloudy box | as for "full" now |
+| Its energy budget with explicit sound | as for "full" now; with sub-steps it halves with the step |
 | Saturated air at rest with noise, 0 and 4 sub-steps | noise does not grow |
 | Half the step in the bubble | updraft within 1 % |
 | NumPy and JAX; gradient against a difference, and finite without water | 10⁻¹²; 10⁻⁶ |
@@ -144,8 +165,7 @@ The box has no model of mixing below the grid. The faces of the scheme mix, and 
 enters. So how fast clouds thin out may say more about the grid than about air. The design's last part is an experiment and not a
 feature (with issue 64): the same bubble and the same field of clouds at 400, 200 and 100 m, with two schemes, and with a tracer that
 marks cloudy air. If the mixing changes by more from one spacing to the next than it does between dry and moist surroundings, the
-data would teach the grid. The
-first prototype of the box showed such a dependence even in dry air, but its numbers are in doubt (issue 64).
+data would teach the grid. The first prototype of the box showed such a dependence even in dry air, but its numbers are in doubt.
 These runs take hours, so they wait for Joy's word and a free machine.
 
 ## Order
