@@ -73,13 +73,14 @@ def uniform(model, steps=5, limiter="monotone", positive=False):
 
 
 def conserved(model, steps=10, limiter="monotone", positive=False):
-    """The total of every tracer is kept."""
+    """The total of every tracer is kept, also where the cut has most to do: without a limiter."""
     start = with_tracers(model, ratios(model))
-    end = run(model, start, steps, limiter, positive)
-    assert np.shape(end.tracers) == np.shape(start.tracers)
-    assert np.any(np.asarray(end.tracers) != np.asarray(start.tracers)), "nothing moved, so this proves nothing"
-    for before, after in zip(start.tracers, end.tracers):
-        np.testing.assert_allclose((after * model.area).sum(), (before * model.area).sum(), rtol=TOLERANCE)
+    for name, cut in {(limiter, positive), (None, True)}:
+        end = run(model, start, steps, name, cut)
+        assert np.shape(end.tracers) == np.shape(start.tracers)
+        assert np.any(np.asarray(end.tracers) != np.asarray(start.tracers)), "nothing moved, so this proves nothing"
+        for before, after in zip(start.tracers, end.tracers):
+            np.testing.assert_allclose((after * model.area).sum(), (before * model.area).sum(), rtol=TOLERANCE)
 
 
 def air_unchanged(model, steps=5, positive=True):
@@ -102,7 +103,11 @@ def alone(model, steps=5, limiter="monotone", positive=True):
 def never_negative(model, steps=30, limiter="monotone"):
     """No tracer falls below 0 with ``positive``. Without it and without a limiter one does, or this proves nothing."""
     state = with_tracers(model, ratios(model))
-    assert run(model, state, steps, None, False).tracers.min() < 0, "nothing falls below 0 even without the cut"
+    free, least = state, 0.
+    for _ in range(steps):
+        free = model.step(free, None, False)
+        least = min(least, free.tracers.min())
+    assert least < 0, "nothing falls below 0 even without the cut"
     for name in {None, limiter}:
         moved = state
         for _ in range(steps):
@@ -113,9 +118,11 @@ def never_negative(model, steps=30, limiter="monotone"):
 def limited(model, steps=30):
     """Under "monotone" tracers keep their range, nearly, in every cell, and a tracer and its complement add up."""
     state = with_tracers(model, ratios(model, 2))
-    free = run(model, state, steps, None)
-    ratio = free.tracers / model.air(free)
-    assert ratio.max() > 1 + 2 * FALSE_EXTREME, "nothing leaves its range even without a limiter"
+    free, most = state, 0.
+    for _ in range(steps):
+        free = model.step(free, None, False)
+        most = max(most, (free.tracers / model.air(free)).max())
+    assert most > 1 + 2 * FALSE_EXTREME, "nothing leaves its range even without a limiter"
     for _ in range(steps):
         state = model.step(state, "monotone", False)
         ratio = state.tracers / model.air(state)
@@ -124,11 +131,16 @@ def limited(model, steps=30):
 
 
 def bad_value(model, run_model):
-    """``run_model(state)``, the model's own ``run``, stops at a NaN in one of several tracers and names the tracers."""
+    """``run_model(state)``, the model's own ``run`` over a few steps, stops at a NaN in one of several tracers and
+    names the tracers: at step 0 if it is there from the start, and later if the tracers overflow on the way."""
     ratio = ratios(model)
     ratio[1].flat[3] = np.nan
-    with pytest.raises(FloatingPointError, match="tracer"):
+    with pytest.raises(FloatingPointError, match="step 0.*tracer"):
         run_model(with_tracers(model, ratio))
+    huge = np.where(ratios(model) > .5, 1.7e308, -1.7e308)
+    air = model.air(model.state)
+    with np.errstate(over="ignore", invalid="ignore"), pytest.raises(FloatingPointError, match="step [1-9].*tracer"):
+        run_model(model.state._replace(tracers=namespace(air).asarray(huge)))
 
 
 # ------------------------------------------------------------------ the promises about JAX
@@ -142,9 +154,10 @@ def in_jax(model):
     return model._replace(state=jax.tree_util.tree_map(jnp.asarray, model.state))
 
 
-def numpy_is_jax(model, steps=5, limiter="monotone", positive=True):
-    """JAX gives what NumPy gives; ``model`` holds a NumPy state."""
-    ratio, other = ratios(model), in_jax(model)
+def numpy_is_jax(model, steps=5, limiter="monotone", positive=True, compiled=None):
+    """JAX gives what NumPy gives; ``model`` holds a NumPy state. ``compiled`` is its twin in JAX, if there is one
+    whose step is compiled, which is faster."""
+    ratio, other = ratios(model), in_jax(model) if compiled is None else compiled
     expected = run(model, with_tracers(model, ratio), steps, limiter, positive)
     got = run(other, with_tracers(other, ratio), steps, limiter, positive)
     assert is_jax_array(got.tracers)
@@ -153,7 +166,8 @@ def numpy_is_jax(model, steps=5, limiter="monotone", positive=True):
 
 def gradient(model, limiter="monotone"):
     """The gradient by the tracers is finite with the cut on, everything else being NumPy: for sharp edges, for zeros
-    everywhere, and for amounts so small that their squares underflow."""
+    everywhere, and for amounts so small that their squares underflow. Along a random direction it is what a difference
+    gives, for a ratio far from 0."""
     import jax
     import jax.numpy as jnp
 
@@ -163,5 +177,10 @@ def gradient(model, limiter="monotone"):
     def total(amounts):
         return (model.step(model.state._replace(tracers=amounts), limiter, True).tracers**2).sum()
 
+    by_tracers = jax.jit(jax.grad(total))
     for ratio in (sharp, 0 * sharp, 1e-300 * sharp, sharp + 1e-300):
-        assert jnp.all(jnp.isfinite(jax.grad(total)(jnp.asarray(ratio * air))))
+        assert jnp.all(jnp.isfinite(by_tracers(jnp.asarray(ratio * air))))
+    rng = np.random.default_rng(6)
+    amounts, along = (.5 + .1 * rng.random(sharp.shape)) * air, rng.standard_normal(sharp.shape) * air
+    difference = (total(amounts + 1e-7 * along) - total(amounts - 1e-7 * along)) / 2e-7
+    np.testing.assert_allclose((by_tracers(jnp.asarray(amounts)) * along).sum(), difference, rtol=1e-5)
