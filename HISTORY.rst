@@ -5,6 +5,16 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.tracers``, what the models need to carry any number of
+  passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
+  and ``check_options``. No model carries tracers yet.
+* **Added** — ``climt_fv.dycore.config.level_value(constant_ends=True)``, which
+  takes the layers beside the lid and the ground as constant, and
+  ``tracer_levels``, which does so under the limiter "monotone";
+  ``climt_fv.dycore.state.per_dry_air``.
+* **Fixed** — the gradient of ``climt_fv.positivity.renormalise_outflow`` is
+  finite where a cell would lose less than about 1e-154. Nothing leaves a cell
+  that is short of tracer and would lose less than 1e-150.
 * **Added** — ``climt_fv.dycore.sphere`` (experimental), the hydrostatic model
   on a rotating sphere with ground: ``SphereConfig``, ``SphereState``,
   ``SphereColumn``, ``Air``, ``Report``, ``Totals``, ``from_winds``, ``winds``,

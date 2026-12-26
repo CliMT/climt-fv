@@ -22,7 +22,8 @@ def test_numpy_and_jax_agree(scheme, limiter):
     def everything(c, flux):
         return (face_value(c, flux, (1, -1), scheme, limiter),
                 with_ends(level_value(c, flux[1:], scheme, limiter)),
-                level_value(c, flux[1:], scheme, limiter, positive_ends=True))
+                level_value(c, flux[1:], scheme, limiter, positive_ends=True),
+                level_value(c, flux[1:], scheme, limiter, constant_ends=True))
 
     expected = everything(C, FLUX)
     got = jax.jit(everything)(jnp.asarray(C), jnp.asarray(FLUX))
