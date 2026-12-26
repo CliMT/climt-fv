@@ -104,10 +104,14 @@ over 60 steps of the box with sub-steps, monotone, without the cut, tracers of 0
 
 The worst of slice, squares and hexagons. The price: in a smooth overturning flow on 20 layers the error (rms) of the lowest
 layer grows from 0.077 to 0.110 for a tracer that decays upward from the ground, and from 0.076 to 0.101 for a wave. Without a
-limiter it is 0.061 and 0.056, and the end layers are extrapolated.
+limiter it is 0.061 and 0.056, and the end layers are extrapolated. Over all layers the first grows from 0.032 to 0.049 and the
+second from 0.041 to 0.048; in the top layer they grow from 0.060 to 0.101 and from 0.046 to 0.053. "colella_sekora" keeps the
+extrapolated ends, as None does.
 
 Flow out of an end layer is then first order, which acts like extra mixing across its one interface. For a tracer released in
-the lowest layer that is the interface that matters. Thinner layers near the ground make it smaller, and `tracer_limiter=None`
+the lowest layer that is the interface that matters: the layer hands up its mean where the value at its upper edge is lower, so
+the tracer leaves the ground too fast (derived, not measured). An entrainment run should show that its result does not change
+with thinner lowest layers or with `tracer_limiter=None`. Thinner layers near the ground make it smaller, and `tracer_limiter=None`
 avoids it. The docs of the box and of the sphere say so, and part 2 measures it once on the sphere.
 
 **Keeping tracers at or above 0.** A limiter does not suffice: several faces of a cell together can take more than it holds.
@@ -191,6 +195,8 @@ after part 1.
 - A limiter and a positive switch per tracer. The transport core has the former already.
 - A guaranteed upper bound.
 - A limiter under which several tags add up.
+- End layers that are constant only where the layer is an extreme among its neighbours, so that smooth profiles keep second
+  order. A guess, not tried.
 - Tracers in `lcs`.
 - The same cut for vapour with sub-steps, with the energy returned (belongs to issue 45).
 
