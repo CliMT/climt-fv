@@ -11,7 +11,7 @@ coefficients, in flux form: mixing keeps each column's angular momentum, and onl
 from typing import Any, NamedTuple
 
 from ... import angular_momentum as am
-from ... import tridiagonal
+from ... import tracers, tridiagonal
 from ..._xp import namespace
 from ..config import with_ends
 from ..sphere import air, rows_of, winds
@@ -98,7 +98,8 @@ def forcing(physics=SimplePhysics()):
     """The physics as ``climt_fv.dycore.sphere.run`` takes it. Make it once per run: a new function compiles anew.
 
     It works on the first of the state's waters, the vapour, and raises ValueError if there is none. A
-    condensate is only mixed: it neither rains nor evaporates, and its heat capacity goes with it. The planet of its
+    condensate is only mixed: it neither rains nor evaporates, and its heat capacity goes with it. Tracers are mixed in
+    the same way. The planet of its
     thermodynamics is ``cases.sphere.CYCLONE_PLANET``."""
 
     def apply(state, dt, config, planet, column):
@@ -114,7 +115,8 @@ def forcing(physics=SimplePhysics()):
         u = mix_wind(m_u, Mixing(*(am.u_mass(c) for c in mixing)), u)
         v = mix_wind(m_v, Mixing(*(am.v_mass(c) for c in mixing)), v)
         water = (state.mass * q, *(mix_amount(state.mass, mixing, w) for w in state.water[1:]))
-        return state._replace(angular_momentum=m_u * R * (u + planet.omega * R), v=v, water=water,
+        mixed = tracers.each(lambda amount: mix_amount(state.mass, mixing, amount), state.tracers)
+        return state._replace(angular_momentum=m_u * R * (u + planet.omega * R), v=v, water=water, tracers=mixed,
                               entropy=state.mass * sigma(T, at.p, state.mass, water, planet))
 
     return apply

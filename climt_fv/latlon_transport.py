@@ -11,6 +11,13 @@ from climt_fv.flux import upwind_value
 from climt_fv.limiters import apply_limiter
 from climt_fv.reconstruct import HALO, edge_pairs
 
+#: The longest stable step of RK3 (``integrate.ws_rk3``) times the sum of |wind|/spacing over the two directions, for
+#: the schemes that the faces take: from the schemes' amplification factors, WENO as the linear scheme it tends to.
+COURANT = {"upwind1": 1.25, "upwind3": 1.62, "upwind5": 1.43, "centred2": 1.73, "centred4": 1.26, "centred6": 1.09,
+           "weno5z": 1.43}
+SCHEMES = tuple(COURANT)
+LIMITERS = (None, "monotone", "colella_sekora")
+
 # An outflow below this, in the caller's units, counts as nothing: the slope of 1/outflow would overflow near 1e-154.
 _NOTHING = 1e-150
 
@@ -22,8 +29,8 @@ def _value(padded, flux, scheme, limiter, axis):
 
 
 def face_x(c, flux, scheme, limiter=None):
-    """c on the west faces, upwinded by the sign of ``flux``. ``scheme`` is one of ``reconstruct.SCHEMES`` except
-    "weno5js" and ``limiter`` a name of ``limiters.apply_limiter``."""
+    """c on the west faces, upwinded by the sign of ``flux``. ``scheme`` is one of ``SCHEMES`` and ``limiter``
+    one of ``LIMITERS``."""
     xp = namespace(c, flux)
     return _value(xp.concatenate([c[..., -HALO:], c, c[..., :HALO]], axis=-1), flux, scheme, limiter, -1)
 
