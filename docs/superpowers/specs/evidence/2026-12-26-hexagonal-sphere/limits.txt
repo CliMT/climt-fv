@@ -1,0 +1,8 @@
+hexagons: cells, edges, spacing least/mean/largest km, shortest edge over the mean, longest step for waves, for a wind of 70 m/s, both (s)
+     642   1920  849/960/1016  0.71  1855  8115  1510
+    2562   7680  412/480/508  0.69  900  3940  733
+   10242  30720  199/240/255  0.67  435  1905  354
+latitude-longitude: rows, cells, spacing km, first row km, waves (filtered from 45 deg), 25 m/s over the pole, both; 70 m/s at 45 deg and waves (s)
+    32   2048  625  30.7  920  2127  642  848
+    64   8192  313  7.7  460  532  247  424
+   128  32768  156  1.9  230  133  84  212
