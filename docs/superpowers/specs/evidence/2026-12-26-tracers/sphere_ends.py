@@ -1,4 +1,4 @@
-"""What constant end layers cost a tracer on the hydrostatic sphere: a smooth overturning flow over one day.
+"""What the choice of the end layers costs a tracer on the hydrostatic sphere: a smooth overturning flow over one day.
 
     PYTHONPATH=../../../../.. python sphere_ends.py [levels ...]
 
@@ -13,6 +13,7 @@ import numpy as np
 
 from climt_fv.dycore import sphere
 from climt_fv.dycore.cases.sphere import PLANET
+from climt_fv.dycore.config import level_value
 
 ROWS, HOURS = 16, 24
 
@@ -39,6 +40,14 @@ def ratio(levels, limiter, dt):
     return state
 
 
+def constant_ends(c, flux, scheme, limiter):
+    """What leaves the top or the lowest layer has its mean: the library's first rule, up to commit 461abb8."""
+    faces = level_value(c, flux, scheme, limiter)
+    top = np.where(flux[:1] > 0, c[:1], faces[:1])
+    bottom = np.where(flux[-1:] < 0, c[-1:], faces[-1:])
+    return np.concatenate([top, faces[1:-1], bottom])
+
+
 def main(levels):
     dt = 400.
     fine = ratio(3 * levels, None, dt)
@@ -48,12 +57,13 @@ def main(levels):
     weight = weight / weight.sum()
     first = start(levels, None)[1]
     print(f"{levels} levels; the lowest layer changed by {rms(truth - first.tracers[0] / first.mass, weight)[-1]:.4f}")
-    constant = sphere.tracer_levels
-    for name, limiter, ends in ((None, None, constant), ("monotone, extrapolated ends", "monotone", sphere.level_value),
-                                ("monotone, constant ends (the library)", "monotone", constant)):
+    library = sphere.tracer_levels
+    for name, limiter, ends in ((None, None, library), ("monotone, extrapolated ends", "monotone", level_value),
+                                ("monotone, constant ends", "monotone", constant_ends),
+                                ("monotone, tapered ends (the library)", "monotone", library)):
         sphere.tracer_levels = ends
         end = ratio(levels, limiter, dt)
-        sphere.tracer_levels = constant
+        sphere.tracer_levels = library
         error = rms(end.tracers[0] / end.mass - truth, weight)
         mean = ((end.tracers[0] / end.mass - truth) * weight).sum((1, 2))
         print(f"  {str(name):37} lowest {error[-1]:.4f} (mean {mean[-1]:+.4f})  next {error[-2]:.4f}  "
