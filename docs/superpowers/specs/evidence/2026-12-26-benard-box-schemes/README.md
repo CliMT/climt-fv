@@ -25,3 +25,30 @@ weno5z : kinetic energy of u and v 57 kJ/m2, growing by 7 W/m2; returned heat 17
 - With `centred2` the winds gain what the other schemes return as heat.
 - The mixing part of the entropy budget depends on `climt_fv.benard.entropy._SHARE_FLOOR` (1e-20) wherever transport has left the vapour at zero or
   below. That can change its sign for `upwind5` and `upwind3`, not for `centred2`, and it changes nothing with the monotone limiter.
+
+## The floor under the vapour
+
+`floors.py`: vapour with weight, 1 h from the same spun-up states, means over 24 snapshots of the last 40 minutes. Measured on 2026-12-26, about 10
+minutes on efficiency cores. The means are over other snapshots than above, so the hydrostatic values differ a little.
+
+```
+upwind5, hydrostatic: production x 300 K, W/m2
+  floor 1e-30: mixing -173, returned heat 217, rain evaporating 292, share of the scheme 0.021
+  floor 1e-20: mixing -61, returned heat 217, rain evaporating 209, share of the scheme 0.077
+  floor 1e-10: mixing 52, returned heat 217, rain evaporating 127, share of the scheme 0.133
+  floor 1e-06: mixing 97, returned heat 217, rain evaporating 93, share of the scheme 0.155
+upwind3, hydrostatic: production x 300 K, W/m2
+  floor 1e-30: mixing 18, returned heat 232, rain evaporating 223, share of the scheme 0.124
+  floor 1e-20: mixing 73, returned heat 232, rain evaporating 164, share of the scheme 0.152
+  floor 1e-10: mixing 127, returned heat 232, rain evaporating 105, share of the scheme 0.180
+  floor 1e-06: mixing 149, returned heat 232, rain evaporating 81, share of the scheme 0.191
+upwind5, full model: production x 300 K, W/m2
+  floor 1e-30: mixing 18, returned heat 381, rain evaporating 108, share of the scheme 0.198
+  floor 1e-20: mixing 51, returned heat 381, rain evaporating 80, share of the scheme 0.215
+  floor 1e-10: mixing 84, returned heat 381, rain evaporating 51, share of the scheme 0.232
+  floor 1e-06: mixing 97, returned heat 381, rain evaporating 40, share of the scheme 0.239
+```
+
+- The sign of the scheme's mixing depends on the floor for `upwind5` in hydrostatic air. In the full model and with `upwind3` it stays positive here,
+  but changes by a factor of 5 to 8.
+- What the mixing gains from a higher floor, the evaporation of rain loses in part. The scheme's share of all production changes with it.

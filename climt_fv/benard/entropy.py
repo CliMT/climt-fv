@@ -12,7 +12,7 @@ change, of either sign. Design, section 6.1.
 For dry and "full" air: the budget of dilute air is not closed (design, choice 9). Arrays are (level, y, x), level 0 at
 the top. No function divides by the vapour, which transport can leave slightly negative: there it counts as none, and
 its logarithm is that of _SHARE_FLOOR. In such cells this floor sets the size of "scheme: mixing" and of "rain
-evaporating".
+evaporating", and it can set the sign of the first.
 """
 
 from typing import Any, NamedTuple

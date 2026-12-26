@@ -482,9 +482,13 @@ columns are the short hydrostatic runs of the table above, with that floor and w
 
 - **`centred2` destroys entropy** in both models, far more than its returned heat makes, and in the short run with every floor. How much depends on
   the floor. The second law forbids it.
-- **For `upwind5` in hydrostatic air the sign is not established.** Transport can leave the vapour at zero or slightly below, and there the
-  floor, a number without physical meaning, stands in for it. With 10⁻¹⁰ the same flow gives a positive value. Returned heat and mixing together
-  make entropy in every run of `upwind5`.
+- **For `upwind5` in both models, and for `upwind3` in hydrostatic air, the sign is not established.** Transport can leave the vapour at zero or
+  slightly below, and there the floor, a number without physical meaning, stands in for it. In hydrostatic air it changes the sign, as the table
+  shows. In the full model a short run of `upwind5` gives 18, 51, 84 and 97 with the four floors, so the 14 of the long run
+  rests on the floor as well.
+- **The evaporation of rain depends on the floor too,** in the opposite sense: 292 to 93 in a short hydrostatic run of `upwind5`, from the lowest
+  floor to the highest. So does the column "scheme's share" below: in that short run it goes from 2 to 16 %. With vapour, compare shares only
+  between the two schemes of the next point.
 - With the monotone limiter the vapour stays above zero, and with `weno5z` nearly everywhere, so their values do not depend on the floor. These two
   mix most.
 
@@ -527,7 +531,9 @@ assert abs(gaps["mass"]) < 1e-9 and abs(gaps["water"]) < 1e-9
 ```
 
 For longer runs, turn the state into JAX arrays, `jax.tree.map(jax.numpy.asarray, start)`, with 64-bit numbers switched on; `box.run` then compiles
-the steps. `hydrostatic=True` chooses the other model and allows steps more than twice as long.
+the steps. `hydrostatic=True` chooses the other model and allows steps more than twice as long. So do the acoustic sub-steps of
+[the dycore](dycore_box.md#how-long-a-step-may-be) without hydrostatic balance: replace `config.dycore` by one with `n_acoustic=4`. They remove a
+little energy, which `box.budget` then shows. Plates refuse them.
 
 **Which kind of air.** `"dry"`; `"dilute"`, to compare with models whose vapour has no weight; `"full"` otherwise. Dilute air is checked against
 "full" air over 300 s from the same start, with less vapour than here (saturation pressures at 300 K of 250 and 1000 Pa; the default is 3533).
@@ -543,7 +549,7 @@ PYTHONPATH=$PWD python scripts/experiments/benard_stress_test.py --table
 ```
 
 RUNG is `box-dry`, `box-dilute` or `box-full`. A run took 8 minutes to 2.5 hours on the efficiency cores of a busy laptop. The two tests
-above and the floors are [`scheme_or_flow.py`](superpowers/specs/evidence/2026-12-26-benard-box-schemes/README.md).
+above and the floors are [`scheme_or_flow.py` and `floors.py`](superpowers/specs/evidence/2026-12-26-benard-box-schemes/README.md).
 
 ### Every run of the box
 
