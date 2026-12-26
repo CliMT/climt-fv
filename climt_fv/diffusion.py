@@ -22,8 +22,15 @@ def column_diffusion(c, mass, conductance, flux, dt, first=(0., 0.), last=(0., 0
 
     ``first`` and ``last`` are ``(exchange, target)``, scalars or one value for every column, for the face below
     layer 0 and the face above layer n - 1. Each adds ``exchange * (target - new_c)`` of its end layer into the
-    column, implicitly: a surface drag (target 0), or a linearised surface flux. A very large ``exchange`` holds the
-    face at ``target``. With ``exchange`` 0, the default, only ``flux`` crosses the face.
+    column, implicitly: a surface drag (target 0), or a linearised surface flux. With ``exchange`` 0, the default,
+    only ``flux`` crosses the face.
+
+    A large ``exchange`` holds the end layer's value at ``target``: ``1e6 * (conductance + mass / dt)``, both of the
+    end layer, is enough to hold it to about one part in 1e6 of its difference from the values before the step. Do not
+    go far beyond. The two ends of ``fluxes`` are rebuilt from ``target - new_c``, so they carry a rounding error of
+    about ``exchange * eps * |c|`` (the interior ones ``conductance * eps * |c|``, with eps the float64 round-off),
+    and with a huge ``exchange`` they are wrong or zero although ``new_c`` is right. To hold the face itself, half a
+    layer beyond the centre, give that half layer's conductance as ``exchange``.
 
     ``mass`` must be positive and ``conductance`` and ``exchange`` not negative. NumPy and JAX arrays are accepted,
     and the inputs are not changed.

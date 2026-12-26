@@ -22,6 +22,20 @@ def test_agrees_with_numpy_under_jit(shape):
     np.testing.assert_allclose(fluxes, expected_fluxes, rtol=1e-12)
 
 
+@pytest.mark.parametrize("shape", SHAPES)
+def test_agrees_with_numpy_on_temperatures(shape):
+    inputs = random_column(shape, values=(250., 300.))
+    c, _, conductance, _, _, first, last = inputs
+    new, fluxes = jax.jit(column_diffusion)(*jax.tree_util.tree_map(jnp.asarray, inputs))
+    expected_new, expected_fluxes = column_diffusion(*inputs)
+    np.testing.assert_allclose(new, expected_new, rtol=1e-12)
+    # a flux is a coefficient times a difference of values, so one rounding of c moves it by coefficient eps |c|,
+    # however small the flux itself; 8 allows for the few roundings of the two solves
+    coefficient = max(np.max(conductance, initial=0.), np.max(first[0]), np.max(last[0]))
+    tolerance = 8 * np.finfo(float).eps * coefficient * abs(c).max()
+    np.testing.assert_allclose(fluxes, expected_fluxes, rtol=0, atol=tolerance)
+
+
 @pytest.mark.parametrize("shape", SHAPES[1:])
 def test_gradient_in_the_conductance_and_the_exchange(shape):
     """The other arguments are left as NumPy arrays."""

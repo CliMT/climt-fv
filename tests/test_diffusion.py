@@ -1,14 +1,12 @@
 """``column_diffusion`` against exact solutions of the diffusion equation, and its budgets.
 
-Heights are from the ground, index 0 at the ground. ``scipy`` supplies the special functions.
+Heights are from the ground, index 0 at the ground. The tests that need special functions take them from ``scipy``.
 """
 
 import numpy as np
 import pytest
 
 from climt_fv import column_diffusion
-
-special = pytest.importorskip("scipy.special")
 
 DEPTH = 1000.  # m
 DIFFUSIVITY = 10.  # m2/s
@@ -82,6 +80,7 @@ def test_decaying_cosine_is_first_order_in_time():
 def test_boundary_layer_diffusivity():
     """K = 4 K0 x (1 - x), with x the height over the depth, vanishes at both ends; the Legendre polynomial of degree
     l is a mode that decays at 4 K0 l (l + 1) / depth**2."""
+    special = pytest.importorskip("scipy.special")
     peak, degree, duration = 40., 3, 2000.
 
     def error(n):
@@ -108,6 +107,7 @@ def ice_column(n=80, depth=8.):
 
 def test_half_space_under_a_steady_flux():
     """Carslaw and Jaeger (1959), section 2.9."""
+    special = pytest.importorskip("scipy.special")
     surface_flux, duration, steps = 100., 2 * 86400., 1600
     z, _, mass, conductance = ice_column()
     flux = np.zeros(len(z) + 1)
@@ -122,6 +122,7 @@ def test_half_space_under_a_steady_flux():
 
 def test_half_space_with_a_bulk_flux():
     """Heat enters as exchange * (1 - surface value); Carslaw and Jaeger (1959), section 2.7."""
+    special = pytest.importorskip("scipy.special")
     exchange, duration, steps = 20., 2 * 86400., 1600
     z, thickness, mass, conductance = ice_column()
     # the exchange with the air in series with the half layer between the surface and the lowest centre
@@ -144,6 +145,7 @@ def test_half_space_with_a_bulk_flux():
 
 def test_snow_on_ice_after_sudden_contact():
     """Two half-spaces at 0 (ice) and 1 (snow): the interface takes the value set by the two effusivities."""
+    special = pytest.importorskip("scipy.special")
     duration, half = 86400., 2.
 
     def error(n, steps):
@@ -176,6 +178,18 @@ def test_both_faces_held_gives_the_series_resistance_flux():
     np.testing.assert_allclose(fluxes, expected, rtol=1e-8)
 
 
+def test_a_large_exchange_holds_the_end_layer_and_the_budget_closes():
+    n, dt, target = 10, 900., 300.3
+    c, mass, conductance = np.linspace(280., 250., n), np.full(n, 100.), np.ones(n - 1)
+    exchange = 1e6 * conductance[0]
+    new, fluxes = column_diffusion(c, mass, conductance, np.zeros(n + 1), dt, first=(exchange, target))
+    assert abs(target - new[0]) <= 1e-6 * abs(target - c).max()
+    # one rounding of new, of size eps |c|, moves the end flux by exchange eps |c| and the content's change per second
+    # by mass / dt eps |c| in each layer; 4 allows for the few roundings of the solve
+    tolerance = 4 * np.finfo(float).eps * target * (exchange + mass.sum() / dt)
+    assert abs(fluxes[0] - (mass * (new - c)).sum() / dt) <= tolerance
+
+
 @pytest.mark.parametrize("number", (1e2, 1e5, 1e8))  # K dt / dz**2
 def test_a_step_profile_never_overshoots(number):
     c = (np.arange(40) < 13) * 1.
@@ -183,19 +197,19 @@ def test_a_step_profile_never_overshoots(number):
     assert new.min() >= c.min() - 1e-12 and new.max() <= c.max() + 1e-12
 
 
-def random_column(shape, seed=2):
+def random_column(shape, seed=2, values=(1., 2.)):
     """``(c, mass, conductance, flux, dt, first, last)`` with both ends implicit.
 
-    ``c`` is of order one: a flux is rebuilt from the difference of two layers, so where it nearly vanishes its
-    relative round-off grows with the size of ``c``."""
+    ``c`` and the targets lie in ``values``, by default of order one: a flux is rebuilt from the difference of two
+    layers, so where it nearly vanishes its relative round-off grows with the size of ``c``."""
     rng = np.random.default_rng(seed)
     n, columns = shape[0], shape[1:]
-    c = rng.uniform(1., 2., shape)
+    c = rng.uniform(*values, shape)
     mass = rng.uniform(50., 500., shape)
     conductance = rng.uniform(0.01, 5., (n - 1, *columns))
     flux = rng.uniform(-1., 1., (n + 1, *columns))
-    first = rng.uniform(0.1, 2., columns), rng.uniform(1., 2., columns)
-    last = rng.uniform(0.1, 2., columns), rng.uniform(1., 2., columns)
+    first = rng.uniform(0.1, 2., columns), rng.uniform(*values, columns)
+    last = rng.uniform(0.1, 2., columns), rng.uniform(*values, columns)
     return c, mass, conductance, flux, 900., first, last
 
 
