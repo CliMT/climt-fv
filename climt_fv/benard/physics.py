@@ -1,11 +1,14 @@
 """What the processes of the compressible Bénard box bring: condensation, rain and radiation in the air, and a
 slab, a fixed ground or plates below it.
 
-Three kinds of air: "dry"; "dilute" (vapour without weight, rain that leaves at once); "full" (vapour and rain have
-weight, rain falls and evaporates). Arrays are (level, y, x), level 0 at the top, as in the dycore.
+Four kinds of air: "dry"; "dilute" (vapour without weight, rain that leaves at once); "full" (vapour and rain have
+weight, rain falls and evaporates); "cloudy" (as "full", but vapour becomes cloud, which stays in the air it formed in
+and evaporates there or turns into rain; vapour and cloud are at saturation after every step). Arrays are
+(level, y, x), level 0 at the top, as in the dycore.
 
-How fast rain evaporates and falls is not decided here but by the :class:`Cloud` that the caller gives, which returns
-amounts and speeds. What they do to the air, its weight, energy and momentum, is.
+How much condenses in "cloudy" air and how fast rain forms, evaporates and falls is not decided here but by the
+:class:`Cloud` that the caller gives, which returns amounts and speeds. What they do to the air, its weight, energy and
+momentum, is.
 """
 
 from typing import Any, NamedTuple
@@ -36,10 +39,16 @@ class _Kind(NamedTuple):
         """Whether rain stays in the air, where it falls and evaporates."""
         return "rain" in self.waters
 
+    @property
+    def clouds(self):
+        """Whether vapour becomes cloud, and is at saturation with it after every step."""
+        return "cloud" in self.waters
+
 
 _KINDS = {"dry": _Kind((), False, False),
           "dilute": _Kind(("vapour",), False, True),
-          "full": _Kind(("vapour", "rain"), True, True)}
+          "full": _Kind(("vapour", "rain"), True, True),
+          "cloudy": _Kind(("vapour", "cloud", "rain"), True, False)}
 
 
 class Cloud(NamedTuple):
@@ -47,8 +56,16 @@ class Cloud(NamedTuple):
 
     ``rates(vapour, cloud, rain, T, p, density, params)`` returns (cloud that turns into rain, rain that evaporates,
     both kg/m3/s, fall speed of the rain, m/s). ``vapour``, ``cloud`` and ``rain`` are contents and ``density`` is that
-    of the air, all kg/m3, T in K, p in Pa; transport can leave a content slightly below 0. ``condense`` is for a kind
-    of air with cloud, of which there is none yet: None. ``params`` is ``BoxParams.cloud``.
+    of the air, all kg/m3, T in K, p in Pa; transport can leave a content slightly below 0. ``params`` is
+    ``BoxParams.cloud``.
+
+    ``condense(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params)`` is for "cloudy" air, else None. It returns
+    the vapour (kg/m2) that must condense in each layer for saturation, or below 0 the cloud that evaporates. All masses
+    are kg/m2 and ``depth`` is that of the layers, m. A layer keeps its enthalpy and pressure if ``hydrostatic``, else
+    its internal energy and volume; ``dycore.thermo.temperature_after`` gives its temperature for any amount.
+
+    They return amounts and speeds, never a temperature, and no budget depends on them: "cloudy" air gives no more than
+    it has, and what is below 0 but for the first result of ``condense`` counts as 0.
 
     ``climt_fv.benard.earth_rain`` has one for rain on Earth.
     """
@@ -116,6 +133,12 @@ def _check_waters(air, kind):
 
 def _check_cloud(kind, cloud):
     """Raise ValueError unless ``cloud`` is what ``kind`` needs: a :class:`Cloud` for rain in the air, else None."""
+    if _KINDS[kind].clouds:
+        if not (callable(getattr(cloud, "condense", None)) and callable(getattr(cloud, "rates", None))):
+            raise ValueError(f'kind="{kind}" needs cloud, a benard.Cloud with two functions: `condense` says how much '
+                             "vapour must condense for saturation and `rates` how fast rain forms, evaporates and "
+                             f"falls; their parameters go into BoxParams.cloud; got {cloud!r}")
+        return
     if not _KINDS[kind].rains:
         if cloud is not None:
             raise ValueError(f'kind="{kind}" has no rain in the air, so it takes no cloud: leave cloud=None')
@@ -189,19 +212,23 @@ def _layers(state, kind, params):
     return _Layers(depth, p, T, cp, e)
 
 
-def in_air(state, kind, config, params, cloud=None):
+def in_air(state, kind, config, params, cloud=None, dt=None):
     """({process: Sources}, Fallen) of the processes in the air; ``config`` is a ``DycoreConfig`` and ``cloud`` the
-    :class:`Cloud` of air with rain in it, here "full".
+    :class:`Cloud` of air with rain in it, "full" or "cloudy". ``dt`` (s) is for "cloudy" air: in that time no more
+    cloud turns into rain, and no more rain evaporates and falls out of a layer, than there is.
 
-    The processes are "radiation", with water "condensation", and if "full" "rain evaporating" and "falling rain".
+    The processes are "radiation", in "dilute" and "full" air "condensation", in "cloudy" air "cloud to rain", and in
+    both with rain "rain evaporating" and "falling rain". "cloudy" air condenses after the step (``saturated``).
     ``Fallen`` is the rain that reaches the ground; dilute rain leaves at once and takes no energy or momentum. In a
     hydrostatic run the caller has balanced ``state.z``.
     """
     _check_cloud(kind, cloud)
-    return _in_air(state, kind, config, params, cloud, _layers(state, kind, params))
+    if _KINDS[kind].clouds and dt is None:
+        raise ValueError(f'kind="{kind}" needs dt, the time (s) in which no more water may leave than there is')
+    return _in_air(state, kind, config, params, cloud, _layers(state, kind, params), dt)
 
 
-def _in_air(state, kind, config, params, cloud, layers):
+def _in_air(state, kind, config, params, cloud, layers, dt):
     """``in_air`` with the :class:`_Layers` of ``state``."""
     xp = namespace(state.mass, state.entropy, *state.water, state.z, *params, *params.planet)
     air = _KINDS[kind]
@@ -221,13 +248,50 @@ def _in_air(state, kind, config, params, cloud, layers):
         else:
             out["condensation"] = dycore.sources.condensation(rate, state)
     if air.rains:
-        _, back, speed = _rates(state, kind, cloud, params, layers)
-        out["rain evaporating"] = dycore.sources.condensation(-depth * back, state)
+        turned, back, speed = _rates(state, kind, cloud, params, layers)
+        back, rain = depth * back, air.waters.index("rain")
         flux = xp.maximum(_water(state, kind, "rain"), 0.) / depth * speed
-        xp = namespace(flux)                            # ``params.cloud`` may be traced where all else is NumPy
+        xp = namespace(flux, back, turned, dt)          # ``params.cloud`` may be traced where all else is NumPy
+        if air.clouds:
+            there = xp.maximum(_water(state, kind, "cloud"), 0.)
+            turned = xp.clip(depth * turned, 0., there / dt)
+            out["cloud to rain"] = dycore.sources.conversion(turned, state, air.waters.index("cloud"), rain)
+            back, flux = _no_more_than_there_is(xp.maximum(back, 0.), xp.maximum(flux, 0.),
+                                                xp.maximum(_water(state, kind, "rain"), 0.) / dt)
+        out["rain evaporating"] = dycore.sources.condensation(-back, state, into=rain)
         flux = xp.concatenate([xp.zeros_like(flux[:1]), flux])
-        out["falling rain"], fallen = dycore.sources.falling(flux, state, config, air_planet(kind, params.planet))
+        out["falling rain"], fallen = dycore.sources.falling(flux, state, config, air_planet(kind, params.planet),
+                                                             which=rain)
     return out, fallen
+
+
+def _no_more_than_there_is(one, other, most):
+    """``one`` and ``other``, two losses that are not negative, cut in the same proportion where their sum exceeds
+    ``most``."""
+    xp = namespace(one, other, most)
+    both = one + other
+    short = both > most
+    share = xp.where(short, most / xp.where(short, both, 1.), 1.)
+    return share * one, share * other
+
+
+def saturated(state, kind, cloud, config, params, column):
+    """The air ``state`` of ``kind`` "cloudy" once vapour and cloud have come to saturation, as ``cloud.condense`` says:
+    its vapour condenses, or its cloud evaporates, at once. ``config`` is a ``DycoreConfig``.
+
+    Every layer keeps its mass, water, winds and energy whatever ``cloud`` returns; no more condenses than the vapour
+    there is and no more evaporates than the cloud. In a hydrostatic run the caller has balanced ``state.z``, and it is
+    balanced again."""
+    _check_cloud(kind, cloud)
+    layers = _layers(state, kind, params)
+    vapour, held, rain = (_water(state, kind, name) for name in ("vapour", "cloud", "rain"))
+    amount = cloud.condense(state.mass, vapour, held, rain, layers.T, layers.p, layers.depth, config.hydrostatic,
+                            params.cloud)
+    xp = namespace(vapour, held, amount)
+    least = -xp.maximum(held, 0.)
+    amount = xp.clip(amount, least, xp.maximum(vapour, least))
+    into = _KINDS[kind].waters.index("cloud")
+    return dycore.sources.condensed(amount, state, config, params.planet, column, into=into)
 
 
 def _fall_rate(state, kind, cloud, params):
@@ -325,7 +389,7 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     xp = namespace(air.mass, air.entropy, *air.water, air.z, *slab, dt, *params, *params.planet)
     planet = air_planet(kind, params.planet)
     layers = _layers(air, kind, params)
-    out, fallen = _in_air(air, kind, config, params, cloud, layers)
+    out, fallen = _in_air(air, kind, config, params, cloud, layers, dt)
     zero = xp.zeros_like(air.mass[0])
 
     if surface == "plates":

@@ -10,6 +10,7 @@ import sys
 import numpy as np
 from cloud import adjust
 from climt_fv import dycore
+from climt_fv.benard import earth_rain
 from climt_fv.benard.box import BoxConfig
 from climt_fv.benard.cases import _balanced_air, _pressure, compressible_box
 from climt_fv.benard.physics import saturation, saturation_pressure
@@ -33,7 +34,7 @@ def slice_of_air(n, spacing, temperature, humidity, cloud=0., bubble=0., **optio
     warm = temperature(middle)[:, None, None] + bubble * shape
     wet = np.where(r < 1, 1., humidity) if bubble else humidity
     air, column = _balanced_air(p, warm, wet * saturation_pressure(warm, "full", PARAMS),
-                                BoxConfig(config, kind="full"), PLANET)
+                                BoxConfig(config, kind="full", cloud=earth_rain.EARTH), PLANET)
     if cloud:
         water = (air.water[0], cloud * air.mass)
         mid = .5 * (p[1:] + p[:-1])[:, None, None]

@@ -1,0 +1,222 @@
+"""The box with cloud that stays in the air: vapour, cloud and rain, with cloud physics from outside."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from climt_fv.benard import box, cases, entropy
+from climt_fv.benard.physics import Cloud, _fall_rate, in_air
+from climt_fv.dycore import balanced_heights, thermo, totals
+from tests.benard_box_helpers import PARAMS, start
+from tests.cloud_physics import CLOUD, WITHOUT_RAIN, CloudParams, condense, no_rain, rates, saturation_pressure
+
+PLANET = PARAMS.planet
+WATER = CloudParams(PLANET, PARAMS.e_ref)
+STRONG = PARAMS._replace(exchange=.05, tau_rad=86400., cloud=WATER)
+BOTH = pytest.mark.parametrize("hydrostatic", (False, True))
+
+
+def cloudy(cloud=CLOUD, *, share=.5, with_entropy=False, **options):
+    """(config, column, BoxState): as ``start`` for "full" air, ``share`` of whose rain is cloud. The same air."""
+    options = {"humidity": .95, "rain": 4e-3, "wind": 3.} | options
+    config, column, state = start("full", params=STRONG, **options)
+    vapour, rain = state.air.water
+    air = state.air._replace(water=(vapour, share * rain, (1 - share) * rain))
+    config = replace(config, kind="cloudy", cloud=cloud, entropy=with_entropy)
+    return config, column, box.BoxState(air, state.slab, box.zero_ledger(config))
+
+
+def humidity(air):
+    p, T = thermo.pressure_temperature(air.mass, air.entropy, air.water, air.z[:-1] - air.z[1:], PLANET)
+    R = thermo.mixture(air.mass, air.water, PLANET)[0]
+    return air.water[0] / air.mass * PLANET.r_vap / R * p / saturation_pressure(T, WATER)
+
+
+def test_cloudy_air_needs_both_functions():
+    config, _, _ = cloudy()
+    assert hash(config) == hash(replace(config))
+    for cloud in (None, Cloud(None, rates), Cloud(condense, None)):
+        with pytest.raises(ValueError, match='kind="cloudy" needs cloud.*condense.*rates'):
+            replace(config, cloud=cloud)
+
+
+@BOTH
+def test_wherever_there_is_cloud_the_air_is_saturated(hydrostatic):
+    config, column, state = cloudy(hydrostatic=hydrostatic, humidity=.85)
+    assert abs(humidity(state.air) - 1).max() > .04
+    result = box.run(state, config, STRONG, column, .5, 20, save_every=5)
+    for air in (box.run(state, config, STRONG, column, .5, 0).state.air, result.state.air):
+        H, cloud = humidity(air), air.water[1] > 0
+        assert .05 < cloud.mean() < .95
+        np.testing.assert_allclose(H[cloud], 1., rtol=1e-12)
+        assert H[~cloud].max() <= 1 + 1e-12
+    assert max(result.state.air.water[2].min(), 0) >= 0 and result.state.air.water[2].max() > 0
+
+
+def odd_rates(vapour, cloud, rain, T, p, density, params):
+    """No physics at all: smooth nonsense of the right size."""
+    return cloud * 1e-2 * (1 + np.sin(T)), rain * 1e-2 * np.cos(T)**2, 6 + 4 * np.sin(p / 3e3)
+
+
+def odd_condensation(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params):
+    share = np.sin(20 * T)
+    return np.where(share > 0, 1e-2 * share * vapour, .5 * share * np.maximum(cloud, 0))
+
+
+@pytest.mark.parametrize("cloud", (CLOUD, Cloud(condense, odd_rates)), ids=("physics", "nonsense"))
+@BOTH
+def test_budgets_over_a_run(hydrostatic, cloud):
+    """Mass and water to round-off. Energy misses by two errors of the step: that of the dycore, which falls eightfold
+    when the step is halved, and that of the rates held over it, which halves. In the hydrostatic run they have opposite
+    signs, so the first must be small before the sum halves: hence no steps longer than these."""
+    config, column, state = cloudy(cloud, hydrostatic=hydrostatic)
+    gaps = []
+    for n in (100, 200):
+        after = box.run(state, config, STRONG, column, 25. / n, n).state
+        gaps.append(box.budget(state, after, config, STRONG, column, 25.))
+        assert abs(gaps[-1]["mass"]) < 1e-9 and abs(gaps[-1]["water"]) < 1e-10
+    assert after.ledger.rain > 1e-3
+    assert abs(gaps[1]["energy"]) < .65 * abs(gaps[0]["energy"])
+
+
+@BOTH
+def test_no_budget_notices_what_condenses(hydrostatic):
+    """The step's error in the energy with nonsense condensing after it is that without."""
+    config, column, state = cloudy(Cloud(odd_condensation, odd_rates), hydrostatic=hydrostatic)
+    none = replace(config, cloud=Cloud(lambda mass, *_: 0 * mass, odd_rates))
+    (got, want), (moist, still) = zip(*((box.budget(state, end, c, STRONG, column, .5), end) for c, end in (
+        (c, box.step(state, c, STRONG, column, .5)) for c in (config, none))))
+    assert abs(moist.air.water[1] - still.air.water[1]).max() > 1e-2
+    assert abs(got["mass"]) < 1e-9 and abs(got["water"]) < 1e-10
+    assert abs(got["energy"] - want["energy"]) < 1e-12 * totals(state.air, config.dycore, PLANET, column).energy / .5
+
+
+@BOTH
+def test_the_entropy_budget(hydrostatic):
+    config, column, state = cloudy(hydrostatic=hydrostatic, with_entropy=True)
+    gaps = []
+    for n in (50, 100, 200):
+        after = box.run(state, config, STRONG, column, 25. / n, n).state
+        gaps.append(abs(box.budget(state, after, config, STRONG, column, 25.)["entropy"]))
+        made = after.ledger.entropy.production["condensation"]
+        assert made > 0 and after.ledger.entropy.exchange["condensation"] == 0
+    assert gaps[1] < .65 * gaps[0] and gaps[2] < .6 * gaps[1]       # an error of the first order
+    assert gaps[2] < .05 * made / 25.                               # the budget would show it missing
+
+
+def test_every_condensation_makes_entropy():
+    config, column, state = cloudy(with_entropy=True)
+    made = [0.]
+    for _ in range(20):
+        state = box.step(state, config, STRONG, column, .5)
+        made.append(state.ledger.entropy.production["condensation"])
+    assert np.diff(made).min() > -1e-12
+
+
+def test_cloud_that_turns_into_rain_makes_no_entropy():
+    config, column, state = cloudy(with_entropy=True)
+    terms = entropy.terms(state, config, STRONG, column, .5)
+    assert abs(terms.production["cloud to rain"]) < 1e-12 * abs(terms.production["rain evaporating"])
+    assert set(terms.production) == set(state.ledger.entropy.production)
+    out, _ = in_air(state.air, "cloudy", config.dycore, STRONG, CLOUD, .5)
+    turned = out["cloud to rain"]
+    assert turned.water[2].max() > 1e-5 and (turned.water[0] == 0).all()
+    np.testing.assert_array_equal(turned.water[1], -turned.water[2])
+
+
+def test_cloud_alone_neither_falls_nor_limits_the_step():
+    config, column, state = cloudy(WITHOUT_RAIN, share=1.)
+    assert _fall_rate(state.air, "cloudy", CLOUD, STRONG) == 0
+    after = box.run(state, config, STRONG, column, .5, 40).state
+    assert (after.air.water[2] == 0).all() and after.ledger.rain == 0 and after.air.water[1].max() > 1e-3
+    # and no tau: a step far longer than it is refused for sound alone
+    with pytest.raises(ValueError) as refusal:
+        box.run(state, config, STRONG._replace(tau=1e-3), column, 1e3, 1)
+    assert "sound" in str(refusal.value) and "tau" not in str(refusal.value)
+
+
+def test_rain_evaporates_bit_by_bit_on_its_way():
+    """Rain from the third layer through dry air at rest: less of it passes each layer below, and what is missing is
+    vapour there."""
+    config, column, state = cloudy(shape=(12, 2, 2), wind=0., noise=0., humidity=.7, rain=0.)
+    air = state.air
+    rain = 0 * air.mass
+    rain[2] = 3e-3 * air.mass[2]
+    p, T = thermo.pressure_temperature(air.mass, air.entropy, air.water, air.z[:-1] - air.z[1:], PLANET)
+    water = air.water[0], 0 * rain, rain
+    air = air._replace(water=water, entropy=air.mass * thermo.sigma(T, p, air.mass, water, PLANET))
+    air = air._replace(z=balanced_heights(air.mass, air.entropy, air.water, air.z[-1], PLANET, column))
+    passed, vapour = np.zeros(13), np.zeros(12)
+    dt, flow = 5., air.water[2]
+    for _ in range(600):        # the fall alone, without the dycore
+        now = air._replace(water=(air.water[0], 0 * rain, flow))
+        out, fallen = in_air(now, "cloudy", config.dycore, STRONG, CLOUD, dt)
+        falls, back = out["falling rain"].water[2], out["rain evaporating"].water
+        passed[1:] += dt * -np.cumsum(falls, axis=0)[:, 0, 0]
+        np.testing.assert_allclose(-falls.sum(axis=0), fallen.mass, atol=1e-18)
+        np.testing.assert_array_equal(back[0], -back[2])
+        vapour += dt * back[0][:, 0, 0]
+        flow = flow + dt * (falls + back[2])
+        assert flow.min() >= -1e-18
+    below = passed[3:]
+    assert (np.diff(below) < 0).all() and 0 < below[-1] < .9 * below[0]
+    left = flow[:, 0, 0]
+    np.testing.assert_allclose(-np.diff(passed)[3:], vapour[3:] + left[3:], rtol=1e-10)
+
+
+def test_physics_cannot_take_more_than_there_is():
+    def greedy(vapour, cloud, rain, T, p, density, params):
+        return 1e3 * abs(cloud) + 1., 1e3 * abs(rain) + 1., 1e4 + 0 * rain
+
+    config, column, state = cloudy(Cloud(lambda mass, *_: 1e3 * mass, greedy), wind=0., noise=0.)
+    air, dt = state.air, .5
+    below = np.random.default_rng(0).random(air.mass.shape) < .2
+    air = air._replace(water=(air.water[0], np.where(below, -1e-9, air.water[1]), np.where(below, -1e-9, air.water[2])))
+    out, _ = in_air(air, "cloudy", config.dycore, STRONG, config.cloud, dt)
+    cloud = air.water[1] + dt * out["cloud to rain"].water[1]
+    taken = out["rain evaporating"].water[2] + np.minimum(out["falling rain"].water[2], 0)
+    assert (cloud[below] == -1e-9).all() and abs(cloud[~below]).max() < 1e-14
+    assert (out["cloud to rain"].water[1][below] == 0).all()
+    assert (out["rain evaporating"].water[2][below] == 0).all() and (taken <= 0).all()
+    # all rain leaves its layer, the share asked for either way
+    leaves = np.cumsum(-out["falling rain"].water[2], axis=0) - out["rain evaporating"].water[2]
+    assert (dt * leaves[0] <= np.maximum(air.water[2][0], 0) * (1 + 1e-14)).all()
+    # more than all vapour cannot condense
+    after = box.step(state, config, STRONG, column, 1e-3).air
+    assert abs(after.water[0]).max() < 1e-12 * after.mass.max() and np.isfinite(after.entropy).all()
+
+
+def test_negative_rates_count_as_none():
+    config, _, state = cloudy(Cloud(condense, lambda v, c, r, T, p, density, params: (-c, -r, -1. + 0 * r)))
+    out, fallen = in_air(state.air, "cloudy", config.dycore, STRONG, config.cloud, .5)
+    for name in ("cloud to rain", "rain evaporating", "falling rain"):
+        assert all((abs(w) == 0).all() for w in out[name].water)
+    assert (fallen.mass == 0).all()
+
+
+@pytest.mark.parametrize("which", ("condense", "rates"))
+def test_physics_that_returns_nan_stops_the_run(which):
+    nan = {"condense": Cloud(lambda mass, *_: np.nan * mass, no_rain),
+           "rates": Cloud(condense, lambda v, c, *_: (np.nan * c, 0 * c, 0 * c))}[which]
+    config, column, state = cloudy(nan)
+    with pytest.raises(FloatingPointError):
+        box.run(state, config, STRONG, column, .5, 4, check_every=2)
+
+
+def test_run_is_its_steps():
+    config, column, state = cloudy(with_entropy=True)
+    whole = box.run(state, config, STRONG, column, .5, 6).state
+    half = box.run(box.run(state, config, STRONG, column, .5, 3).state, config, STRONG, column, .5, 3).state
+    for a, b in zip((*whole.air.water, whole.air.entropy), (*half.air.water, half.air.entropy), strict=True):
+        assert abs(a - b).max() < 1e-12 * abs(b).max()
+
+
+def test_the_case_with_cloud():
+    case = cases.compressible_box("cloudy", cells=(8, 1, 12), cloud=CLOUD, cloud_params=WATER, humidity=1.)
+    config, params, column, state = case
+    assert config.kind == "cloudy" and len(state.air.water) == 3 and config.entropy
+    after = box.run(state, config, params, column, .5 * box.max_stable_dt(state, config, params, column), 20).state
+    assert after.air.water[1].max() > 0
+    with pytest.raises(ValueError, match="needs cloud"):
+        cases.compressible_box("cloudy")

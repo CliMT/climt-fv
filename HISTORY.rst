@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+* **Added** — ``BoxConfig(kind="cloudy")`` in ``climt_fv.benard.box``
+  (experimental): vapour, cloud that moves with the air, and rain that falls and
+  evaporates on its way. After every step vapour and cloud are at saturation.
+  How much condenses and how fast rain forms, evaporates and falls is said by a
+  ``benard.physics.Cloud`` of two functions that you give; the budgets do not
+  depend on them. ``benard.physics.saturated``, ``cases.moist_bubble`` (Bryan
+  and Fritsch 2002) and ``cases.equivalent_temperature``. New page
+  ``docs/cloudy_box.md``.
 * **Added** — ``climt_fv.dycore.sources.condensed``: the state after an amount
   of vapour has condensed at once, or condensate evaporated, with the energy of
   every layer kept whatever the amount; ``thermo.temperature_after``.

@@ -4,9 +4,10 @@
 state): NumPy arrays, at rest, with b on the straight line between the plates plus a disturbance that vanishes on them.
 In moist air q is on its own line, or at saturation where that is less.
 
-``compressible_box``, ``thin_layer`` and ``pauluis_held`` are for ``climt_fv.benard.box``, with level 0 at the top and
-the constants of ``Planet.earth()``. They return (``BoxConfig``, ``BoxParams``, ``Column``, ``BoxState``): NumPy arrays,
-at rest and in hydrostatic balance, in layers of equal depth, with an empty ledger.
+``compressible_box``, ``thin_layer``, ``pauluis_held`` and ``moist_bubble`` are for ``climt_fv.benard.box``, with level
+0 at the top and the constants of ``Planet.earth()``, but for ``moist_bubble``. They return (``BoxConfig``,
+``BoxParams``, ``Column``, ``BoxState``): NumPy arrays, at rest, in layers of equal depth, with an empty ledger, and but
+for the bubble in hydrostatic balance.
 """
 
 import warnings
@@ -54,6 +55,11 @@ REFERENCES = {
         1.56e4, "critical Rayleigh number of saturated air at rest at Pr 1, wavenumber 2.68, alpha 3, beta 1.1, gamma "
                 "0.19, tau 1e-3, lower plate no-slip, upper free-slip; Oishi and Brown (2025, J. Fluid Mech. 1007, "
                 "A60), section 4.1"),
+    "moist_bubble": Reference(
+        {"w": (-9.92698, 15.713), "excess": (-.305695, 4.09521), "top": 8.4e3},
+        "after 1000 s: least and largest w (m/s) and equivalent potential temperature less 320 K, height (m) that the "
+        "contour of 0.5 K reaches (read off the figure); Bryan and Fritsch, 15th Conf. on Numerical Weather Prediction "
+        "(2002), paper 7B.5, figure 2, the run of Mon. Wea. Rev. 130, 2917-2928"),
 }
 
 
@@ -162,14 +168,15 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
                      t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=None, seed=0,
                      lapse=6.5e-3, cloud=None, cloud_params=()):
     """Air of a constant lapse rate that is cooled towards 200 K over a warm ground, a ``BoxConfig`` of ``kind`` "dry",
-    "dilute" or "full".
+    "dilute", "full" or "cloudy".
 
     ``cells`` is (levels, rows, columns); one row makes a slice. The box is ``depth`` m deep and ``width`` m wide along
     x, in cells as wide as long; on hexagons ``width`` is the side of the rhombus. ``scheme`` is that of all fields and
     ``limiter`` that of entropy and water.
 
     ``e_ref`` is the saturation pressure at 300 K (Pa), ``exchange`` the transfer velocity at the ground (m/s), ``tau``
-    the condensation time (s) and ``tau_rad`` that of the cooling (s). The ground is at ``t_ground`` (K): with
+    the condensation time (s), not used in "cloudy" air, and ``tau_rad`` that of the cooling (s). The ground is at
+    ``t_ground`` (K): with
     ``surface="slab"`` a slab of heat capacity ``slab_heat`` (J/m2/K) that holds ``slab_water`` (kg/m2, none under dry
     air), with "fixed" for good. ``entropy`` keeps the entropy budget; None means yes, but for dilute air.
 
@@ -178,7 +185,8 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     The pressure at the ground is 1e5 Pa.
 
     ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, and its parameters ``cloud_params`` say how the rain of "full"
-    air evaporates and falls; None is the rain on Earth of ``benard.earth_rain``.
+    air evaporates and falls; None is the rain on Earth of ``benard.earth_rain``. "cloudy" air needs one that also says
+    how much condenses.
 
     Warns (UserWarning) if ``kind`` is "dilute" and the saturation mass fraction at the ground exceeds 0.1, where vapour
     without weight is no approximation any more.
@@ -191,7 +199,7 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")
     air = _KINDS[kind]
-    earths = air.rains and cloud is None
+    earths = air.rains and not air.clouds and cloud is None
     config = BoxConfig(grid, kind=kind, surface=surface, entropy=not air.dilute if entropy is None else entropy,
                        cloud=earth_rain.EARTH if earths else cloud)
     planet = Planet.earth()
@@ -297,3 +305,104 @@ def pauluis_held(kind, columns=128, levels=40, scheme="upwind3", hydrostatic=Tru
     return compressible_box(kind, cells=(levels, 1, columns), depth=18e3, width=2e3 * columns, hydrostatic=hydrostatic,
                             scheme=scheme, exchange=.01, tau_rad=40 * 86400., surface="fixed", t_ground=298.15,
                             lapse=6.5e-3 if kind == "full" else 9.7e-3, humidity=.6, noise=.2, entropy=True)
+
+
+def equivalent_temperature(air, params):
+    """The equivalent potential temperature (K) of the layers of ``air``, a ``DycoreState`` with vapour, for saturated
+    air: T (p_dry/p_ref)^(-r_dry/c) exp(L r_v/(c T)), c = cp_dry + cp_cond r_t, r_v and r_t the vapour and all water per
+    dry air (Emanuel 1994, equation 4.5.11). Reversible changes of saturated air leave it as it is."""
+    planet = params.planet
+    p, T = dycore.thermo.pressure_temperature(air.mass, air.entropy, air.water, air.z[:-1] - air.z[1:], planet)
+    dry = air.mass - sum(air.water)
+    vapour = air.water[0] / dry
+    p_dry = p / (1 + vapour * planet.r_vap / planet.r_dry)
+    return _equivalent(T, p_dry, vapour, sum(air.water) / dry, planet)
+
+
+def _equivalent(T, p_dry, vapour, water, planet):
+    xp = dycore.namespace(T, p_dry, vapour, water)
+    c = planet.cp_dry + planet.cp_cond * water
+    return (T * (p_dry / planet.p_ref)**(-planet.r_dry / c)
+            * xp.exp(dycore.thermo.latent_heat(T, planet) * vapour / (c * T)))
+
+
+def _root(f, low, high):
+    """Where ``f``, which rises, is 0 between the arrays ``low`` and ``high``, by bisection."""
+    for _ in range(60):
+        middle = .5 * (low + high)
+        above = f(middle) > 0
+        low, high = np.where(above, low, middle), np.where(above, middle, high)
+    return .5 * (low + high)
+
+
+def moist_bubble(cloud, cloud_params=None, cells=(100, 1, 200), scheme="upwind5", n_acoustic=4):
+    """The benchmark of Bryan and Fritsch (2002, Mon. Wea. Rev. 130, 2917-2928): a bubble that rises through cloud.
+
+    A slice 20 km wide and 10 km deep, saturated everywhere, with 0.02 kg of water per kg of dry air and an equivalent
+    potential temperature of 320 K, which makes it neutral. Within 2 km of a point 2 km up in the middle the air is
+    lighter by the factor 1 + 2 cos^2(pi r/2)/300, r the distance over 2 km, at the pressure of the air beside it and
+    saturated too. It is compared after 1000 s: ``REFERENCES["moist_bubble"]``, :func:`equivalent_temperature`.
+
+    The constants are those of the authors' program for the initial state. Two things differ from their run: the lid is
+    a pressure and not a wall, and the saturation pressure is that of the constants, not Bolton's fit. ``cloud`` is a
+    :class:`climt_fv.benard.physics.Cloud` whose ``rates`` should make no rain; ``cloud_params`` its parameters, or a
+    function that makes them from the ``BoxParams``. Nothing crosses the ground, and there is no radiation.
+    """
+    planet = Planet.earth()._replace(r_dry=287.04, cp_dry=1005.7, r_vap=461.5, cp_vap=1870., cp_cond=4190.,
+                                     latent_ref=2.501e6, t_ref=273.15)
+    nz, ny, nx = cells
+    depth, spacing, total, theta = 1e4, 2e4 / nx, .02, 320.
+    params = BoxParams(planet, e_ref=611.2, exchange=0., tau=np.inf, t_rad=0., tau_rad=np.inf, slab_heat=1.,
+                       t_ground=0.)
+
+    def vapour_of(T, p):
+        """Vapour per dry air at saturation."""
+        e_s = saturation_pressure(T, "cloudy", params)
+        return planet.r_dry / planet.r_vap * e_s / (p - e_s)
+
+    def gas(T, p):
+        """R of the mixture, J/kg/K."""
+        return (planet.r_dry + planet.r_vap * vapour_of(T, p)) / (1 + total)
+
+    def background(p):
+        def excess(T):
+            p_dry = p - saturation_pressure(T, "cloudy", params)
+            return _equivalent(T, p_dry, vapour_of(T, p), total, planet) - theta
+        return _root(excess, 200. + 0 * p, 300. + 0 * p)
+
+    # height as a function of pressure, then the pressures of layers of equal depth
+    fine = np.linspace(planet.p_ref, .2 * planet.p_ref, 8001)
+    T = background(fine)
+    by_height = gas(T, fine) * T / (planet.g0 * fine)
+    height = np.concatenate([[0.], np.cumsum(-.5 * (by_height[1:] + by_height[:-1]) * np.diff(fine))])
+    interfaces = np.interp(np.linspace(depth, 0., nz + 1), height, fine)
+    p = (.5 * (interfaces[1:] + interfaces[:-1]))[:, None, None] + np.zeros(cells)
+    column = Column(float(interfaces[0]), (np.diff(interfaces) / (interfaces[-1] - interfaces[0]))[:, None, None])
+
+    def layers(mass, T):
+        vapour = vapour_of(T, p)
+        water = tuple(mass * r / (1 + total) for r in (vapour, total - vapour, 0 * vapour))
+        return water, mass * dycore.thermo.sigma(T, p, mass, water, planet)
+
+    T = background(p)
+    mass = np.diff(interfaces)[:, None, None] / planet.g0 + np.zeros(cells)
+    water, entropy = layers(mass, T)
+    z = dycore.balanced_heights(mass, entropy, water, np.zeros((ny, nx)), planet, column)
+
+    # the bubble: the same heights and pressure, less mass
+    x = (np.arange(nx) + .5 - .5 * nx) * spacing
+    r = np.minimum(np.hypot(x, .5 * (z[1:] + z[:-1]) - 2e3) / 2e3, 1.)
+    lighter = 1 + 2. * np.cos(.5 * np.pi * r)**2 / 300.
+    product = gas(T, p) * T * lighter
+    T = np.where(r < 1, _root(lambda T: gas(T, p) * T - product, T - 1., T + 5.), T)
+    mass = mass / lighter
+    water, entropy = layers(mass, T)
+
+    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, n_acoustic=n_acoustic)
+    config = BoxConfig(grid, kind="cloudy", surface="fixed", cloud=cloud)
+    params = params._replace(t_ground=float(T[-1, 0, 0]))
+    params = params._replace(cloud=cloud_params(params) if callable(cloud_params) else cloud_params)
+    still = tuple(np.zeros(cells) for _ in grid.geometry.shifts)
+    air = DycoreState(still, mass, entropy, water, z, np.zeros(cells))
+    slab = slab_at(np.full((ny, nx), params.t_ground), np.zeros((ny, nx)), "cloudy", params)
+    return config, params, column, BoxState(air, slab, zero_ledger(config))

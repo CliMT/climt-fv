@@ -47,14 +47,14 @@ box, one property per question instead of names of kinds, and waters found by na
   None means the only one there is; with more than one it is a ValueError that names the argument.
 - `sources.conversion(rate, state, out_of, into)`: one water becomes another at `rate`; condensation is `conversion(rate, state, 0, into)`.
 
-- [ ] Strict pairings through `per_water`, checks for two waters still in place. `tests/test_dycore_*.py` and the golden files pass
+- [x] Strict pairings through `per_water`, checks for two waters still in place. `tests/test_dycore_*.py` and the golden files pass
   unchanged. Commit.
-- [ ] Tests, seen to fail: `per_water` for 0, 1, 2 and 4 waters; one step and `tendency` of a state with condensate (c) against the same
+- [x] Tests, seen to fail: `per_water` for 0, 1, 2 and 4 waters; one step and `tendency` of a state with condensate (c) against the same
   state with (.3 c, .7 c) and with (c, 0): all fields to 1e-13 relative and the parts add up, for squares and hexagons, hydrostatic or not, 0
   and 4 sub-steps, and for the sphere, all without a limiter; `totals` alike; `condensation` and `falling` with two condensates and no index
   raise; `falling(which=2)` moves only the water 2; `conversion` between two condensates changes neither energy (1e-14) nor any
   field but the two; three waters under JAX as under NumPy to 1e-12.
-- [ ] Implement, remove the checks for two waters in `thermo`, `model` and `sphere`, see them pass; `HISTORY.rst`; commit.
+- [x] Implement, remove the checks for two waters in `thermo`, `model` and `sphere`, see them pass; `HISTORY.rst`; commit.
 
 ## Task 2: the state after an amount has condensed
 
@@ -69,12 +69,12 @@ tests in `tests/test_dycore_condensed.py`, `tests/test_dycore_condensed_jax.py`.
 - in tests: `cloud_physics.condense(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params) -> kg/m2` with
   `params = SaturationParams(planet, e_ref)`; 7 Newton steps.
 
-- [ ] Tests, seen to fail, on random layers of 220 to 310 K, both `hydrostatic`, with and without rain: energy of the column with the work
+- [x] Tests, seen to fail, on random layers of 220 to 310 K, both `hydrostatic`, with and without rain: energy of the column with the work
   against the lid kept to 1e-12 relative for *any* amount between minus the cloud and the vapour; after `condense` the vapour pressure is
   the saturation pressure to 1e-12, or the cloud is 0; entropy change at least -1e-12 J/kg/K; amount 0 returns the same bits;
   cloud of -1e-9 in dry air: amount 0. Negative control: with a latent heat 3 % larger in the saturation curve entropy is
   destroyed somewhere. JAX as NumPy to 1e-12, and `jax.grad` of the vapour after it against a difference to 1e-6.
-- [ ] Implement from the prototype, see them pass, commit.
+- [x] Implement from the prototype, see them pass, commit.
 
 ## Task 3: the kind "cloudy"
 
@@ -116,9 +116,12 @@ and 6.9 km, or a minimum below -1.36 K. The dry bubble has 14.5396 m/s.
 -0.6 K, top at 8.4 ± 0.2 km, mass and water to round-off. Two differences are known: the lid here is a pressure and not a wall, and the
 saturation curve is that of the constants, not Bolton's.
 
-- [ ] Write the case (a test of its state: saturated, water per dry air 0.020, uniform entropy per dry air to 1e-3 J/kg/K, pressure of
+- [x] Write the case (a test of its state: saturated, water per dry air 0.020, uniform entropy per dry air to 1e-3 J/kg/K, pressure of
   the layers equal along rows) and the gate, marked `slow` and `gate`; run it once; record the numbers whatever they are. If a bar is
   missed, find out why before touching any bar. Commit.
+
+**Result, first run, bars untouched:** w -9.991 to 15.731 m/s, excess -0.270 to 4.133 K, top 8357 m, energy budget -0.05 W/m2, mass and water
+to round-off; steps of 0.496 s with 4 sub-steps, `upwind5`, 9 minutes.
 
 ## Task 5: page and what stays open
 

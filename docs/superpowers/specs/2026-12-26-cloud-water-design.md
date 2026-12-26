@@ -148,8 +148,17 @@ a coarser bubble of 400 m and 6 minutes (`energy.py`) the air gains 0.39 W/m² w
 with half of that, and −0.001 with explicit sound and steps of 0.19 s. With condensation held over 20 s it gains as much there, 0.43.
 In the bubble of the table above it does not: straight to saturation gains 1.06 W/m² (0.51 with half the step), held condensation loses
 0.12. So the flow that this condensation makes can cost the dycore's step more. The gain halves with the length of a sub-step and comes
-late, with the strong updraft. Its cause is open (issue 125). Until it is understood, runs
-for training data watch the energy budget at their own spacing and step.
+late, with the strong updraft.
+
+The cause (issue 125, found by the session that reviewed the dycore part) is the order inside a sub-step, not the condensation. A sub-step
+pushes the winds with the old pressure and then moves mass with the new winds. Such a step keeps not the energy but the energy plus half a
+sub-step times the work of the pressure force on the horizontal winds. Condensation at once keeps the energy but makes that work jump, and
+what each jump adds stays behind. In the 400 m bubble with `off_centring=0` this predicts 0.44 W/m² of the 0.49 gained, with nothing fitted
+(`shadow.py`). Condensation held over 20 s gains 0.47 there for another reason: the split takes 0.09, and holding the source over the step
+adds 0.55 (`held.py`). So the two agree at 400 m by accident. Not tested: the 200 m bubble with its 1.06 W/m². Half the push of the winds
+before the rest of the sub-step and half after it leaves 0.03 of the 0.49 (`strang.py`, a prototype whose stability is not shown); it would
+change every run with sub-steps, so it is not part of this work. Until then, runs for training data watch the energy budget at their own
+spacing and step.
 
 ## What a user sees
 
