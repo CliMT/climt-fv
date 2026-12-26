@@ -14,7 +14,8 @@ stage's sub-steps.
   the ground under the limiter "monotone". Printed on 26 December 2026: `ends.txt`. Run it from the root of the repository.
 - `tapered_ends.py rough ...|smooth|sphere [levels]`: a fourth treatment, end layers whose slope is kept in smooth profiles only,
   beside the others. Printed on 26 December 2026: `tapered_ends.txt`. `sphere` needs `sphere_ends.py`, which comes with the
-  tracers on the spheres. Run it from the root of the repository.
+  tracers on the spheres. Run it from the root of the repository. The library has had "tapered 2" as `tracer_levels` since then;
+  the script's "constant" was the `tracer_levels` of commit 461abb8, so run it there.
 - `review.py where|twin|sum|jax`: checks from the review of the box: where the ratio passes 1, a tracer equal to the vapour,
   sums of tags, gradients and "no tracers" in JAX. Its output was not kept; the design quotes what it uses.
 

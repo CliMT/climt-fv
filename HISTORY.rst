@@ -24,6 +24,11 @@ Unreleased
 * **Added** — ``climt_fv.dycore.config.level_value(constant_ends=True)``, which
   takes the layers beside the lid and the ground as constant, and
   ``tracer_levels``, which does so under the limiter "monotone";
+  and ``check_options``. No model carries tracers yet.
+* **Added** — ``climt_fv.dycore.config.level_value(tapered_ends=True)``, which
+  keeps the slope of the layers beside the lid and the ground only as far as
+  the profile goes on beside them, and ``tracer_levels``, which does so under
+  the limiter "monotone";
   ``climt_fv.dycore.state.per_dry_air``.
 * **Fixed** — the gradient of ``climt_fv.positivity.renormalise_outflow`` is
   finite where a cell would lose less than about 1e-154. Nothing leaves a cell
