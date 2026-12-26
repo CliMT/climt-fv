@@ -51,6 +51,9 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
     From a cell that is short and would lose less than 1e-150, nothing
     leaves: the gradient of the ratio would not be finite there.
 
+    What stays can be below 0 by rounding, by about 1e-16 of what the cell
+    held. Pass ``(1 - 1e-14) * tracer_mass`` where not even that may happen.
+
     It triggers on uniform q whenever a cell's total outgoing Courant number
     exceeds 1. The update stays positive and conservative there, but accuracy
     in smooth flow drops for c > 1."""

@@ -73,13 +73,14 @@ def uniform(model, steps=5, limiter="monotone", positive=False):
 
 
 def conserved(model, steps=10, limiter="monotone", positive=False):
-    """The total of every tracer is kept."""
+    """The total of every tracer is kept, also where the cut has most to do: without a limiter."""
     start = with_tracers(model, ratios(model))
-    end = run(model, start, steps, limiter, positive)
-    assert np.shape(end.tracers) == np.shape(start.tracers)
-    assert np.any(np.asarray(end.tracers) != np.asarray(start.tracers)), "nothing moved, so this proves nothing"
-    for before, after in zip(start.tracers, end.tracers):
-        np.testing.assert_allclose((after * model.area).sum(), (before * model.area).sum(), rtol=TOLERANCE)
+    for name, cut in {(limiter, positive), (None, True)}:
+        end = run(model, start, steps, name, cut)
+        assert np.shape(end.tracers) == np.shape(start.tracers)
+        assert np.any(np.asarray(end.tracers) != np.asarray(start.tracers)), "nothing moved, so this proves nothing"
+        for before, after in zip(start.tracers, end.tracers):
+            np.testing.assert_allclose((after * model.area).sum(), (before * model.area).sum(), rtol=TOLERANCE)
 
 
 def air_unchanged(model, steps=5, positive=True):
@@ -130,11 +131,16 @@ def limited(model, steps=30):
 
 
 def bad_value(model, run_model):
-    """``run_model(state)``, the model's own ``run``, stops at a NaN in one of several tracers and names the tracers."""
+    """``run_model(state)``, the model's own ``run`` over a few steps, stops at a NaN in one of several tracers and
+    names the tracers: at step 0 if it is there from the start, and later if the tracers overflow on the way."""
     ratio = ratios(model)
     ratio[1].flat[3] = np.nan
-    with pytest.raises(FloatingPointError, match="tracer"):
+    with pytest.raises(FloatingPointError, match="step 0.*tracer"):
         run_model(with_tracers(model, ratio))
+    huge = np.where(ratios(model) > .5, 1.7e308, -1.7e308)
+    air = model.air(model.state)
+    with np.errstate(over="ignore", invalid="ignore"), pytest.raises(FloatingPointError, match="step [1-9].*tracer"):
+        run_model(model.state._replace(tracers=namespace(air).asarray(huge)))
 
 
 # ------------------------------------------------------------------ the promises about JAX
@@ -160,7 +166,8 @@ def numpy_is_jax(model, steps=5, limiter="monotone", positive=True, compiled=Non
 
 def gradient(model, limiter="monotone"):
     """The gradient by the tracers is finite with the cut on, everything else being NumPy: for sharp edges, for zeros
-    everywhere, and for amounts so small that their squares underflow."""
+    everywhere, and for amounts so small that their squares underflow. Along a random direction it is what a difference
+    gives, for a ratio far from 0."""
     import jax
     import jax.numpy as jnp
 
@@ -173,3 +180,7 @@ def gradient(model, limiter="monotone"):
     by_tracers = jax.jit(jax.grad(total))
     for ratio in (sharp, 0 * sharp, 1e-300 * sharp, sharp + 1e-300):
         assert jnp.all(jnp.isfinite(by_tracers(jnp.asarray(ratio * air))))
+    rng = np.random.default_rng(6)
+    amounts, along = (.5 + .1 * rng.random(sharp.shape)) * air, rng.standard_normal(sharp.shape) * air
+    difference = (total(amounts + 1e-7 * along) - total(amounts - 1e-7 * along)) / 2e-7
+    np.testing.assert_allclose((by_tracers(jnp.asarray(amounts)) * along).sum(), difference, rtol=1e-5)

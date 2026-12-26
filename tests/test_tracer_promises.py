@@ -34,6 +34,12 @@ def other_mass(state, limiter, positive):
     return step(state, limiter, positive, face_mass=lambda m: m)
 
 
+def filled_up(state, limiter, positive):
+    """Raises what is below 0 instead of cutting what leaves."""
+    new = step(state, limiter, False)
+    return new if tracers.none(new.tracers) or not positive else new._replace(tracers=np.maximum(new.tracers, 0))
+
+
 def heavy(state, limiter, positive):
     new = step(state, limiter, positive)
     return new if tracers.none(new.tracers) else new._replace(mass=new.mass + 1e-15 * new.tracers.sum(axis=0))
@@ -53,7 +59,8 @@ def unlimited(state, limiter, positive):
 
 
 @pytest.mark.parametrize("broken, check", ((other_mass, promise.uniform), (forgotten, promise.conserved),
-                                           (lost, promise.conserved), (heavy, promise.air_unchanged),
+                                           (lost, promise.conserved),
+                                           (filled_up, promise.conserved), (heavy, promise.air_unchanged),
                                            (mixed_up, promise.alone), (uncut, promise.never_negative),
                                            (unlimited, promise.limited)))
 def test_a_toy_that_breaks_a_promise_is_found(broken, check):
@@ -63,7 +70,7 @@ def test_a_toy_that_breaks_a_promise_is_found(broken, check):
 
 def test_a_nan_is_found_only_by_a_run_that_looks():
     def careful(state):
-        for n in range(3):
+        for n in range(4):
             if not tracers.finite(state.tracers):
                 raise FloatingPointError(f"step {n}: a tracer is not finite (t = {n * DT})")
             state = step(state, None, False)
@@ -71,6 +78,15 @@ def test_a_nan_is_found_only_by_a_run_that_looks():
     promise.bad_value(toy(), careful)
     with pytest.raises(pytest.fail.Exception):
         promise.bad_value(toy(), lambda state: step(state, None, False))
+
+    def early(state):
+        if not tracers.finite(state.tracers):
+            raise FloatingPointError("step 0: a tracer is not finite")
+        for _ in range(3):
+            state = step(state, None, False)
+
+    with pytest.raises(pytest.fail.Exception):
+        promise.bad_value(toy(), early)
 
 
 def test_the_sharp_ratios_are_what_the_promises_need():
