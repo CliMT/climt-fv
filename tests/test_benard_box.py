@@ -104,7 +104,7 @@ def test_mass_and_water_over_a_run(kind, surface):
         assert not np.allclose(after.slab.water, state.slab.water, rtol=0, atol=1e-6)
 
 
-@pytest.mark.parametrize("kind,surface", [(kind, "slab") for kind in KINDS] + [("dry", "plates")])
+@pytest.mark.parametrize("kind,surface", [(kind, "slab") for kind in KINDS] + [("full", "fixed"), ("dry", "plates")])
 def test_the_energy_not_accounted_for_is_small_and_shrinks_with_the_step(kind, surface):
     """Third order in dt: a term missing from the budget would not shrink."""
     params = STRONG._replace(viscosity=10., prandtl=.7, t_lid=230.)
