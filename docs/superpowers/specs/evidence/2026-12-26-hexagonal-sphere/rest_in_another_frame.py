@@ -61,8 +61,8 @@ def rates(h, U, corners, ahead, hours):
     return -G.div(F) / G.area, dU
 
 
-print(f"level {level}, {G.n_cells} cells, wind {W:.0f} m/s, waves {c:.0f} m/s, step {dt:.0f} s; noise over its first size, "
-      "six times evenly over the run")
+print(f"level {level}, {G.n_cells} cells, wind {W:.0f} m/s, waves {c:.0f} m/s, step {dt:.0f} s; noise over its "
+      "first size, six times evenly over the run")
 for corners, ahead, hours in ((0, 0, 0), (.25, 0, 0), (.375, 0, 0), (.5, 0, 0), (.625, 0, 0), (0, 0, 6), (.375, 0, 6),
                               (.375, .5, 6)):
     states, sizes, t0 = [(np.full(G.n_cells, c * c / g), U0 + s * noise) for s in (0, 1)], [], time.time()
