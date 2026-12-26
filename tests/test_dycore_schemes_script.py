@@ -41,12 +41,24 @@ def test_a_quick_run_scores_its_case(script, case):
     assert "failed" not in line and line["steps"] > 1 and line["dt"] > 0
 
 
-def test_the_scheme_and_the_limiters_are_used(script):
-    pair = ("colella_sekora", "monotone")
-    default, scheme, limited = (script.quick("bubble", *options)["scores"] for options in (
-        ("upwind3", None), ("upwind5", None), ("upwind3", pair)))
+def test_the_scheme_and_the_limiters_are_used(script, monkeypatch):
+    """The quick bubble with a patch of moister air: in the uniform water of the case itself a limiter has nothing to
+    do. Measured, smallest water less that around the patch: -1.0e-5 kg/kg without a limiter, -3e-17 with "monotone"
+    on water, -4.5e-13 with the two names exchanged."""
+    *settings, start, duration = script.CASES["bubble"]
+
+    def patchy():
+        config, planet, column, state = start()
+        q = np.full(config.shape, script.HUMIDITY)
+        q[4:9, :, 8:12] += 1e-4
+        return config, planet, column, state._replace(water=(state.mass * q, state.water[1]))
+
+    monkeypatch.setitem(script.CASES, "bubble", (*settings, patchy, duration))
+    default, scheme, limited = (script.score("bubble", *options, quick=True)["scores"] for options in (
+        ("upwind3", None), ("upwind5", None), ("upwind3", ("colella_sekora", "monotone"))))
     assert scheme["warmest"] != default["warmest"] and limited["warmest"] != default["warmest"]
-    assert limited["water_below"] != default["water_below"]
+    assert default["water_below"] < -1e-6
+    assert limited["water_below"] > -1e-14
 
 
 def test_a_run_that_fails_is_a_result(script, monkeypatch):
