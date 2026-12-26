@@ -13,6 +13,9 @@ Unreleased
   the same results as before. Code that unpacks a ``DycoreState``, ``Sources``
   or ``Totals`` into a fixed number of names must take one more, or read the
   fields by name.
+* **Added** — passive tracers in the compressible Bénard box:
+  ``BoxState.air.tracers``, with the options of ``BoxConfig.dycore``. Rain
+  leaves them behind.
 * **Added** — ``after_stage`` of ``climt_fv.integrate.ws_rk3``: a function that
   runs at the end of each stage, with the stage's flux and length, and may
   change its result. Without it nothing changes.
