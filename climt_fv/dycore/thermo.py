@@ -2,8 +2,8 @@
 
 Dry air and vapour are ideal gases with constant heat capacities; the condensate has a heat capacity, no volume and
 no gas constant, and is part of the mass. ``mass`` is the mass of everything per layer and unit area (kg/m2), and
-``water`` the masses of water in it: ``()`` dry, ``(vapour,)`` or ``(vapour, condensate)``. ``planet`` is a
-:class:`climt_fv.planet.Planet`.
+``water`` the masses of water in it: ``()`` dry, ``(vapour,)`` or ``(vapour, *condensates)``. All condensates are the
+same liquid, so only their sum counts here. ``planet`` is a :class:`climt_fv.planet.Planet`.
 
 The energy variable is sigma = cp ln(T/t_ref) - R ln(p/p_ref), J/kg/K: the entropy without the mixing terms and
 the constants.
@@ -36,9 +36,8 @@ def _more_than_dry(water, planet):
 
 def mixture(mass, water, planet):
     """(R, cp) of the layers, J/kg/K."""
-    if len(water) > 2:
-        raise ValueError(f"got {len(water)} waters, but water must be (), (vapour,) or (vapour, condensate)")
-    q, r_c = [w / mass for w in water] + [0 * mass] * (2 - len(water))
+    q = water[0] / mass if water else 0 * mass
+    r_c = sum((w / mass for w in water[1:]), 0 * mass)
     dry = 1 - q - r_c
     return (dry * planet.r_dry + q * planet.r_vap,
             dry * planet.cp_dry + q * planet.cp_vap + r_c * planet.cp_cond)
@@ -93,6 +92,25 @@ def balanced_temperature(mass, entropy, water, p, planet):
 def latent_heat(T, planet):
     """Latent heat of condensation at T, J/kg: it varies as the heat capacities require."""
     return planet.latent_ref + (planet.cp_vap - planet.cp_cond) * (T - planet.t_ref)
+
+
+def temperature_after(amount, mass, water, T, fixed_pressure, planet, *, slope=False):
+    """The temperature (K) of the layers, now at ``T``, once ``amount`` (kg/m2) of their vapour has become condensate;
+    with ``slope`` also its derivative by ``amount``. Below 0 ``amount`` is condensate that evaporates.
+
+    The layers keep their enthalpy and pressure if ``fixed_pressure``, else their internal energy and volume. Condensate
+    has the enthalpy cp_cond T less a constant, the latent heat continued to 0 K, so no iteration is needed.
+    """
+    R, cp = mixture(mass, water, planet)
+    capacity, of_vapour = mass * cp, planet.cp_vap
+    if not fixed_pressure:
+        capacity, of_vapour = capacity - mass * R, of_vapour - planet.r_vap
+    latent = latent_heat(0., planet)
+    change = planet.cp_cond - of_vapour
+    warm = (capacity * T + latent * amount) / (capacity + change * amount)
+    if not slope:
+        return warm
+    return warm, (latent - change * warm) / (capacity + change * amount)
 
 
 def enthalpies(T, planet):

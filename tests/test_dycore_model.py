@@ -417,16 +417,13 @@ def test_every_field_of_the_state_must_have_its_shape(name, hydrostatic):
             call()
 
 
-def test_shares_and_waters_the_dycore_cannot_use_are_refused():
+def test_shares_the_dycore_cannot_use_are_refused():
     config = DycoreConfig((5, 6, 5), 2e3)
     state, column = rough_state(config, PLANET, 2)
     for shares in (np.full(5, .2), .2, np.full((4, 1, 1), .25)):       # the first two broadcast along x
         for call in calls(state, config, column._replace(shares=shares)):
             with pytest.raises(ValueError, match=r"shares.*\(5, 1, 1\).*\[:, None, None\]"):
                 call()
-    for call in calls(state._replace(water=(*state.water, state.water[0])), config, column):
-        with pytest.raises(ValueError, match="3 waters.*vapour, condensate"):
-            call()
 
 
 def test_snapshots_and_totals():

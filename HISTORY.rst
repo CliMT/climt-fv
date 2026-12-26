@@ -5,6 +5,17 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.dycore.sources.condensed``: the state after an amount
+  of vapour has condensed at once, or condensate evaporated, with the energy of
+  every layer kept whatever the amount; ``thermo.temperature_after``.
+* **Added** — several condensates in ``climt_fv.dycore`` and its sphere: a
+  state's water may be ``(vapour, *condensates)``, such as (vapour, cloud,
+  rain), where before it held two waters at most. All are the same liquid, so
+  the air sees their sum. ``sources.condensation(into=)`` and
+  ``sources.falling(which=)`` say which condensate forms or falls, and must
+  with more than one; ``sources.conversion`` turns one water into another;
+  ``thermo.per_water``. Runs with up to two waters give the same results as
+  before, bit for bit.
 * **Added** — passive tracers in ``climt_fv.dycore``, any number of them, with
   and without acoustic sub-steps: ``DycoreState.tracers`` (amounts per area in
   one array, by default none), ``Sources.tracers``, ``Totals.tracers``,

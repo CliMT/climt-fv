@@ -18,7 +18,7 @@ class Slopes(NamedTuple):
 
     mass: object    # at fixed entropy, water and z: kinetic + potential + g_dry, J/kg
     entropy: object  # temperature, K
-    water: tuple    # (g_vapour - g_dry, g_condensate - g_dry) as far as the state carries water, J/kg
+    water: tuple    # g_vapour - g_dry for the first water, g_condensate - g_dry for each other one, J/kg
     z: object       # on the nz + 1 interfaces, Pa; the last is the ground pressure
 
 

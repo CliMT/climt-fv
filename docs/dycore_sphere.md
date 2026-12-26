@@ -34,7 +34,7 @@ assert T[-1, 6].mean() > T[-1, 0].mean() + 2            # the tropics are warmer
 
 - **On JAX,** give `run` a state of JAX arrays: `jax.tree.map(jnp.asarray, state)`.
 - **Your own state** comes from `from_winds(mass, u, v, T, water, config, planet, column)`. Arrays are (level, row, column), level 0 at the top and row 0 in the south. All is at `latitudes` × `longitudes`, but u is half a cell further west and v
-  on the `latitude_edges`. `water` is `()`, `(vapour,)` or `(vapour, condensate)`, in kg/m².
+  on the `latitude_edges`. `water` is `()`, `(vapour,)` or `(vapour, *condensates)`, in kg/m².
 - **`SphereColumn`** holds the pressure at the lid, each layer's share of a change of the column's mass (δB of hybrid levels) and the height of the ground.
 - **A forcing** is a function `(state, dt, config, planet, column) → state` that acts after each step. Processes that bring rates of mass and energy, the box's `Sources`, are not connected to the sphere yet.
 - **The other cases** are `baroclinic_wave`, `mountain` and `tropical_cyclone`; the last one runs with `climt_fv.dycore.cases.simple_physics.forcing()`.

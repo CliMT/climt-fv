@@ -128,7 +128,7 @@ class SphereState(NamedTuple):
     angular_momentum: Any   # mass of a u-cell times R (u + Omega R), on the west faces, kg/s
     v: Any                  # on the row edges between the poles, (levels, rows - 1, columns), m/s
     entropy: Any            # mass x sigma, J/K/m2
-    water: tuple = ()       # (), (vapour,) or (vapour, condensate), kg/m2
+    water: tuple = ()       # (), (vapour,) or (vapour, *condensates), kg/m2
 
 
 class Air(NamedTuple):
@@ -174,9 +174,6 @@ def _check_shapes(config, column=None, **fields):
 
 
 def _check(state, config, column=None):
-    if len(state.water) > 2:
-        raise ValueError(f"the state has {len(state.water)} waters, but its water must be (), (vapour,) or (vapour, "
-                         "condensate): leave the others out")
     _check_shapes(config, column, **dict(zip(state._fields[:4], state)),
                   **{f"water[{n}]": water for n, water in enumerate(state.water)})
 

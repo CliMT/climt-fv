@@ -19,7 +19,7 @@ class DycoreState(NamedTuple):
     wind: tuple     # one array per lattice direction: on the face behind the cell, positive ahead, m/s
     mass: object
     entropy: object
-    water: tuple    # () dry, (vapour,) or (vapour, condensate)
+    water: tuple    # () dry, (vapour,) or (vapour, *condensates), such as (vapour, cloud, rain)
     z: object       # heights of the nz + 1 interfaces, the last one the ground, m
     w: object       # on interfaces 0 ... nz - 1, positive up, m/s; 0 at the ground
     tracers: object = ()    # mass x mixing ratio of n passive tracers, (n, nz, ny, nx); () without

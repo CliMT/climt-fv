@@ -4,7 +4,7 @@ import numpy as np
 
 from climt_fv import angular_momentum as am
 from climt_fv.dycore.sphere import SphereColumn, SphereConfig, air, from_winds, rows_of, winds
-from climt_fv.dycore.thermo import gibbs
+from climt_fv.dycore.thermo import gibbs, per_water
 from climt_fv.planet import Planet
 
 PLANET = Planet.earth()
@@ -38,5 +38,5 @@ def energy_rate(state, rates, config, column):
     g_dry, *g_water = gibbs(at.T, at.p, PLANET)
     parts = [u * d_mu, -.5 * u**2 * am.u_mass(dM), M_v * v * rates.v, .5 * v**2 * am.v_mass(dM),
              (PLANET.g0 * .5 * (at.z[1:] + at.z[:-1]) + g_dry) * dM, at.T * rates.entropy * rows.area]
-    parts += [(g - g_dry) * w * rows.area for g, w in zip(g_water, rates.water)]
+    parts += [(g - g_dry) * w * rows.area for g, w in zip(per_water(*g_water, rates.water), rates.water, strict=True)]
     return sum(p.sum() for p in parts), sum(abs(p).sum() for p in parts)
