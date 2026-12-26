@@ -1,10 +1,14 @@
-"""Boussinesq convection between plates in a doubly periodic box, on a C grid.
+"""Rayleigh-Bénard convection in a doubly periodic box: a Boussinesq model and a compressible one.
 
-Arrays end in (z, y, x), level 0 at the bottom, and the depth between the plates is 1. u and v sit on the western and
-southern faces, shape (nz, ny, nx); w sits on the nz + 1 levels between cells, both plates included, and is 0 on them.
+The Boussinesq model is between plates, on a C grid: arrays end in (z, y, x), level 0 at the bottom, and the depth
+between the plates is 1. u and v sit on the western and southern faces, shape (nz, ny, nx); w sits on the nz + 1
+levels between cells, both plates included, and is 0 on them.
+
+The compressible box of ``box``, with ``BoxParams``, is on the dycore, with level 0 at the top; ``entropy`` has its
+entropy budget.
 """
 
-from climt_fv.benard import cases
+from climt_fv.benard import box, cases, entropy
 from climt_fv.benard.boussinesq import (
     BoussinesqLedger,
     BoussinesqParams,
@@ -19,6 +23,7 @@ from climt_fv.benard.boussinesq import (
     tendency,
 )
 from climt_fv.benard.config import BoussinesqConfig
+from climt_fv.benard.physics import BoxParams
 from climt_fv.benard.pressure import divergence, project
 
 __all__ = [
@@ -26,9 +31,12 @@ __all__ = [
     "BoussinesqLedger",
     "BoussinesqParams",
     "BoussinesqState",
+    "BoxParams",
+    "box",
     "budget",
     "cases",
     "divergence",
+    "entropy",
     "kinetic_energy",
     "max_stable_dt",
     "potential_energy",
