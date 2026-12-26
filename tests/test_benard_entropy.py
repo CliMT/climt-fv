@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 
 from climt_fv.benard import box, entropy
-from climt_fv.benard.physics import air_planet, physics, saturation_pressure, slab_at, slab_temperature
+from climt_fv.benard.physics import _KINDS, _Kind, air_planet, saturation_pressure, slab_at, slab_temperature
 from climt_fv.dycore import ahead, balanced_heights, behind, energy, sources, tendency, thermo
-from tests.benard_box_helpers import KINDS, LATTICES, PARAMS, diagnostics, make, start
+from tests.benard_box_helpers import KINDS, LATTICES, PARAMS, cloud_of, diagnostics, make, physics, start
 
 # Plates need a viscosity and the lid's temperature; the others do not read them.
 ROUGH = PARAMS._replace(viscosity=10., prandtl=.7, t_lid=230.)
@@ -30,7 +30,7 @@ def rough(kind, lattice="squares", hydrostatic=False, surface="slab", *, rest=Fa
         air = air._replace(z=z, w=0 * air.w)
     T = 300. + 5. * np.random.default_rng(1).uniform(-1, 1, air.mass.shape[1:])
     slab = slab_at(T, np.full_like(T, 0. if kind == "dry" else 100.), kind, ROUGH)
-    config = box.BoxConfig(dycore, kind=kind, surface=surface, entropy=True)
+    config = box.BoxConfig(dycore, kind=kind, surface=surface, entropy=True, cloud=cloud_of(kind))
     return box.BoxState(air, slab, box.zero_ledger(config)), config, column
 
 
@@ -99,7 +99,7 @@ def test_total_has_its_slopes_also_where_vapour_is_negative():
             field[cell] += sign * delta
             water = [field if name == i else w for i, w in enumerate(air.water)]
             changed = air._replace(mass=field if name == "mass" else air.mass, water=tuple(water))
-            return entropy.total(changed, ROUGH) * air.mass[0].size
+            return entropy.total(changed, ROUGH, "full") * air.mass[0].size
 
         for name, slope in (("mass", X_mass), (0, X_water[0]), (1, X_water[1])):
             difference = (moved(name, 1) - moved(name, -1)) / (2 * delta)
@@ -116,8 +116,8 @@ def test_total_has_the_slopes_it_is_built_from(kind):
         if name == "water":
             water = list(air.water)
             water[index] = water[index] + delta
-            return entropy.total(air._replace(water=tuple(water)), ROUGH)
-        return entropy.total(air._replace(**{name: getattr(air, name) + delta}), ROUGH)
+            return entropy.total(air._replace(water=tuple(water)), ROUGH, kind)
+        return entropy.total(air._replace(**{name: getattr(air, name) + delta}), ROUGH, kind)
 
     fields = [("mass", 0, X_mass), ("entropy", 0, np.ones_like(X_mass)),
               *(("water", i, x) for i, x in enumerate(X_water))]
@@ -247,9 +247,23 @@ def test_dilute_is_refused():
     with pytest.raises(ValueError, match="dilute"):
         entropy.terms(state, config, PARAMS, column, 1.)
     with pytest.raises(ValueError, match="dilute"):
-        entropy.total(state.air, PARAMS)
+        entropy.total(state.air, PARAMS, "dilute")
     with pytest.raises(ValueError, match="dilute"):
         box.BoxConfig(config.dycore, kind="dilute", entropy=True)
+
+
+def test_total_refuses_air_that_is_not_of_the_kind():
+    with pytest.raises(ValueError, match='kind="full" needs .* waters'):
+        entropy.total(start("dilute")[2].air, PARAMS, "full")
+
+
+def test_vapour_alone_has_an_entropy_if_it_weighs(monkeypatch):
+    """One water does not mean dilute air: the kind says so."""
+    monkeypatch.setitem(_KINDS, "vapour alone", _Kind(("vapour",), True, True))
+    air = rough("full")[0].air
+    dry_of_rain = air._replace(water=(air.water[0], 0 * air.mass))
+    assert (entropy.total(air._replace(water=air.water[:1]), ROUGH, "vapour alone")
+            == pytest.approx(entropy.total(dry_of_rain, ROUGH, "full"), rel=1e-15))
 
 
 @pytest.mark.parametrize("kind,other", [(a, b) for a in KINDS for b in KINDS if a != b])
@@ -305,7 +319,7 @@ def test_air_without_water_has_a_finite_entropy(name, vapour):
     air = air._replace(water=water)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert np.isfinite(entropy.total(air, ROUGH))
+        assert np.isfinite(entropy.total(air, ROUGH, "full"))
         X_mass, X_water = entropy._slopes(air, ROUGH)
     assert all(np.all(np.isfinite(x)) for x in (X_mass, *X_water))
 
@@ -367,7 +381,7 @@ def test_the_entropy_not_accounted_for_is_small_and_shrinks_with_the_step(kind):
         gaps.append(box.budget(state, after, config, STRONG, column, time)["entropy"])
     ledger = after.ledger.entropy
     size = size_of(ledger.exchange, ledger.production) / time
-    change = (entropy.total(after.air, STRONG) - entropy.total(state.air, STRONG)) / time
+    change = (entropy.total(after.air, STRONG, config.kind) - entropy.total(state.air, STRONG, config.kind)) / time
     np.testing.assert_allclose(gaps[1], change - (total_of(ledger.exchange) + total_of(ledger.production)) / time,
                                rtol=1e-8)
     assert abs(gaps[1]) < .6 * abs(gaps[0])
@@ -400,5 +414,5 @@ def test_the_gradient_of_the_entropy_is_finite_without_vapour_or_rain(vapour):
 
     air = rough("full")[0].air
     air = on_jax(air._replace(water=(vapour * air.mass, 0 * air.mass)))
-    gradient = jax.grad(lambda a: entropy.total(a, ROUGH))(air)
+    gradient = jax.grad(lambda a: entropy.total(a, ROUGH, "full"))(air)
     assert all(np.all(np.isfinite(g)) for g in (gradient.mass, gradient.entropy, *gradient.water))

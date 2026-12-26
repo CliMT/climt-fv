@@ -263,14 +263,22 @@ Unreleased
   plates, where they are unstable with conduction and viscosity.
 * **Added** — ``climt_fv.benard.physics``, the processes in the air of the
   compressible Bénard box: ``BoxParams``, ``air_planet``,
-  ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and
-  ``evaporation_rate``, and ``in_air``, which gives the sources of radiation,
-  condensation, evaporating and falling rain. Its fitted constants are
+  ``saturation_pressure``, ``saturation`` and ``in_air``, which gives the
+  sources of radiation, condensation, evaporating and falling rain.
+* **Added** — ``climt_fv.benard.Cloud``, the physics of cloud and rain as an
+  argument of the compressible Bénard box: functions that return amounts and
+  speeds, given as ``BoxConfig.cloud`` with their parameters in
+  ``BoxParams.cloud``. "Full" air needs one. ``climt_fv.benard.earth_rain`` has
+  rain on Earth, which the cases take by default: ``EARTH``, ``EarthRain``,
+  ``parameters``, ``rates``, ``fall_speed`` and ``evaporation_rate``, with the
+  fitted constants
   ``FALL_SPEED``, ``FALL_CONTENT``, ``FALL_DENSITY``, ``MIN_CONTENT``,
   ``EVAPORATION``, ``EVAPORATION_CONTENT``, ``EVAPORATION_DENSITY``,
   ``DROP_LATENT_HEAT``, ``DROP_CONDUCTIVITY``, ``FULLER``,
   ``FULLER_EXPONENT``, ``FULLER_VOLUMES``, ``FULLER_MOLAR_MASSES`` and
   ``FULLER_PRESSURE``.
+* **Added** — ``climt_fv.driver.run(health_takes_inputs=True)``, for a health
+  check that needs the parameters and the configuration of the run.
 * **Added** — the ground below ``climt_fv.benard.physics``: ``Slab`` with
   ``slab_at`` and ``slab_temperature``, and ``physics``, which adds sensible
   heat, friction and evaporation over a slab, a fixed ground or (dry air only)

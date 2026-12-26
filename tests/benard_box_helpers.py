@@ -2,7 +2,8 @@
 
 import numpy as np
 
-from climt_fv.benard import box
+from climt_fv.benard import box, earth_rain
+from climt_fv.benard import physics as box_physics
 from climt_fv.benard.physics import BoxParams, air_planet, saturation_pressure, slab_at
 from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet, balanced_heights, thermo
 from tests.dycore_helpers import rough_state
@@ -13,6 +14,23 @@ LATTICES = ("squares", "hexagons")
 SPECIES = {"dry": 0, "dilute": 1, "full": 2}
 PARAMS = BoxParams(Planet.earth(), e_ref=3533., exchange=.01, tau=20., t_rad=200., tau_rad=40 * 86400.,
                    slab_heat=1e6, t_ground=300.)
+PARAMS = PARAMS._replace(cloud=earth_rain.parameters(PARAMS))
+
+
+def cloud_of(kind):
+    """Earth's rain for "full" air, None for the others."""
+    return earth_rain.EARTH if kind == "full" else None
+
+
+def in_air(state, kind, config, params):
+    """``physics.in_air`` with Earth's rain, whose parameters are those of ``params``."""
+    return box_physics.in_air(state, kind, config, params._replace(cloud=earth_rain.parameters(params)), cloud_of(kind))
+
+
+def physics(air, slab, dt, kind, surface, config, params):
+    """``physics.physics`` with Earth's rain, whose parameters are those of ``params``."""
+    params = params._replace(cloud=earth_rain.parameters(params))
+    return box_physics.physics(air, slab, dt, kind, surface, config, params, cloud_of(kind))
 
 
 def make(kind, lattice="squares", hydrostatic=False, params=PARAMS):
@@ -36,7 +54,7 @@ def start(kind, shape=(8, 6, 6), spacing=1000., params=PARAMS, *, surface="slab"
     ``wind`` (m/s), ``rain`` (mass fraction, up to) in "full" air, and the slab at ``t_ground``; a ``BoxConfig``."""
     planet = air_planet(kind, params.planet)
     dycore_config = DycoreConfig(shape, spacing, hydrostatic=hydrostatic)
-    config = box.BoxConfig(dycore_config, kind=kind, surface=surface)
+    config = box.BoxConfig(dycore_config, kind=kind, surface=surface, cloud=cloud_of(kind))
     nz, ny, nx = shape
     z = np.linspace(depth, 0, nz + 1)
     fine = np.linspace(0, depth, 4001)

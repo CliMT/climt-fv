@@ -4,10 +4,8 @@ slab, a fixed ground or plates below it.
 Three kinds of air: "dry"; "dilute" (vapour without weight, rain that leaves at once); "full" (vapour and rain have
 weight, rain falls and evaporates). Arrays are (level, y, x), level 0 at the top, as in the dycore.
 
-Fall speed and evaporation of rain are fits to single drops (Loftus & Wordsworth 2021) averaged over a Marshall-Palmer
-spectrum with N0 = 8e6 m^-4, from the ground to 300 hPa and 0.1 to 100 mm/h: climt's
-scripts/experiments/rain_evaporation_physics.py, fitted in docs/superpowers/specs/evidence/2026-12-23-benard-hierarchy/
-drops.py (design section 6). They are for Earth's air and water, without ice.
+How fast rain evaporates and falls is not decided here but by the :class:`Cloud` that the caller gives, which returns
+amounts and speeds. What they do to the air, its weight, energy and momentum, is.
 """
 
 from typing import Any, NamedTuple
@@ -17,28 +15,46 @@ import numpy as np
 from climt_fv import dycore
 from climt_fv.dycore import Planet, Sources, ahead, behind, namespace
 
-# V = FALL_SPEED content^FALL_CONTENT density^FALL_DENSITY, m/s; within 8 %.
-FALL_SPEED = 21.93
-FALL_CONTENT = .1911
-FALL_DENSITY = -.380
-MIN_CONTENT = 1e-9          # floor of the rain content in the fall speed, kg/m3
-# Evaporation = (1 - H) EVAPORATION content^EVAPORATION_CONTENT density^EVAPORATION_DENSITY / (F_k + F_d), kg/m3/s;
-# within 3 %.
-EVAPORATION = 4.42e3
-EVAPORATION_CONTENT = .6742
-EVAPORATION_DENSITY = .194
-# What F_k and F_d were computed with in the fit (rain_evaporation_physics.py, EARTH).
-DROP_LATENT_HEAT = 2.47e6   # J/kg
-DROP_CONDUCTIVITY = .025    # thermal conductivity of air, W/m/K
-# Diffusivity of vapour in air, Fuller et al. (1966), m2/s.
-FULLER = 1e-7
-FULLER_EXPONENT = 1.75      # of T
-FULLER_VOLUMES = (13.1, 19.7)           # diffusion volumes of vapour and air
-FULLER_MOLAR_MASSES = (18.015, 28.97)   # of vapour and air, g/mol
-FULLER_PRESSURE = 101325.   # Pa in the fit's unit of pressure, one atmosphere
 _SURFACES = ("slab", "fixed", "plates")
-# Each kind of air and the waters it has.
-_WATERS = {"dry": (), "dilute": ("vapour",), "full": ("vapour", "rain")}
+
+
+class _Kind(NamedTuple):
+    """What the code asks about a kind of air. It never compares names, so that a new kind cannot take a wrong branch
+    unseen."""
+
+    waters: tuple           # their names, in the order of ``state.water``
+    water_weighs: bool      # water counts in the mass and carries its enthalpy, in the air and in the slab
+    lags: bool              # vapour above saturation condenses within ``BoxParams.tau``
+
+    @property
+    def dilute(self):
+        """Whether the air has vapour without weight."""
+        return bool(self.waters) and not self.water_weighs
+
+    @property
+    def rains(self):
+        """Whether rain stays in the air, where it falls and evaporates."""
+        return "rain" in self.waters
+
+
+_KINDS = {"dry": _Kind((), False, False),
+          "dilute": _Kind(("vapour",), False, True),
+          "full": _Kind(("vapour", "rain"), True, True)}
+
+
+class Cloud(NamedTuple):
+    """The physics of cloud and rain that the box is given: two functions of arrays. Hashable, so static under ``jit``.
+
+    ``rates(vapour, cloud, rain, T, p, density, params)`` returns (cloud that turns into rain, rain that evaporates,
+    both kg/m3/s, fall speed of the rain, m/s). ``vapour``, ``cloud`` and ``rain`` are contents and ``density`` is that
+    of the air, all kg/m3, T in K, p in Pa; transport can leave a content slightly below 0. ``condense`` is for a kind
+    of air with cloud, of which there is none yet: None. ``params`` is ``BoxParams.cloud``.
+
+    ``climt_fv.benard.earth_rain`` has one for rain on Earth.
+    """
+
+    condense: Any
+    rates: Any
 
 
 class BoxParams(NamedTuple):
@@ -55,6 +71,7 @@ class BoxParams(NamedTuple):
     viscosity: Any = 0.     # kg/m/s
     prandtl: Any = 1.       # Prandtl number
     t_lid: Any = 0.         # temperature of the lid, K
+    cloud: Any = ()         # parameters of the functions of ``BoxConfig.cloud``, a pytree
 
 
 class Slab(NamedTuple):
@@ -86,15 +103,27 @@ class _Layers(NamedTuple):
 
 def air_planet(kind, planet):
     """The constants the dycore gets. The saturation pressure needs those of real vapour, so it never gets these."""
-    return planet.diluted() if kind == "dilute" else planet
+    return planet.diluted() if _KINDS[kind].dilute else planet
 
 
 def _check_waters(air, kind):
     """Raise ValueError unless ``air`` has the waters of ``kind``. Reads their number only, so tracers pass."""
-    waters = _WATERS[kind]
+    waters = _KINDS[kind].waters
     if len(air.water) != len(waters):
         raise ValueError(f'kind="{kind}" needs {len(waters)} waters in state.air.water '
                          f"({', '.join(waters) or 'none'}), but the state has {len(air.water)}")
+
+
+def _check_cloud(kind, cloud):
+    """Raise ValueError unless ``cloud`` is what ``kind`` needs: a :class:`Cloud` for rain in the air, else None."""
+    if not _KINDS[kind].rains:
+        if cloud is not None:
+            raise ValueError(f'kind="{kind}" has no rain in the air, so it takes no cloud: leave cloud=None')
+    elif not callable(getattr(cloud, "rates", None)):
+        raise ValueError(f'kind="{kind}" needs cloud, a benard.Cloud whose function `rates` says how rain evaporates '
+                         "and falls, and its parameters in BoxParams.cloud; got "
+                         f"{cloud!r}. For rain on Earth take benard.earth_rain.EARTH and, for BoxParams, "
+                         "benard.earth_rain.parameters(params)")
 
 
 def _balanced(air, config, planet, column):
@@ -111,7 +140,7 @@ def saturation_pressure(T, kind, params):
     constant one if dilute."""
     planet = params.planet
     xp = namespace(T, params.e_ref, *planet)
-    slope = 0. if kind == "dilute" else planet.cp_vap - planet.cp_cond
+    slope = 0. if _KINDS[kind].dilute else planet.cp_vap - planet.cp_cond
     return params.e_ref * xp.exp((planet.latent_ref - slope * planet.t_ref) / planet.r_vap * (1 / planet.t_ref - 1 / T)
                                  + slope / planet.r_vap * xp.log(T / planet.t_ref))
 
@@ -119,7 +148,7 @@ def saturation_pressure(T, kind, params):
 def _gas_ratio(mass, water, kind, params):
     """R of the air over r_vap; dry air's R if dilute."""
     planet = params.planet
-    if kind == "dilute":
+    if _KINDS[kind].dilute:
         return planet.r_dry / planet.r_vap
     return dycore.thermo.mixture(mass, water, planet)[0] / planet.r_vap
 
@@ -134,26 +163,17 @@ def saturation(p, T, mass, water, kind, params):
     return xp.where(e_s >= p, 1., xp.minimum(_gas_ratio(mass, water, kind, params) * e_s / p, 1.))
 
 
-def fall_speed(content, density):
-    """Fall speed (m/s) of rain of ``content`` (kg/m3) in air of ``density`` (kg/m3)."""
-    xp = namespace(content, density)
-    return FALL_SPEED * xp.maximum(content, MIN_CONTENT)**FALL_CONTENT * density**FALL_DENSITY
+def _water(state, kind, name):
+    """The water ``name`` of the air, kg/m2 per layer; 0 if ``kind`` has none of that name."""
+    waters = _KINDS[kind].waters
+    return state.water[waters.index(name)] if name in waters else 0 * state.mass
 
 
-def evaporation_rate(content, density, T, p, e_s, r_vap):
-    """Evaporation (kg/m3/s per unit of 1 - H, H the relative humidity) of rain of ``content`` (kg/m3) in air of
-    ``density`` (kg/m3), temperature T (K) and pressure p (Pa); e_s is the saturation pressure (Pa)."""
-    xp = namespace(content, density, T, p, e_s)
-    volumes = sum(v**(1 / 3) for v in FULLER_VOLUMES)
-    diffusivity = (FULLER * T**FULLER_EXPONENT * sum(1 / m for m in FULLER_MOLAR_MASSES)**.5
-                   / (p / FULLER_PRESSURE * volumes**2))
-    F_k = (DROP_LATENT_HEAT / (r_vap * T) - 1) * DROP_LATENT_HEAT / (DROP_CONDUCTIVITY * T)
-    F_d = r_vap * T / (diffusivity * e_s)
-    # 0 without rain. The power has no finite slope at 0, and jax.grad takes that of both branches of a where: it is
-    # never taken of 0.
-    none = content <= 0
-    power = xp.where(none, 0., xp.where(none, 1., content)**EVAPORATION_CONTENT)
-    return EVAPORATION * power * density**EVAPORATION_DENSITY / (F_k + F_d)
+def _rates(state, kind, cloud, params, layers):
+    """What ``cloud.rates`` gives for the :class:`_Layers` of ``state``: (cloud that turns into rain, rain that
+    evaporates, both kg/m3/s, fall speed, m/s). Its only caller, so that all see the same rain."""
+    contents = (_water(state, kind, name) / layers.depth for name in ("vapour", "cloud", "rain"))
+    return cloud.rates(*contents, layers.T, layers.p, state.mass / layers.depth, params.cloud)
 
 
 def _layers(state, kind, params):
@@ -163,68 +183,79 @@ def _layers(state, kind, params):
     depth = state.z[:-1] - state.z[1:]
     p, T = dycore.thermo.pressure_temperature(mass, state.entropy, state.water, depth, planet)
     _, cp = dycore.thermo.mixture(mass, state.water, planet)
-    e = None if kind == "dry" else state.water[0] / mass * p / _gas_ratio(mass, state.water, kind, params)
+    e = None
+    if _KINDS[kind].waters:
+        e = _water(state, kind, "vapour") / mass * p / _gas_ratio(mass, state.water, kind, params)
     return _Layers(depth, p, T, cp, e)
 
 
-def in_air(state, kind, config, params):
-    """({process: Sources}, Fallen) of the processes in the air; ``config`` is a ``DycoreConfig``.
+def in_air(state, kind, config, params, cloud=None):
+    """({process: Sources}, Fallen) of the processes in the air; ``config`` is a ``DycoreConfig`` and ``cloud`` the
+    :class:`Cloud` of air with rain in it, here "full".
 
     The processes are "radiation", with water "condensation", and if "full" "rain evaporating" and "falling rain".
     ``Fallen`` is the rain that reaches the ground; dilute rain leaves at once and takes no energy or momentum. In a
     hydrostatic run the caller has balanced ``state.z``.
     """
-    return _in_air(state, kind, config, params, _layers(state, kind, params))
+    _check_cloud(kind, cloud)
+    return _in_air(state, kind, config, params, cloud, _layers(state, kind, params))
 
 
-def _in_air(state, kind, config, params, layers):
+def _in_air(state, kind, config, params, cloud, layers):
     """``in_air`` with the :class:`_Layers` of ``state``."""
     xp = namespace(state.mass, state.entropy, *state.water, state.z, *params, *params.planet)
-    planet = air_planet(kind, params.planet)
+    air = _KINDS[kind]
     mass = state.mass
-    depth, p, T, cp, e = layers
+    depth, p, T, cp, _ = layers
     none = Sources.zero(state)
     zero = xp.zeros_like(mass[0])
     fallen = dycore.sources.Fallen(zero, zero, tuple(zero for _ in state.wind))
     out = {"radiation": none._replace(energy=-mass * cp * (T - params.t_rad) / params.tau_rad)}
-    if kind == "dry":
-        return out, fallen
 
-    q_s = saturation(p, T, mass, state.water, kind, params)
-    rate = mass * xp.maximum(state.water[0] / mass - q_s, 0.) / params.tau
-    if kind == "dilute":
-        out["condensation"] = none._replace(water=(-rate,), energy=params.planet.latent_ref * rate)
-        return out, fallen._replace(mass=xp.sum(rate, axis=0))
-
-    out["condensation"] = dycore.sources.condensation(rate, state)
-    rain = state.water[1]
-    content, density = rain / depth, mass / depth
-    e_s = saturation_pressure(T, kind, params)
-    H = e / e_s
-    drops = depth * evaporation_rate(content, density, T, p, e_s, params.planet.r_vap)
-    # The deficit is at most 1, also where transport has left the vapour below 0.
-    back = xp.minimum(drops, xp.maximum(rain, 0.) / params.tau) * xp.clip(1 - H, 0., 1.)
-    out["rain evaporating"] = dycore.sources.condensation(-back, state)
-    flux = xp.maximum(rain, 0.) / depth * fall_speed(content, density)
-    flux = xp.concatenate([xp.zeros_like(flux[:1]), flux])
-    out["falling rain"], fallen = dycore.sources.falling(flux, state, config, planet)
+    if air.lags:
+        q_s = saturation(p, T, mass, state.water, kind, params)
+        rate = mass * xp.maximum(_water(state, kind, "vapour") / mass - q_s, 0.) / params.tau
+        if air.dilute:
+            out["condensation"] = none._replace(water=(-rate,), energy=params.planet.latent_ref * rate)
+            fallen = fallen._replace(mass=xp.sum(rate, axis=0))
+        else:
+            out["condensation"] = dycore.sources.condensation(rate, state)
+    if air.rains:
+        _, back, speed = _rates(state, kind, cloud, params, layers)
+        out["rain evaporating"] = dycore.sources.condensation(-depth * back, state)
+        flux = xp.maximum(_water(state, kind, "rain"), 0.) / depth * speed
+        xp = namespace(flux)                            # ``params.cloud`` may be traced where all else is NumPy
+        flux = xp.concatenate([xp.zeros_like(flux[:1]), flux])
+        out["falling rain"], fallen = dycore.sources.falling(flux, state, config, air_planet(kind, params.planet))
     return out, fallen
+
+
+def _fall_rate(state, kind, cloud, params):
+    """The largest fall speed over depth (1/s) of the rain; 0 without rain, and for air that has none."""
+    xp = namespace(state.mass, state.entropy, *state.water, state.z)
+    if not _KINDS[kind].rains:
+        # Of the state, so that under jax.vmap it is batched as the other health value is (climt_fv.driver.run).
+        return 0 * xp.sum(state.entropy)
+    layers = _layers(state, kind, params)
+    speed = _rates(state, kind, cloud, params, layers)[2]
+    xp = namespace(speed, layers.depth)
+    return xp.max(xp.where(_water(state, kind, "rain") > 0, speed / layers.depth, 0.))
 
 
 def slab_at(T, water, kind, params):
     """The :class:`Slab` at temperature ``T`` (K) holding ``water`` (kg/m2), both (ny, nx).
 
-    Only "full" counts the enthalpy of the water in the slab's energy."""
+    Water that weighs ("full") counts with its enthalpy in the slab's energy."""
     planet = params.planet
     energy = params.slab_heat * T + 0 * water
-    if kind == "full":
+    if _KINDS[kind].water_weighs:
         energy = energy + water * dycore.thermo.enthalpies(T, planet)[2]
     return Slab(energy, water)
 
 
 def slab_temperature(slab, kind, params):
     """Temperature (K) of the slab: the inverse of ``slab_at``."""
-    if kind != "full":
+    if not _KINDS[kind].water_weighs:
         return slab.energy / params.slab_heat
     planet = params.planet
     at_zero = dycore.thermo.enthalpies(0., planet)[2]
@@ -275,9 +306,9 @@ def _plates(air, layers, config, params):
     return none._replace(energy=heat), none._replace(momentum=momentum, force_w=force_w), lid_heat, ground_heat
 
 
-def physics(air, slab, dt, kind, surface, config, params):
+def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     """({process: Sources}, :class:`Ground`) of the processes in the air and at the ground; ``config`` is a
-    ``DycoreConfig``. In a hydrostatic run the caller has balanced ``air.z``.
+    ``DycoreConfig`` and ``cloud`` that of ``in_air``. In a hydrostatic run the caller has balanced ``air.z``.
 
     The processes are those of ``in_air``, "sensible heat", "friction" and, with water, "evaporation". ``surface`` is
     "slab" (transfer velocity ``exchange``, temperature of the ``slab``, which never evaporates more than its water in
@@ -288,12 +319,13 @@ def physics(air, slab, dt, kind, surface, config, params):
     """
     if surface not in _SURFACES:
         raise ValueError(f"surface must be one of {_SURFACES}, got {surface!r}")
-    if surface == "plates" and kind != "dry":
+    if surface == "plates" and _KINDS[kind].waters:
         raise ValueError(f'surface="plates" is for dry air only, got kind={kind!r}; use "slab" or "fixed"')
+    _check_cloud(kind, cloud)
     xp = namespace(air.mass, air.entropy, *air.water, air.z, *slab, dt, *params, *params.planet)
     planet = air_planet(kind, params.planet)
     layers = _layers(air, kind, params)
-    out, fallen = _in_air(air, kind, config, params, layers)
+    out, fallen = _in_air(air, kind, config, params, cloud, layers)
     zero = xp.zeros_like(air.mass[0])
 
     if surface == "plates":
@@ -310,7 +342,7 @@ def physics(air, slab, dt, kind, surface, config, params):
     none = Sources.zero(air)
     out["sensible heat"] = none._replace(energy=lowest(heat))
     out["friction"] = none._replace(momentum=dycore.sources.with_local_wind(lowest(-exchange), air, config))
-    if kind == "dry":
+    if not _KINDS[kind].waters:
         return out, Ground(-heat, zero, zero, zero, zero)
 
     deficit = saturation_pressure(T_s, kind, params) - layers.e[-1]
@@ -321,7 +353,7 @@ def physics(air, slab, dt, kind, surface, config, params):
         rate = slab.water / dt
         limit = xp.where(rate > np.finfo(float).tiny, rate * (1 - 2 * np.finfo(float).eps), 0.)
         evaporation = xp.minimum(evaporation, limit)
-    if kind == "dilute":
+    if _KINDS[kind].dilute:
         out["evaporation"] = none._replace(water=(lowest(evaporation),))
         energy = -heat - params.planet.latent_ref * evaporation
     else:
