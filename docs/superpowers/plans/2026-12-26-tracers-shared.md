@@ -23,7 +23,7 @@ the three parts that follow, each on its own branch.
 - A NumPy tracer beside JAX fluxes (`each`): the result is a JAX array, also under `jax.grad` by the flux.
 - "No tracers" as `()`, `np.zeros((0,))` and `jnp.zeros((0,))`: all accepted, and `prepared` gives `()` for each.
 - One tracer handed over without its first axis: refused, with a message that shows the shape wanted.
-- Integer or float32 tracers from the caller: float64 after `prepared`.
+- Integer or float32 NumPy tracers from the caller: float64 after `prepared`. (float32 JAX arrays are refused, as elsewhere.)
 - A NaN in one of many tracers: `finite` says so; `prepared` does not take it for a negative value.
 
 ## Task 1: the stacked array and its options
@@ -56,6 +56,11 @@ the three parts that follow, each on its own branch.
 - [ ] Tests: the value at an end interface is the mean of the end layer when the flux leaves it and unchanged when the flux
   enters it; all others are unchanged; a field and its negative are treated alike; without the option the bits are those of
   before. See them fail, implement, see them pass, commit.
+
+## Added while building: the gradient of the core's cut
+
+`positivity.renormalise_outflow`, which part 3 uses, gave gradients that are not finite where a short cell loses less than
+about 1e-154. Nothing leaves such a cell now below 1e-150; all other results keep their bits.
 
 ## Task 3: the promises
 

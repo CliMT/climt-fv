@@ -79,7 +79,9 @@ ratio c = amount/mass at that stage:
 
 If c is 1 everywhere, this is the equation of the mass, so a uniform tracer stays uniform to round-off.
 
-- **Compressible box, explicit, and the hydrostatic sphere:** inside the tendency, beside water, without the energy terms.
+- **Hydrostatic sphere:** inside the tendency, beside water, without the energy terms.
+- **Compressible box, explicit:** at the end of each stage, with the fluxes of that stage, through the hook described next. So
+  the box has one path, and the cut knows the length of the stage. `tendency` still returns the tracers' rates, uncut.
 - **Box with acoustic sub-steps:** once per stage, with the mean flux of the stage's sub-steps, the faces upwinded by that
   flux. That mean moved the mass exactly (relative error 2×10⁻¹⁶ to 4×10⁻¹⁶ in the prototype), and it costs three face values
   per tracer and step however many the sub-steps. The step splits the state into air and tracers and joins them at the end,
