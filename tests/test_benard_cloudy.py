@@ -187,6 +187,24 @@ def test_physics_cannot_take_more_than_there_is():
     assert abs(after.water[0]).max() < 1e-12 * after.mass.max() and np.isfinite(after.entropy).all()
 
 
+def test_full_air_gives_no_more_rain_than_there_is():
+    """Its evaporation, that is. The limit on dt keeps the fall within a layer, and dt has to be known."""
+    def rates_of(evaporating, speed):
+        return Cloud(None, lambda v, c, r, T, p, density, params: (0 * r, evaporating * r, speed + 0 * r))
+
+    config, _, state = cloudy()
+    air, dt = state.air._replace(water=(state.air.water[0], state.air.water[2])), .5
+    assert air.water[1].max() > 0
+    there = np.maximum(air.water[1], 0.)
+    out, _ = in_air(air, "full", config.dycore, STRONG, rates_of(1e3, 0.), dt)
+    np.testing.assert_allclose(-dt * out["rain evaporating"].water[1], there, rtol=1e-12, atol=1e-300)
+    free, _ = in_air(air, "full", config.dycore, STRONG, rates_of(1e3, 0.))
+    np.testing.assert_allclose(-free["rain evaporating"].water[1], 1e3 * there, rtol=1e-12, atol=1e-300)
+    out, fallen = in_air(air, "full", config.dycore, STRONG, rates_of(-1., -1.), dt)
+    assert all((abs(w) == 0).all() for name in ("rain evaporating", "falling rain") for w in out[name].water)
+    assert (fallen.mass == 0).all()
+
+
 def test_negative_rates_count_as_none():
     config, _, state = cloudy(Cloud(condense, lambda v, c, r, T, p, density, params: (-c, -r, -1. + 0 * r)))
     out, fallen = in_air(state.air, "cloudy", config.dycore, STRONG, config.cloud, .5)

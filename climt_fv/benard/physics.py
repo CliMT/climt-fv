@@ -64,8 +64,8 @@ class Cloud(NamedTuple):
     are kg/m2 and ``depth`` is that of the layers, m. A layer keeps its enthalpy and pressure if ``hydrostatic``, else
     its internal energy and volume; ``dycore.thermo.temperature_after`` gives its temperature for any amount.
 
-    They return amounts and speeds, never a temperature, and no budget depends on them: "cloudy" air gives no more than
-    it has, and what is below 0 but for the first result of ``condense`` counts as 0.
+    They return amounts and speeds, never a temperature, and no budget depends on them: the box gives no more cloud
+    and rain than it has, and what is below 0 counts as 0, but for the result of ``condense``.
 
     ``climt_fv.benard.earth_rain`` has one for rain on Earth.
     """
@@ -214,8 +214,9 @@ def _layers(state, kind, params):
 
 def in_air(state, kind, config, params, cloud=None, dt=None):
     """({process: Sources}, Fallen) of the processes in the air; ``config`` is a ``DycoreConfig`` and ``cloud`` the
-    :class:`Cloud` of air with rain in it, "full" or "cloudy". ``dt`` (s) is for "cloudy" air: in that time no more
-    cloud turns into rain, and no more rain evaporates and falls out of a layer, than there is.
+    :class:`Cloud` of air with rain in it, "full" or "cloudy". ``dt`` (s) is the step: in it no more
+    rain evaporates than there is, and in "cloudy" air, which needs ``dt``, no more cloud turns into rain and no more
+    rain evaporates and falls out of a layer together. Without ``dt`` "full" air has no such limit.
 
     The processes are "radiation", in "dilute" and "full" air "condensation", in "cloudy" air "cloud to rain", and in
     both with rain "rain evaporating" and "falling rain". "cloudy" air condenses after the step (``saturated``).
@@ -249,15 +250,16 @@ def _in_air(state, kind, config, params, cloud, layers, dt):
             out["condensation"] = dycore.sources.condensation(rate, state)
     if air.rains:
         turned, back, speed = _rates(state, kind, cloud, params, layers)
-        back, rain = depth * back, air.waters.index("rain")
-        flux = xp.maximum(_water(state, kind, "rain"), 0.) / depth * speed
-        xp = namespace(flux, back, turned, dt)          # ``params.cloud`` may be traced where all else is NumPy
+        rain, drops = air.waters.index("rain"), xp.maximum(_water(state, kind, "rain"), 0.)
+        xp = namespace(drops, back, turned, speed, dt)  # ``params.cloud`` may be traced where all else is NumPy
+        back, flux = depth * xp.maximum(back, 0.), drops / depth * xp.maximum(speed, 0.)
         if air.clouds:
             there = xp.maximum(_water(state, kind, "cloud"), 0.)
             turned = xp.clip(depth * turned, 0., there / dt)
             out["cloud to rain"] = dycore.sources.conversion(turned, state, air.waters.index("cloud"), rain)
-            back, flux = _no_more_than_there_is(xp.maximum(back, 0.), xp.maximum(flux, 0.),
-                                                xp.maximum(_water(state, kind, "rain"), 0.) / dt)
+            back, flux = _no_more_than_there_is(back, flux, drops / dt)
+        elif dt is not None:
+            back = xp.minimum(back, drops / dt)         # the limit on dt keeps the fall within a layer
         out["rain evaporating"] = dycore.sources.condensation(-back, state, into=rain)
         flux = xp.concatenate([xp.zeros_like(flux[:1]), flux])
         out["falling rain"], fallen = dycore.sources.falling(flux, state, config, air_planet(kind, params.planet),
