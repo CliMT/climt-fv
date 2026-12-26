@@ -39,11 +39,12 @@ One sub-step takes the wind forward with the old pressure, then 2 to 4 with the 
 Its diagonal always dominates, so it can be solved for any step and any layers.
 
 **The heat must be in the sub-steps.** In air at rest no term is slow, so a step must equal its sub-steps. In the first version it did not: sound grew by 2 to 4 e-foldings per hour (10 equal layers, cells of 1 km, step 6 s). The heat of the exchange between
-layers is linear in the wind even at rest, and it had been left in F(y*). With item 3 the step and its sub-steps agree, and the growth is gone. `check.py` tests this, and so does this block:
+layers is linear in the wind even at rest, and it had been left in F(y*). With item 3 the step and its sub-steps agree, and the growth is gone. `check.py` tests this, and so does this block (the prototype needs JAX):
 
 ```python
 import sys
 
+import jax
 import numpy as np
 
 sys.path.insert(0, "docs/superpowers/specs/evidence/2026-12-25-acoustic-substeps")
