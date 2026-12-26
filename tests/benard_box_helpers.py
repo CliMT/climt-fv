@@ -14,7 +14,6 @@ LATTICES = ("squares", "hexagons")
 SPECIES = {"dry": 0, "dilute": 1, "full": 2}
 PARAMS = BoxParams(Planet.earth(), e_ref=3533., exchange=.01, tau=20., t_rad=200., tau_rad=40 * 86400.,
                    slab_heat=1e6, t_ground=300.)
-PARAMS = PARAMS._replace(cloud=earth_rain.parameters(PARAMS))
 
 
 def cloud_of(kind):
@@ -23,13 +22,12 @@ def cloud_of(kind):
 
 
 def in_air(state, kind, config, params):
-    """``physics.in_air`` with Earth's rain, whose parameters are those of ``params``."""
-    return box_physics.in_air(state, kind, config, params._replace(cloud=earth_rain.parameters(params)), cloud_of(kind))
+    """``physics.in_air`` with Earth's rain."""
+    return box_physics.in_air(state, kind, config, params, cloud_of(kind))
 
 
 def physics(air, slab, dt, kind, surface, config, params):
-    """``physics.physics`` with Earth's rain, whose parameters are those of ``params``."""
-    params = params._replace(cloud=earth_rain.parameters(params))
+    """``physics.physics`` with Earth's rain."""
     return box_physics.physics(air, slab, dt, kind, surface, config, params, cloud_of(kind))
 
 

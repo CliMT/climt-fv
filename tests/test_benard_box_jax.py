@@ -5,13 +5,15 @@ import pytest
 
 from climt_fv.benard import box
 from climt_fv.driver import _jax_chunk
-from tests.benard_box_helpers import KINDS, PARAMS, start
+from tests.benard_box_helpers import KINDS, PARAMS, in_air, start
 from tests.benard_helpers import on_jax
 from tests.helpers import assert_tree_allclose
 
 jax = pytest.importorskip("jax")
 pytestmark = pytest.mark.jax
 jax.config.update("jax_enable_x64", True)
+
+import jax.numpy as jnp  # noqa: E402
 
 
 @pytest.mark.parametrize("hydrostatic", (False, True))
@@ -46,6 +48,24 @@ def test_the_guard_of_a_jax_run_names_the_fall_speed():
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("name", ("e_ref", "tau"))
+def test_evaporation_follows_the_parameters_of_the_box(name):
+    """Rain has no copy of them that could stay behind."""
+    config, _, state = start("full", rain=2e-3, humidity=.5)
+    params = PARAMS._replace(tau=300.)      # so long that it limits the evaporation in some layers
+    air = jax.tree_util.tree_map(jnp.asarray, state.air)
+
+    def evaporation(value):
+        out = in_air(air, "full", config.dycore, params._replace(**{name: value}))[0]
+        return jnp.sum(out["rain evaporating"].water[0])
+
+    value = getattr(params, name)
+    step = 1e-4 * value
+    slope = (evaporation(value + step) - evaporation(value - step)) / (2 * step)
+    assert abs(slope) * value > 1e-3 * evaporation(value) > 0
+    assert jax.grad(evaporation)(value) == pytest.approx(slope, rel=1e-5)
+
+
 def test_the_gradient_of_a_run_that_starts_without_rain_is_its_finite_difference():
     """No air is near saturation, so no rain ever forms. Slow only to compile."""
     config, column, state = start("full", (4, 4, 4), wind=2.)

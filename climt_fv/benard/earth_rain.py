@@ -7,10 +7,8 @@ drops.py (section 6 of the design). They are for Earth's air and water, without 
 give the box another ``Cloud``.
 """
 
-from typing import Any, NamedTuple
-
 from climt_fv.benard.physics import Cloud, saturation_pressure
-from climt_fv.dycore import Planet, namespace
+from climt_fv.dycore import namespace
 
 # V = FALL_SPEED content^FALL_CONTENT density^FALL_DENSITY, m/s; within 8 %.
 FALL_SPEED = 21.93
@@ -31,14 +29,6 @@ FULLER_EXPONENT = 1.75      # of T
 FULLER_VOLUMES = (13.1, 19.7)           # diffusion volumes of vapour and air
 FULLER_MOLAR_MASSES = (18.015, 28.97)   # of vapour and air, g/mol
 FULLER_PRESSURE = 101325.   # Pa in the fit's unit of pressure, one atmosphere
-
-
-class EarthRain(NamedTuple):
-    """The parameters of :func:`rates`; traced under JAX."""
-
-    planet: Planet          # for the saturation pressure and r_vap
-    e_ref: Any              # saturation pressure at planet.t_ref, Pa
-    tau: Any                # rain does not evaporate faster than within this time, s
 
 
 def fall_speed(content, density):
@@ -65,7 +55,8 @@ def evaporation_rate(content, density, T, p, e_s, r_vap):
 
 def rates(vapour, cloud, rain, T, p, density, params):
     """(0, evaporation of the rain in kg/m3/s, its fall speed in m/s), as ``physics.Cloud`` wants them, with ``params``
-    an :class:`EarthRain`. ``cloud`` is not used: this rain forms by condensation, not from cloud."""
+    those of the box. Rain does not evaporate faster than within ``params.tau``. ``cloud`` is not used: this rain forms
+    by condensation, not from cloud."""
     planet = params.planet
     e_s = saturation_pressure(T, "full", params)
     drops = evaporation_rate(rain, density, T, p, e_s, planet.r_vap)
@@ -77,10 +68,3 @@ def rates(vapour, cloud, rain, T, p, density, params):
 
 
 EARTH = Cloud(condense=None, rates=rates)
-
-
-def parameters(params):
-    """The :class:`EarthRain` that belongs to the ``BoxParams`` ``params``, with their planet, ``e_ref`` and ``tau``.
-
-    Whoever changes one of these three calls it anew: ``params._replace(cloud=parameters(params))``."""
-    return EarthRain(params.planet, params.e_ref, params.tau)

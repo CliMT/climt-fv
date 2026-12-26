@@ -177,8 +177,8 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     humidity ``humidity`` and normal noise of standard deviation ``noise`` (K) in the temperature, drawn with ``seed``.
     The pressure at the ground is 1e5 Pa.
 
-    ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, and its parameters ``cloud_params`` say how the rain of "full"
-    air evaporates and falls; None is the rain on Earth of ``benard.earth_rain``.
+    ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how the rain of "full" air evaporates and falls, and
+    ``cloud_params`` are parameters of its own; None is the rain on Earth of ``benard.earth_rain``.
 
     Warns (UserWarning) if ``kind`` is "dilute" and the saturation mass fraction at the ground exceeds 0.1, where vapour
     without weight is no approximation any more.
@@ -191,14 +191,11 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")
     air = _KINDS[kind]
-    earths = air.rains and cloud is None
     config = BoxConfig(grid, kind=kind, surface=surface, entropy=not air.dilute if entropy is None else entropy,
-                       cloud=earth_rain.EARTH if earths else cloud)
+                       cloud=earth_rain.EARTH if air.rains and cloud is None else cloud)
     planet = Planet.earth()
     params = BoxParams(planet, e_ref=e_ref, exchange=exchange, tau=tau, t_rad=200., tau_rad=tau_rad,
                        slab_heat=slab_heat, t_ground=t_ground, cloud=cloud_params)
-    if earths:
-        params = params._replace(cloud=earth_rain.parameters(params))
     if air.dilute:
         share = float(saturation_mass_fraction(planet.p_ref, t_ground, 1., (0.,), kind, params))
         if share > .1:
