@@ -128,26 +128,19 @@ def dilute_and_full(e_ref, lapse):
     return np.sqrt(np.mean((T_dilute - T_full)**2)), float(np.max(ends[0].water[0] / ends[0].mass))
 
 
-@pytest.mark.parametrize("lapse", (
-    pytest.param(9e-3, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-        "6.46 and 5.00 K per unit of vapour, 29 % apart; with less vapour the values settle: 5.00, 4.82 and 4.74 K at "
-        "250, 125 and 62.5 Pa. Without condensation (tau 1e9 s) the two differ by 0.5 %, so the miss needs it; that it "
-        "acts through stronger updraughts (9.1 m/s at 1000 Pa, 7.3 at 250 Pa and less) is an inference. An unexpected "
-        "pass is no improvement: with half or none of the dilute heat of condensation the two are 8 and 9 % apart"))),
-    6.5e-3))
-def test_dilute_differs_in_proportion_to_vapour(lapse):
-    """9 K/km is the start of the other gates; 6.5 K/km was added after that one had missed the bar.
+def test_dilute_differs_in_proportion_to_vapour():
+    """From a start of 6.5 K/km. The 9 K/km of the other gates came first and misses this bar (29 %, not 20 %):
+    https://github.com/CliMT/climt-fv/issues/21.
 
-    An error in proportion to the vapour cancels in the ratio of the two values, so at 6.5 K/km each must also be near
+    An error in proportion to the vapour cancels in the ratio of the two values, so each must also be near
     4.9 K per unit of vapour. That was measured with this code (4.84 and 4.93): it guards against a change and is no
     reference from outside. What checks the latent heat of dilute air independently is its energy budget, in
     tests/test_benard_box.py: test_the_energy_not_accounted_for_is_small_and_shrinks_with_the_step and
     test_the_budget_counts_each_term."""
-    per_vapour = [difference / vapour for difference, vapour in (dilute_and_full(e_ref, lapse)
+    per_vapour = [difference / vapour for difference, vapour in (dilute_and_full(e_ref, 6.5e-3)
                                                                  for e_ref in (1000., 250.))]
     assert abs(per_vapour[0] / per_vapour[1] - 1) < .2
-    if lapse == 6.5e-3:
-        assert all(abs(value / 4.9 - 1) < .2 for value in per_vapour), per_vapour
+    assert all(abs(value / 4.9 - 1) < .2 for value in per_vapour), per_vapour
 
 
 @both_models
