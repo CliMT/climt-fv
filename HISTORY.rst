@@ -250,6 +250,14 @@ Unreleased
 * **Fixed** — ``climt_fv.flux.upwind_flux`` with one cell on a bounded axis
   returns its two faces, which carry nothing. It returned an empty array, and
   so did ``mol_tendency``. Results for two or more cells are the same.
+* **Added** — ``--rung box-dry|box-dilute|box-full`` of
+  ``scripts/experiments/benard_stress_test.py`` runs the compressible Bénard
+  box with a scheme, hydrostatic or not, from a state spun up once per rung and
+  model (``--spin-up``), and ``--table`` prints the heat that the scheme
+  returns, its mixing of vapour and rain in the entropy budget, and the gaps of
+  the budgets. ``docs/benard_hierarchy.md`` has the 30 runs and says how to run
+  the box: "upwind5" returns least heat in five of the six cases, and
+  "centred2" destroys entropy.
 * **Added** — ``climt_fv.benard.physics``, the processes in the air of the
   compressible Bénard box: ``BoxParams``, ``air_planet``,
   ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and

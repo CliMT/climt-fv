@@ -1,12 +1,9 @@
 # Rayleigh–Bénard hierarchy, compressible box — Implementation Plan
 
-> **Replaced by `2026-12-25-benard-box.md`**.
+> **Replaced by [`2026-12-25-benard-box.md`](2026-12-25-benard-box.md). Do not execute this plan.** The design changed on
+> 2026-12-24 (hexagons, falling rain, no prescribed viscosity, an entropy budget). The prototypes stay.
 >
-> **Do not execute this plan as it stands.** The design changed on 2026-12-24 (hexagons, falling rain, no prescribed
-> viscosity, an entropy budget). It will be rewritten once the maintainer has accepted the design's §2, and will start from
-> the prototype `lattice.py`: clean it up, test it and improve it. The prototypes themselves stay.
->
-> **Names to change in the rewrite.** The Boussinesq box now has `cases.box`, and `climt_fv.benard` exports its `step`,
+> **Names that changed in the new plan.** The Boussinesq box now has `cases.box`, and `climt_fv.benard` exports its `step`,
 > `run`, `budget` and `max_stable_dt`. The compressible functions of the same names stay in `climt_fv.benard.box` and are
 > not exported from the package; the compressible case gets a name of its own, such as `cases.compressible_box`; and the
 > switch is `hydrostatic=False`, as in the Boussinesq cases, not `nonhydrostatic=True`.
