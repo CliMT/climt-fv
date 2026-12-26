@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from climt_fv.benard import box, cases, entropy
-from climt_fv.benard.physics import Cloud, _fall_rate, in_air
+from climt_fv.benard.physics import Cloud, _fall_rate, _no_more_than_there_is, in_air, saturated
 from climt_fv.dycore import balanced_heights, thermo, totals
 from tests.benard_box_helpers import PARAMS, start
 from tests.cloud_physics import CLOUD, WITHOUT_RAIN, CloudParams, condense, no_rain, rates, saturation_pressure
@@ -51,7 +51,8 @@ def test_wherever_there_is_cloud_the_air_is_saturated(hydrostatic):
         assert .05 < cloud.mean() < .95
         np.testing.assert_allclose(H[cloud], 1., rtol=1e-12)
         assert H[~cloud].max() <= 1 + 1e-12
-    assert max(result.state.air.water[2].min(), 0) >= 0 and result.state.air.water[2].max() > 0
+    rain = result.state.air.water[2]
+    assert rain.max() > 0 and rain.min() > -1e-3 * rain.max()          # without a limiter
 
 
 def odd_rates(vapour, cloud, rain, T, p, density, params):
@@ -67,17 +68,24 @@ def odd_condensation(mass, vapour, cloud, rain, T, p, depth, hydrostatic, params
 @pytest.mark.parametrize("cloud", (CLOUD, Cloud(condense, odd_rates)), ids=("physics", "nonsense"))
 @BOTH
 def test_budgets_over_a_run(hydrostatic, cloud):
-    """Mass and water to round-off. Energy misses by two errors of the step: that of the dycore, which falls eightfold
-    when the step is halved, and that of the rates held over it, which halves. In the hydrostatic run they have opposite
-    signs, so the first must be small before the sum halves: hence no steps longer than these."""
+    """Mass and water to round-off. Energy misses by two errors of the step: the dycore's own, which falls eightfold
+    when the step is halved, and that of what is held over it, taken alone here, as the difference from a run in which
+    nothing is held. With nonsense it halves. With physics it is next to nothing, and in steps this long still mixed
+    with parts that fall faster, so its size is tested; the heat that the rain takes along would be 3 W/m2."""
     config, column, state = cloudy(cloud, hydrostatic=hydrostatic)
+    alone = replace(config, cloud=WITHOUT_RAIN), STRONG._replace(exchange=0., tau_rad=np.inf)
     gaps = []
     for n in (100, 200):
         after = box.run(state, config, STRONG, column, 25. / n, n).state
-        gaps.append(box.budget(state, after, config, STRONG, column, 25.))
-        assert abs(gaps[-1]["mass"]) < 1e-9 and abs(gaps[-1]["water"]) < 1e-10
+        gap = box.budget(state, after, config, STRONG, column, 25.)
+        assert abs(gap["mass"]) < 1e-9 and abs(gap["water"]) < 1e-10
+        still = box.run(state, alone[0], alone[1], column, 25. / n, n).state
+        gaps.append(gap["energy"] - box.budget(state, still, *alone, column, 25.)["energy"])
     assert after.ledger.rain > 1e-3
-    assert abs(gaps[1]["energy"]) < .65 * abs(gaps[0]["energy"])
+    if cloud is CLOUD:
+        assert max(map(abs, gaps)) < .02
+    else:
+        assert abs(gaps[1]) < .55 * abs(gaps[0])
 
 
 @BOTH
@@ -187,6 +195,33 @@ def test_physics_cannot_take_more_than_there_is():
     assert abs(after.water[0]).max() < 1e-12 * after.mass.max() and np.isfinite(after.entropy).all()
 
 
+def test_two_losses_are_cut_in_the_same_proportion():
+    losses = np.array([1., 6., 0., 1.]), np.array([2., 3., 0., 0.])
+    one, other = _no_more_than_there_is(*losses, np.array([4., 3., 0., 0.]))
+    np.testing.assert_allclose(one, [1., 2., 0., 0.], rtol=1e-15)
+    np.testing.assert_allclose(other, [2., 1., 0., 0.], rtol=1e-15)
+
+
+@BOTH
+def test_condense_sees_each_thing_under_its_name(hydrostatic):
+    config, column, state = cloudy(hydrostatic=hydrostatic, share=.8)
+    air, seen = state.air, {}
+
+    def spy(*args):
+        names = "mass", "vapour", "cloud", "rain", "T", "p", "depth", "hydrostatic", "params"
+        seen.update(zip(names, args, strict=True))
+        return 0 * args[0]
+
+    saturated(air, "cloudy", Cloud(spy, no_rain), config.dycore, STRONG, column)
+    depth = air.z[:-1] - air.z[1:]
+    p, T = thermo.pressure_temperature(air.mass, air.entropy, air.water, depth, PLANET)
+    for name, want in zip(("mass", "vapour", "cloud", "rain", "depth"), (air.mass, *air.water, depth), strict=True):
+        np.testing.assert_array_equal(seen[name], want)
+    np.testing.assert_allclose(seen["T"], T, rtol=1e-14)
+    np.testing.assert_allclose(seen["p"], p, rtol=1e-14)
+    assert seen["hydrostatic"] is hydrostatic and seen["params"] is STRONG.cloud
+
+
 def test_full_air_gives_no_more_rain_than_there_is():
     """Its evaporation, that is. The limit on dt keeps the fall within a layer, and dt has to be known."""
     def rates_of(evaporating, speed):
@@ -218,8 +253,12 @@ def test_physics_that_returns_nan_stops_the_run(which):
     nan = {"condense": Cloud(lambda mass, *_: np.nan * mass, no_rain),
            "rates": Cloud(condense, lambda v, c, *_: (np.nan * c, 0 * c, 0 * c))}[which]
     config, column, state = cloudy(nan)
-    with pytest.raises(FloatingPointError):
+    with pytest.raises(FloatingPointError, match={"condense": "step 0.*cloud.condense", "rates": "step 2"}[which]):
         box.run(state, config, STRONG, column, .5, 4, check_every=2)
+    if which == "condense":         # a state that was not finite before is not blamed on it
+        broken = state._replace(air=state.air._replace(entropy=np.nan * state.air.entropy))
+        with pytest.raises(FloatingPointError, match="the initial state has a field"):
+            box.run(broken, config, STRONG, column, .5, 4)
 
 
 def test_run_is_its_steps():

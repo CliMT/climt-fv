@@ -93,13 +93,13 @@ cloud drops, the sweep) and `random_rates`.
 - `cases.compressible_box(kind="cloudy", cloud=..., cloud_params=...)`.
 
 - [ ] Merge; the whole Bénard suite passes; `entropy._slopes` through `per_water`. Commit.
-- [ ] Tests, seen to fail: after a step and at a run's start humidity in cloudy cells is 1 to 1e-12; budgets of mass, water, momentum of air and
+- [x] Tests, seen to fail: after a step and at a run's start humidity in cloudy cells is 1 to 1e-12; budgets of mass, water, momentum of air and
   ground to round-off as for "full", and of energy with explicit sound at the bar of "full", with the helper's physics and with
   `random_rates`; entropy budget at the bar of "full" and "condensation" at least -1e-12; no fall speed and no rain at the ground with cloud
   alone; rain in dry air: less arrives below and what is missing is in the vapour; "cloud to rain" makes no entropy and no energy;
   rates 1e3 times too large leave cloud and rain at least -1e-15 kg/kg in still air; each line of the review focus; dry, dilute,
   full: the numbers of before. JAX as NumPy to 1e-12; gradient finite without water.
-- [ ] Implement, see them pass, `HISTORY.rst`, commit.
+- [x] Implement, see them pass, `HISTORY.rst`, commit.
 
 ## Task 4: the gate of Bryan and Fritsch (2002)
 

@@ -282,7 +282,12 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
     state = state._replace(air=_balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column))
-    state = _to_saturation(state, config, params, column)
+    if _KINDS[config.kind].clouds:
+        given, state = state, _to_saturation(state, config, params, column)
+        xp = namespace(state.air.mass, state.air.entropy)
+        if not xp.all(xp.isfinite(state.air.entropy)) and bool(_health(xp, given, (params, column), (config,))[0]):
+            raise FloatingPointError("step 0: the initial state is finite, but not once vapour and cloud have come to "
+                                     "saturation: correct what cloud.condense returns")
     limits = _limits(state.air, config, params, column)
     exceeded = {name: limit for name, limit in limits.items() if dt > limit}
     if exceeded:

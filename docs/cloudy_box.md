@@ -54,7 +54,7 @@ climt is to provide both, for water and for other condensibles ([climt issue 257
 ```python
 import numpy as np
 
-given = dict(cells=(12, 1, 16), width=8e3, depth=6e3, humidity=1., noise=1.)
+given = dict(cells=(12, 1, 16), width=8e3, depth=6e3, humidity=1., noise=1., limiter=(None, "monotone"))
 params = cases.compressible_box("full", **given)[1]                         # its constants are those of the saturation curve
 config, params, column, start = cases.compressible_box("cloudy", cloud=Cloud(condense, rates), cloud_params=params, **given)
 steps = int(np.ceil(300. / box.max_stable_dt(start, config, params, column)))
@@ -74,13 +74,16 @@ assert cloud > 0 and abs(gaps["mass"]) < 1e-9 and abs(gaps["water"]) < 1e-9
 3. Vapour and cloud come to saturation at once: vapour condenses, or cloud evaporates, until the air is saturated or the cloud is gone.
 
 So wherever there is cloud the air is exactly saturated, after every step and at the start of a run, and no condensation time `tau` limits the step. Rain falls at most one
-layer in a step and evaporates bit by bit on its way. The box gives no more than it has: at most all the cloud turns into rain, and evaporation and fall together
+layer in a step and evaporates bit by bit on its way. These processes give no more than there is: at most all the cloud turns into rain, and evaporation and fall together
 take at most all the rain of a layer, both cut in the same proportion.
+
+**Use a limiter for the water,** `limiter=(None, "monotone")`, for training data. The motion of step 2 can bring cloud and rain below zero without one: in ten minutes of a case with
+16 × 24 cells to −0.83 g/kg of cloud, where the most was 3.1, and −0.24 g/kg of rain. With it the lowest cloud was −6×10⁻⁹ g/kg and no rain was below zero.
 
 **Without hydrostatic balance** a layer keeps its volume and its internal energy when water condenses in it; **with it** its pressure and its enthalpy.
 
 **The entropy budget.** "cloud to rain" makes no entropy, since both are the same liquid at the same temperature. "condensation" is the difference of the entropy of the air across step 3,
-where the other entries are rates at the start of the step. It is never negative if the saturation pressure belongs to the latent heat of the `Planet`, which is linear in temperature
+where the other entries are rates at the start of the step. It is never negative if `condense` stops at saturation and the saturation pressure belongs to the latent heat of the `Planet`, which is linear in temperature
 (`benard.physics.saturation_pressure` does). If yours is negative, look there first: an empirical fit of the saturation pressure has a slightly different latent heat.
 
 ## A published case
