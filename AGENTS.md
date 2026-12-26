@@ -10,7 +10,7 @@ yet; the rule says where the code goes when it is. The climt adapter follows
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
-core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport
+core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tracers
 ```
 
 - Imports point down only: core never imports a models module or an app; a models module never imports an app.
@@ -29,6 +29,8 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 | Faces of a scalar across the poles, and the bound on what leaves a cell there | `climt_fv.latlon_transport` |
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |
+| Passive tracers: the stacked array, its checks, one function over all of them | `climt_fv.tracers` |
+| What a model with tracers promises, as tests | `tests/tracer_promises.py` |
 | Planet constants, passed in, never imported as literals | `climt_fv.planet` |
 | The hydrostatic column on the sphere: exchange between layers, heat that closes the energy | `climt_fv.dycore.sphere` |
 | The dycore's energy; its pressure force, balance and budgets are taken from it | `climt_fv.dycore.energy` |

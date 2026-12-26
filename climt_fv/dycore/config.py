@@ -159,13 +159,14 @@ def face_value(c, flux, shift, scheme, limiter=None):
     return _upwind(behind(qR[..., 0], shift), qL[..., 0], flux)
 
 
-def level_value(c, flux, scheme, limiter=None, *, positive_ends=False):
+def level_value(c, flux, scheme, limiter=None, *, positive_ends=False, constant_ends=False):
     """c on the n - 1 interior interfaces of its n >= 3 levels, upwinded by ``flux``, positive downward.
 
     Three layers beyond each end are extrapolated linearly, which keeps the values next to the lid and the
     ground second order. The limiter does not see a minimum or maximum in the end layers then. ``positive_ends``
     is for a c that must not become negative: in the two end layers it also shrinks the parabola of the layer
-    until it is nowhere below 0 (``limiters.positive_parabola``)."""
+    until it is nowhere below 0 (``limiters.positive_parabola``). With ``constant_ends`` the two end layers are
+    constant, so what leaves one has its mean, as the limiter "monotone" has it for any layer that is an extreme."""
     xp = namespace(c, flux)
     q = xp.moveaxis(c, 0, -1)
     top, bottom = q[..., :1], q[..., -1:]
@@ -173,11 +174,22 @@ def level_value(c, flux, scheme, limiter=None, *, positive_ends=False):
     padded = xp.concatenate([top + m * top_step for m in range(HALO, 0, -1)] + [q]
                             + [bottom + m * bottom_step for m in range(1, HALO + 1)], axis=-1)
     qL, qR = _edges(padded, scheme, limiter)
+    n = q.shape[-1]
+    end = (xp.arange(n) == 0) | (xp.arange(n) == n - 1)
     if positive_ends:
-        n = q.shape[-1]
-        end = (xp.arange(n) == 0) | (xp.arange(n) == n - 1)
         qL, qR = (xp.where(end, positive, edge) for positive, edge in zip(positive_parabola(q, qL, qR), (qL, qR)))
+    if constant_ends:
+        qL, qR = xp.where(end, q, qL), xp.where(end, q, qR)
     return _upwind(xp.moveaxis(qR[..., :-1], -1, 0), xp.moveaxis(qL[..., 1:], -1, 0), flux)
+
+
+def tracer_levels(c, flux, scheme, limiter=None):
+    """``level_value`` for the mixing ratio c of a passive tracer: with constant ends under the limiter "monotone".
+
+    Nothing beside the lid or the ground tells whether an end layer is an extreme. Extrapolated ends let tracers leave
+    their range there by up to 0.3 of it; constant ones keep the range, and a tracer and its complement add up. The
+    price: the flow out of the end layers is of first order."""
+    return level_value(c, flux, scheme, limiter, constant_ends=limiter == "monotone")
 
 
 def with_ends(c):

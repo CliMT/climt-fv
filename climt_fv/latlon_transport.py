@@ -12,7 +12,7 @@ from climt_fv.limiters import apply_limiter
 from climt_fv.reconstruct import HALO, edge_pairs
 
 # An outflow below this, in the caller's units, counts as nothing: the slope of 1/outflow would overflow near 1e-154.
-_NOTHING = 1e-100
+_NOTHING = 1e-150
 
 
 def _value(padded, flux, scheme, limiter, axis):

@@ -7,6 +7,8 @@ verified against the original paper (it could not be retrieved)."""
 
 from climt_fv._xp import namespace
 
+_LEAST_OUTFLOW = 1e-150
+
 
 def _scale_axis(xp, F, r, axis, periodic):
     """Scale F_k > 0 by r_{k−1} and F_k < 0 by r_k along ``axis``."""
@@ -46,6 +48,9 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
     r_k. Each face's flux leaves exactly one cell, so the scaling is unique
     and the update stays conservative. Wall faces on bounded axes stay 0.
 
+    From a cell that is short and would lose less than 1e-150, nothing
+    leaves: the gradient of the ratio would not be finite there.
+
     It triggers on uniform q whenever a cell's total outgoing Courant number
     exceeds 1. The update stays positive and conservative there, but accuracy
     in smooth flow drops for c > 1."""
@@ -53,7 +58,9 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
     outflow = 0.0
     for F, axis, per in zip(fluxes, axes, periodic):
         outflow = outflow + dt * _outflow_axis(xp, F, axis, per)
-    has_out = outflow > 0.0
-    safe_O = xp.where(has_out, outflow, 1.0)  # guard the division before the where
-    r = xp.where(has_out, xp.minimum(1.0, xp.maximum(tracer_mass, 0.0) / safe_O), 1.0)
+    held = xp.maximum(tracer_mass, 0.0)
+    short = outflow > held
+    # The derivative of held/outflow squares the outflow, which underflows below about 1e-154: nothing leaves then.
+    divides = short & (outflow > _LEAST_OUTFLOW)
+    r = xp.where(divides, held / xp.where(divides, outflow, 1.0), xp.where(short, 0.0, 1.0))
     return tuple(_scale_axis(xp, F, r, axis, per) for F, axis, per in zip(fluxes, axes, periodic))

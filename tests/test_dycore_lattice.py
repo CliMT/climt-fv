@@ -4,7 +4,15 @@ import numpy as np
 import pytest
 
 from climt_fv import CartesianGrid, face_value as library_face_value
-from climt_fv.dycore.config import DycoreConfig, ahead, behind, face_value, level_value, with_ends
+from climt_fv.dycore.config import (
+    DycoreConfig,
+    ahead,
+    behind,
+    face_value,
+    level_value,
+    tracer_levels,
+    with_ends,
+)
 from tests.dycore_helpers import rotated, rotated_faces
 
 SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
@@ -124,6 +132,28 @@ def test_positive_ends_change_only_the_end_layers_where_they_would_be_negative(l
     line = 3. + np.arange(9.)[:, None, None] * np.ones((1, 4, 5))
     np.testing.assert_array_equal(level_value(line, flux, "upwind3", limiter, positive_ends=True),
                                   level_value(line, flux, "upwind3", limiter))
+
+
+@pytest.mark.parametrize("limiter", LIMITERS)
+@pytest.mark.parametrize("sign", (1, -1))
+def test_constant_ends_send_out_the_mean_of_the_end_layer(limiter, sign):
+    rng = np.random.default_rng(3)
+    c, flux = rng.standard_normal((9, 4, 5)), sign * np.ones((8, 4, 5))
+    plain = level_value(c, flux, "upwind3", limiter)
+    constant = level_value(c, flux, "upwind3", limiter, constant_ends=True)
+    end = 0 if sign > 0 else -1                                 # the end layer whose own value leaves it
+    np.testing.assert_array_equal(np.delete(constant, end, 0), np.delete(plain, end, 0))
+    np.testing.assert_array_equal(constant[end], c[end])
+    assert np.any(plain[end] != c[end])
+    np.testing.assert_array_equal(level_value(-c, flux, "upwind3", limiter, constant_ends=True), -constant)
+
+
+@pytest.mark.parametrize("limiter", LIMITERS)
+def test_tracers_have_constant_ends_under_the_monotone_limiter_only(limiter):
+    rng = np.random.default_rng(3)
+    c, flux = rng.random((9, 4, 5)), rng.standard_normal((8, 4, 5))
+    np.testing.assert_array_equal(tracer_levels(c, flux, "upwind3", limiter),
+                                  level_value(c, flux, "upwind3", limiter, constant_ends=limiter == "monotone"))
 
 
 def test_ends_are_zero():
