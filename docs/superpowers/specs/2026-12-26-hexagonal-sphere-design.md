@@ -1,113 +1,136 @@
 # The hydrostatic model on hexagons: design
 
-**Status: draft of 2026-12-26, not approved.** It moves the quasi-uniform grid forward from phase 9 of [`2026-12-23-compressible-dycore-design.md`](2026-12-23-compressible-dycore-design.md) (§4.2). Scripts and their output are in [`evidence/2026-12-26-hexagonal-sphere/`](evidence/2026-12-26-hexagonal-sphere/).
+**Status: second draft of 2026-12-26, not approved.** The first was reviewed by an independent agent on the same day; section 8 says what that changed. It concerns phase 9 of [`2026-12-23-compressible-dycore-design.md`](2026-12-23-compressible-dycore-design.md) (§4.2), the quasi-uniform grid. Scripts and output: [`evidence/2026-12-26-hexagonal-sphere/`](evidence/2026-12-26-hexagonal-sphere/).
+
+**Recommendation.** Don't build the whole of it yet. Hexagons gain nothing at 2.8° and about a factor of two in the time step at 1.4°, and a repair of the latitude–longitude core may give the same while it keeps angular momentum exact. Two small tests (section 6, stage 0) decide between them.
 
 ## 1. Why, and what for
 
-**The picture.** On latitude–longitude the cells next to the poles are narrow, and everything that moves crosses them quickly. That sets the time step, needs a polar filter, and broke the first year of climt's physics on this core: at 64 rows a 25 m/s wind carried noise a third of its wavelength between the boundary layer's look at it and its damping. On hexagons no cell is special, so all three go away.
+**The picture.** On latitude–longitude the cells next to the poles are narrow, and what the wind carries crosses them quickly. That limits the time step, and the limit falls as the *square* of the spacing. On hexagons no cell is narrow, and the limit falls as the spacing.
 
-| Longest explicit RK3 step (`limits.py`) | Cells | Spacing | Waves alone | With wind |
+| Longest explicit RK3 step (`limits.py`, estimates) | Cells | Spacing | Waves alone | With wind |
 |---|---|---|---|---|
 | Latitude–longitude, 64 rows | 8 192 | 313 km, 7.7 km at the poles | 460 s | 247 s with 25 m/s over a pole |
-| **Hexagons, level 5** | 10 242 | 199 to 255 km | 435 s | 354 s with 70 m/s anywhere |
+| Hexagons, level 5 | 10 242 | 199 to 255 km | 435 s | 354 s with 70 m/s anywhere |
 | Latitude–longitude, 128 rows | 32 768 | 156 km, 1.9 km at the poles | 230 s | 84 s with 25 m/s over a pole |
+| Hexagons, level 6 | 40 962 | about 120 km | 218 s | 177 s (half of level 5, not computed) |
 
-The latitude–longitude limit from wind over a pole falls as the square of the spacing, that of hexagons as the spacing. These are estimates from the operators, not from runs of a model.
+- **At 2.8° there is no gain.** With climt's physics every 600 s and the safety factor of 0.8 both grids take 3 steps between physics calls, and hexagons have 25 % more columns. The latitude–longitude estimate is also cautious: 64 rows once stayed stable at 306 s where it said 236 s.
+- **At 1.4° the step is about twice as long,** and the factor doubles with each halving.
+- **The first AMIP year did not fail because of the grid alone.** Narrow cells made it possible, but the cause was that physics was added after the dynamics instead of before (climt-research, `fv-amip/FINDINGS.md`).
 
-- **Goal 1:** the hydrostatic model of `climt_fv.dycore.sphere` on an icosahedral mesh, NumPy and JAX: mass and water exact, energy exact in space, no torque but the ground's from the pressure force.
-- **Goal 2:** scores on the baroclinic wave and Held and Suarez's climate no worse than the latitude–longitude core's at equal numbers of cells.
-- **Goal 3:** climt's AMIP physics on it, for a year.
-- **Not in this design:** sub-steps for the fast waves, w, the deep atmosphere, local refinement, the Codron ocean on hexagons, any replacement of the latitude–longitude core.
-- **It would have failed if** a steady flow shows the twelve pentagons, or if it runs only with a filter so strong that the storms weaken.
+**Goals,** if it is built: the model of `climt_fv.dycore.sphere` on an icosahedral mesh, NumPy and JAX, with mass and water exact, energy exact in space, and no torque from the pressure force but the ground's; scores no worse than latitude–longitude at equal numbers of cells; then climt's AMIP physics for a year.
+**Not in this design:** sub-steps for the fast waves, w, the deep atmosphere, local refinement, the Codron ocean on hexagons, any replacement of the latitude–longitude core.
+**It would have failed if** a steady flow shows the twelve pentagons, or if it runs only with a filter so strong that the storms weaken.
+**What it does not give:** exact angular momentum (section 4.5). Superrotation and other slow budgets stay on latitude–longitude.
 
-**What it does not give.** Angular momentum is no longer exact (section 4.5). Superrotation and other slow budgets stay on latitude–longitude.
-
-## 2. Ways to build it
+## 2. Ways to longer steps
 
 | | For | Against |
 |---|---|---|
-| **1. Hexagons with the wind across each edge** (recommended) | lines between centres cross edges at right angles, so the pressure force needs two cells and M_i is diagonal; the energy-exact operators exist and are tested in [`horizontal_grids.md`](../../horizontal_grids.md) | an instability in slow vertical modes (section 3); the wind along edges stays wrong by up to 0.7 %; three winds per cell, not two |
-| 2. Hexagons with the whole wind in the cells | angular momentum could be carried as a tracer, exact at any step (my conjecture); no instability of section 3 | the pressure force does not see a checkerboard, so it lives on strong diffusion; nothing here to start from |
-| 3. HEALPix as 12 panels | rows of equal latitude; planned for tracers | lines do not cross edges at right angles: a full M_i, and wind carried between layers needs a linear solve to conserve energy |
-| 4. Cubed sphere | regular arrays | the same, and the largest spurious torques of the three |
+| **0. Repair latitude–longitude** ([`sphere_gate.md`](../../sphere_gate.md), section 3): filter the mass flux, carry entropy with the filtered flux of filtered σ, return the withheld work as heat along the row | tested in a prototype: 688 and 336 s at 48 and 96 rows with 60 m/s over the pole, against 344 and 95 s; the step falls as the spacing; angular momentum and energy exact; climt's analyses work unchanged | the least robust form without damping; not tested with third-order faces or vapour; narrow cells stay |
+| 0b. The filter of Tort, Dubos and Melvin (2015) | energy exact without returned heat; that page calls it the first thing to try | not tested here; its pressure force would have to be replaced |
+| **1. Hexagons with the wind across each edge** | no narrow cells, no filter at the poles; lines between centres cross edges at right angles, so the pressure force needs two cells; energy-exact operators exist and are tested ([`horizontal_grids.md`](../../horizontal_grids.md)) | the instability of section 3; angular momentum only approximate; larger errors near pentagons; three winds per cell, not two |
+| 2. Hexagons with the whole wind in the cells | the global angular momentum could be exact (my conjecture; the pressure torque was checked) | two cells sit on the poles, where the wind cannot be recovered from angular momentum; the pressure force does not see a checkerboard; energy not worked out |
+| 3. Triangles with the wind across each edge | | from memory: a checkerboard in the divergence that has to be filtered |
+| 4. HEALPix as 12 panels, or a cubed sphere | regular arrays; HEALPix has rows of equal latitude | lines do not cross edges at right angles, so wind carried between layers needs a linear solve to conserve energy |
 
-Way 2 is the fallback if gate 1 of section 6 fails.
+Among quasi-uniform grids hexagons are the best supported: Weller, Thuburn and Cotter (2012) compared five of them with this kind of scheme (abstract; the ranking is the reviewer's reading). The real choice is between 0 and 1.
 
-## 3. The main risk: the known instability of this kind of scheme
+## 3. The main risk of hexagons: a known instability
 
-**A test without a reference solution.** Air in rigid rotation is at rest for an observer who turns with it. Nothing can grow on it. So noise that grows on rigid rotation belongs to the grid. `rest_in_another_frame.py` does this for one vertical mode, a layer of depth c²/g over a ground that balances the wind.
+**A test without a reference solution.** Air in rigid rotation is at rest for an observer who turns with it, so nothing can grow on it. `growth.py` puts small noise on it, in one vertical mode with waves of speed c, and measures the growth of the disturbance's energy. The rates are linearised about rigid rotation held exactly steady. Peixoto, Thuburn and Bell (2018) proposed shallow-water tests at small depths for the same purpose.
 
-**What it shows** on 2 562 cells, noise after 5 days over its first size:
+**Which form.** In this model a layer keeps a fixed share of its column's mass. A slow mode moves mass between layers without changing the column, so it leaves the layers' masses alone, and the vorticity flux is (ζ + f) times the wind. The table is for that form. Growth per day; the exact answer is 0:
 
-| | wind 40, c = 5 m/s | wind 40, c = 2 | wind 20, c = 2 |
-|---|---|---|---|
-| Plain energy-exact scheme | 2.5 | **blows up** | 2.0 |
-| Kinetic energy with the share 3/8 from the corners | 1.9 | 3.0 | 1.7 |
-| Plain, with a filter of 6 h on the shortest wave | 1.3 | **blows up** | 1.1 |
-| Share 3/8 and the filter | 1.0 | 2.4 | 1.0 |
-| The same, and vorticity from half a step upstream | 0.7 | 1.9 | 0.8 |
+| Wind, c = 2 m/s | Cells | No filter | Filter of 6 h on the shortest wave | 3 h |
+|---|---|---|---|---|
+| 20 m/s | 2 562 | 0.1 | −0.1 | −0.1 |
+| 40 | 2 562 | 0.3 | 0.0 | −0.1 |
+| 70 | 2 562 | 0.7 | 0.1 | −0.1 |
+| 20 | 10 242 | 0.4 | 0.1 | 0.0 |
+| **40** | **10 242** | **0.7** | **0.3** | **0.15** |
 
-Without wind nothing grows, and at c = 50 m/s and above nothing grows with wind either.
+(The 3 h column is with 3/8 of the kinetic energy from the corners, which hardly matters where a filter acts.)
 
-- **Why (from the abstract of Bell, Peixoto and Thuburn 2017; I have not read the paper):** in the vector-invariant form the vorticity flux and the gradient of kinetic energy should cancel for a uniform wind, and in the sum they do not. They show it for rectangular grids in height coordinates, and find schemes in isopycnal ones neutral.
-- **The remedy** takes part of the kinetic energy of a cell from its corners. MPAS does this (technical note, equations 4.17 to 4.20, with 5/8 from the corners), after noise in baroclinic waves. Here the mass at an edge changes with it, so that the flux stays the derivative of the energy and **energy stays exact**. On this test shares from 1/4 to 1/2 are alike, and 5/8 fails at c = 2 m/s without a filter.
-- **It is a mitigation, not a cure.** In the slowest mode noise still doubles in 5 days. An atmosphere with 28 levels has modes this slow. Whether that matters in a run with storms, mixing and a boundary layer is not known.
-- **Second remedy to try:** Gassmann (2018) takes the vorticity flux from the four rhombi beside an edge and reports no sign of the instability in the baroclinic wave (abstract only).
+- **It gets worse with resolution.** Halving the spacing about doubles the growth. The filter must act faster on a finer grid, as DYNAMICO's does (6 h at 280 km, 3 h at 140 km).
+- **Why** (abstract of Bell, Peixoto and Thuburn 2017): in this form of the momentum equation the vorticity flux and the gradient of kinetic energy should cancel for a uniform wind, and in the sum they do not. They find it for layers at fixed heights and not for layers that move with the air, and stronger on the Lorenz staggering, which this model uses.
+- **The usual remedy does not help here.** MPAS takes 3/8 of a cell's kinetic energy from its corners (its code; its technical note, equation 4.20, has the weights the other way round). In the table's form that changes growth by less than ±50 %, in either direction, and 5/8 doubles it. So the design keeps the plain kinetic energy.
+- **How much matters is open.** At the target size, with DYNAMICO's 6 h filter, noise doubles in 2 days at 40 m/s in the slowest modes. DYNAMICO has the plain kinetic energy, the same 10 242 cells and that filter, and ran Held and Suarez's climate for 1200 days. So this growth need not spoil a run, but it says nothing about small signals.
+- **climt's 28 levels have slower modes still:** about half are below 5 m/s and the slowest near 0.1 m/s (the reviewer's calculation).
 
 ## 4. Scheme
 
-1. **Mesh.** The Voronoi cells of a subdivided icosahedron, centres moved to the centroids: 10·4ⁿ + 2 cells. Mass, σ and water in the cells, U = wind × distance on the edges, vorticity on the corners. Tables of neighbours with 6 places per cell; the pentagons' sixth has weight 0. Kernels only gather, never scatter.
-2. **Column.** Pressure, temperature, height, the exchange ṁ between layers and the thermodynamics are the sphere core's own functions. They do not know the grid.
-3. **Winds.** ∂U/∂t = N(q)F − δ(K) − pressure force × distance − exchange between layers. N is antisymmetric, so q may be taken upstream at no cost in energy. K and the edge mass m̂ come from section 3.
-4. **Pressure force and energy.** The force is the core's: a difference of cell values and the push of the layers' slopes, divided by m̂. What the fluxes climb and it does not pay for goes back as heat. *Checked* (`closure.py`, 6 dry layers, random states, ground up to 2000 m): energy to 2×10⁻¹⁰ of the work of the pressure force, and 10⁻² without the returned heat; the only torque is the ground's, to 10⁻¹⁷. Both hold with the corner share 0 and 3/8.
-5. **Angular momentum.** Rotation and advection leave a spurious torque: 8×10⁻⁵ of the winds' angular momentum per day for smooth flow on Earth at 10⁴ cells ([`horizontal_grids.md`](../../horizontal_grids.md), section 3), measured with the plain K. The run reports it. The correction of section 4 there, which does no work, is an option and off by default, because it makes the global sum right and can hide a local error.
-6. **Entropy and water.** Faces of third order from the second derivatives of a fitted parabola in the two cells (Skamarock and Gassmann 2011, as in equation 4.7 of the MPAS note). Defaults as in the sphere core: entropy unlimited, water monotone, outflow capped by content.
-7. **Filter.** Biharmonic, on divergence and vorticity, damping the shortest wave in 6 h at 240 km. DYNAMICO uses 6 h at 280 km and 3 h at 140 km for Held and Suarez. The energy it takes goes back as heat, which DYNAMICO leaves out. It takes 10⁻⁶ of a rigid rotation per day at 480 km.
-8. **Time.** RK3, explicit, as now. The step comes from the table of section 1.
+Symbols: m is the mass of a layer per unit area, F the mass flux through an edge, σ the entropy variable, U the wind across an edge times the distance d between the two centres.
 
-**Closest prior work: DYNAMICO** (Dubos et al. 2015). It has the same mesh, the same N and mass coordinate, and energy exact but for the exchange between layers. New here: energy exact with that exchange, with upwind faces and with the filter; the edge mass that goes with the corner share. Its grid imprint is the bar to compare with: more than 0.5 hPa in the quiet hemisphere of the baroclinic wave from day 9 at 280 km, 11 at 140 km.
+1. **Mesh.** The Voronoi cells of a subdivided icosahedron, centres moved to the centroids: 10·4ⁿ + 2 cells. m, σ and water in the cells, U on the edges, vorticity on the corners. Tables of neighbours with 6 places per cell; a pentagon's sixth has weight 0. Kernels only gather, never scatter.
+2. **Column.** Pressure, temperature, height and the thermodynamics are the sphere core's own functions. The exchange of mass between layers is too, once its divergence is taken out of it.
+3. **Winds.** U changes by the vorticity flux, the gradient of kinetic energy, the pressure force and the exchange between layers. The operator that turns fluxes is antisymmetric, so potential vorticity may be taken upstream at no cost in energy. That is on by default: three winds per cell allow false modes of vorticity, and Weller, Thuburn and Cotter (2012) control them this way.
+4. **Pressure force and energy.** The force is the core's: a difference of cell values and the push of the layers' slopes, divided by the mean mass of the two cells. What the fluxes climb and it does not pay for goes back as heat. *Checked* (`closure.py`, 6 dry layers without filter, random states, ground up to 2000 m): energy to 3×10⁻¹¹ of the work of the pressure force, 2×10⁻² without the returned heat; the only torque is the ground's, to 10⁻¹⁷. *Not checked:* water, and the filter's heat.
+5. **Angular momentum.** Rotation and advection leave a spurious torque: 8×10⁻⁵ of the winds' angular momentum per day for smooth flow on Earth at 10⁴ cells ([`horizontal_grids.md`](../../horizontal_grids.md), section 3). The run reports it. The correction of section 4 there is an option, off by default, because it makes the global sum right and can hide a local error.
+6. **Entropy and water.** Third-order faces from the second derivatives of a fitted parabola in the two cells (Skamarock and Gassmann 2011; equation 4.7 of the MPAS note). Defaults as in the sphere core.
+7. **Filter.** Biharmonic, on divergence and vorticity, damping the shortest wave in 6 h at level 5 or faster if stage 0 asks for it. The energy it takes goes back as heat.
+8. **Time.** RK3, explicit, as now. DYNAMICO takes 600 s at 10 242 cells with four stages, so a four-stage scheme is worth a look.
+
+**Closest prior work.** *ICON-IAP* (Gassmann 2013): hexagons, the same placement of the wind, built to conserve energy, designed to avoid the instability of section 3, and with the heat of its diffusion returned. *DYNAMICO* (Dubos et al. 2015): the same mesh, turning operator and mass coordinate, energy exact but for the exchange between layers. What I have not seen in either, going by a summary and an abstract, is the pressure force whose only torque is the ground's together with exact energy. DYNAMICO's grid imprint is the bar: more than 0.5 hPa in the quiet hemisphere of the baroclinic wave from day 9 at level 5 and day 11 at level 6.
 
 ## 5. Where the code goes
 
 | File | Holds |
 |---|---|
 | `climt_fv/grids/icosahedral.py` (new) | the mesh and its tables, from `cgrid_meshes.py` of the evidence; radius 1 |
-| `climt_fv/polygons.py` (new, models layer) | D, N, curl, corner and edge means, K and m̂, filter |
-| `climt_fv/dycore/hexagons.py` (new) | `HexConfig`, `HexState`, `tendency`, `step`, `max_stable_dt`, `run`, `totals`, with the names and meanings of `dycore/sphere.py` |
-| `climt_fv/dycore/column.py` (new) | `air`, `interface_pressure`, the exchange: moved out of `sphere.py`, used by both, golden fixtures unchanged |
+| `climt_fv/polygons.py` (new, models layer) | divergence, turning operator, curl, means, kinetic energy, filter |
+| `climt_fv/dycore/icosphere.py` (new; the box already has a lattice called "hexagons") | configuration, state, `tendency`, `step`, `max_stable_dt`, `run`, `totals`, with the names and meanings of `dycore/sphere.py` |
+| `climt_fv/dycore/column.py` (new) | what the two cores share of the column, moved out of `sphere.py`; golden fixtures unchanged |
+| `climt_fv/dycore/cases/` | the initial states, evaluated on cells |
 
-`AGENTS.md` gets a row for the polygon operators. The two cores stay two modules: their winds, faces and poles differ, and a common one would branch in every function.
+`AGENTS.md`: a row for the polygon operators, and the row of the hydrostatic column names `dycore/column.py`.
 
-**Coupling to climt** starts as in climt-research's `fv-amip`, by replacing four functions of `build_gcm`. Physics is added to the state it was computed from, before the dynamics. Three things differ:
+**Coupling to climt.** The reviewer ran the frozen AMIP's components for 6 steps with cells as `lat` and `lon` = 1 and a stand-in for the dynamics: they run and stay finite but for the surface-closure diagnostics. Four things need work:
 
-- **Shape.** Cells go in as `lat` = cells, `lon` = 1, with latitude and longitude per cell. That the AMIP components accept this is **not checked**. `LagrangianPressureTendency` takes differences along rows and columns, so it cannot work; the core reports ω instead.
-- **Winds.** Cell winds by a least-squares fit to the edges, tendencies back by projecting the two cells' vectors on each edge.
-- **Output and input** go through conservative weights to and from latitude–longitude. Sea ice, sea surface temperature, land mask and topography need this too.
+- **Global means are silently wrong.** `climt/io/steps.py:208` weights by cos(latitude), but the cells have nearly equal areas: 292.2 K for a true 289.9 K. Weights must come from `cell_area`; `coupled_surface.py:462` uses that already if it is there.
+- **ω.** `LagrangianPressureTendency` takes differences along rows. The core must report ω, and `gcm_jax.py:57` has a fixed list of what the dynamics return. SimCloud reads ω and silently keeps the default if nobody writes it.
+- **Start and topography.** Both use the Gaussian grid's weights and a spectral filter.
+- **Analyses** see remapped fields, so budgets computed from them do not close. Sea ice, sea surface temperature and land mask need conservative weights the other way.
 
 ## 6. Order of work and gates
 
-Each gate decides whether the next stage starts. Bars marked † are choices to be confirmed.
+**Stage 0, which grid.** Two tests, neither of which adds library code:
 
-1. **Stability, before any layers.** Rigid rotation of 20, 40 and 70 m/s, c from 2 to 340 m/s, 2 562 and 10 242 cells, 10 days, with the filter: noise never above its first size †. Today's best fails it at c = 2 m/s. Remedies in order: Gassmann's flux, a stronger filter in slow modes only if the storms of gate 3 bear it, then way 2 of section 2.
-2. **Shallow water:** the standard steady flow, tilted by 45° too, converging at second order in the rms; flow over a mountain and a breaking jet against `climt_fv.shallow_water` at equal numbers of cells.
-3. **Layers, dry:** the budgets of section 4.4 as tests, with their negative controls; NumPy against JAX to 10⁻¹². Balanced jets for 5 days below 0.5 hPa. The baroclinic wave no further from the spectral core than 64 rows is (0.46 hPa on day 7, 1.94 on day 9), and the imprint on the quiet hemisphere below DYNAMICO's.
-4. **Climate, dry:** Held and Suarez at 10 242 cells, within the bars of 64 rows: jets within 3°, wind within 3 m/s rms. No wavenumber 5 in the time mean above that of the latitude–longitude run †.
-5. **Water:** the moist tests of the sphere core.
-6. **AMIP:** one year with the components of the frozen atmosphere, beside the latitude–longitude year.
+- *Hexagons:* section 3 as a whole column, rigid rotation of stratified air on 28 levels at 2 562 and 10 242 cells. **Bar:** no faster growth than DYNAMICO's choices give in the same test (plain kinetic energy, filter of 6 h at level 5), and with the filter chosen the baroclinic wave's first mode keeps its growth to 5 %.
+- *Latitude–longitude:* way 0 with third-order faces and vapour. **Bar:** at 96 rows with 60 m/s over the pole a step above 300 s, both budgets at round-off, and 10 days of the baroclinic wave without failure.
 
-Stages 1 and 2 need no JAX and no new thermodynamics, so the main risk is settled with the least code.
+If way 0 passes, it is the cheaper way to 1.4° and hexagons wait. If it fails and hexagons pass, go on:
+
+1. **Shallow water:** steady flow, also tilted by 45°, second order in the rms; **the largest error near pentagons reported and bounded**; a mountain and a breaking jet against `climt_fv.shallow_water`.
+2. **Layers, dry:** the budgets of section 4.4 as tests with negative controls, filter included; NumPy against JAX to 10⁻¹². Baroclinic wave no further from the spectral core than 64 rows is (0.46 hPa on day 7, 1.94 on day 9); imprint below DYNAMICO's.
+3. **Climate, dry:** Held and Suarez at 10 242 cells, wind within 3 m/s rms of the spectral core. Jets within one row beyond the sampling error of the mean, which has to be estimated first. The same for wavenumber 5.
+4. **Water:** budgets and the moist tests of the sphere core.
+5. **AMIP:** one year beside the latitude–longitude year.
 
 ## 7. What stays open
 
-1. **Which use comes first?** For Earth's climate and resolutions finer than 2° hexagons win on the time step. For angular momentum latitude–longitude does.
-2. **Cost per step.** 30 720 winds against 16 384 per level, and gathers through tables in place of shifts. Not measured. If a step costs more than 1.4 times one at 64 rows, the longer step gains nothing at this size.
-3. **The 0.7 % error of the wind along edges** does not fall with resolution. The steady flow of section 3 is off by 0.2 to 0.7 m/s after 5 days in slow modes at 2 562 cells.
-4. **The analyses of climt** (streamfunction, zonal means, eddy fluxes) would see remapped fields, so budgets computed from them do not close.
+1. **Which use comes first?** Earth's climate at 1.4° and finer speaks for hexagons or way 0. Angular momentum speaks for way 0 alone.
+2. **Cost per step.** 30 720 winds against 16 384 per level, and tables in place of shifts. Not measured.
+3. **Errors at the pentagons grow.** For steady rotation the largest false acceleration is 3.8, 5.0 and 9.6 m/s per day at 642, 2 562 and 10 242 cells, always within a cell or so of a pentagon (the reviewer's calculation). The rms error after 5 days still falls at second order, from 1.32 to 0.36 m of depth.
+4. **Growth in the slowest modes** with storms, mixing and a boundary layer is not known.
+
+## 8. What the review changed
+
+- **The stability test was wrong.** The first draft ran a nonlinear layer 0.4 m deep. The scheme's own small imbalance emptied it, so its "blow-ups" were not the instability. It also used the form in which the mode is the mass of a layer, which is not this model's. Both are replaced, and the reviewer's rates were reproduced with separate code and a second noise seed.
+- **The modified kinetic energy is gone.** It helped in the wrong form only.
+- **The step's advantage at 2.8° is gone,** and way 0 is in.
+- **Prior work:** ICON-IAP, Peixoto et al. and Weller et al. were missing, and the claims of novelty were too strong.
 
 ## References
 
-- Bell, Peixoto & Thuburn 2017, QJRMS 143, 563, [doi:10.1002/qj.2950](https://doi.org/10.1002/qj.2950). *Abstract only.*
-- Dubos et al. 2015, GMD 8, 3131, [doi:10.5194/gmd-8-3131-2015](https://doi.org/10.5194/gmd-8-3131-2015). *Read through a summary of the full text.*
-- Gassmann 2018, QJRMS 144, 2038, [doi:10.1002/qj.3294](https://doi.org/10.1002/qj.3294). *Abstract only.*
-- MPAS-Atmosphere technical note, [NCAR](https://www2.mmm.ucar.edu/projects/mpas/mpas_website_linked_files/MPAS-A_tech_note.pdf). *Sections 4.2 to 5.3 read in part.*
-- Skamarock & Gassmann 2011, MWR 139, 2962, [doi:10.1175/MWR-D-10-05056.1](https://doi.org/10.1175/MWR-D-10-05056.1). *Abstract only; the formula is from the MPAS note.*
+*Read:* a, abstract only; s, a summary of the full text; p, in part.
+
+- Bell, Peixoto & Thuburn 2017, QJRMS 143, 563, [doi:10.1002/qj.2950](https://doi.org/10.1002/qj.2950) (a)
+- Dubos et al. 2015, GMD 8, 3131, [doi:10.5194/gmd-8-3131-2015](https://doi.org/10.5194/gmd-8-3131-2015) (s)
+- Gassmann 2013, QJRMS 139, 152, [doi:10.1002/qj.1960](https://doi.org/10.1002/qj.1960) (a)
+- MPAS-Atmosphere technical note, [NCAR](https://www2.mmm.ucar.edu/projects/mpas/mpas_website_linked_files/MPAS-A_tech_note.pdf) (p), and `mpas_atm_time_integration.F` of its code, `ke_fact` (p)
+- Peixoto, Thuburn & Bell 2018, QJRMS 144, 156, [doi:10.1002/qj.3191](https://doi.org/10.1002/qj.3191) (a)
+- Skamarock & Gassmann 2011, MWR 139, 2962, [doi:10.1175/MWR-D-10-05056.1](https://doi.org/10.1175/MWR-D-10-05056.1) (a)
+- Tort, Dubos & Melvin 2015: as cited in [`sphere_gate.md`](../../sphere_gate.md)
+- Weller, Thuburn & Cotter 2012, MWR 140, 2734, [doi:10.1175/MWR-D-11-00193.1](https://doi.org/10.1175/MWR-D-11-00193.1) (a)

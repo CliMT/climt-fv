@@ -1,0 +1,68 @@
+The rates in section 3 of the design, python growth.py LEVEL WIND C DAYS SEED [column]
+level 4, 2562 cells, wind 20 m/s, waves 2 m/s, step 900 s, noise 0: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.08
+  column corners 0.375 filter 0 h:   0.10
+  column corners 0.625 filter 0 h:   0.29
+  column corners 0.000 filter 6 h:  -0.06
+  column corners 0.375 filter 6 h:  -0.06
+  column corners 0.375 filter 3 h:  -0.07
+  layer  corners 0.000 filter 0 h:   0.61
+  layer  corners 0.375 filter 0 h:   0.17
+  layer  corners 0.625 filter 0 h:   0.15
+  layer  corners 0.000 filter 6 h:   0.55
+  layer  corners 0.375 filter 6 h:   0.22
+  layer  corners 0.375 filter 3 h:   0.28
+level 4, 2562 cells, wind 40 m/s, waves 2 m/s, step 900 s, noise 0: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.30
+  column corners 0.375 filter 0 h:   0.26
+  column corners 0.625 filter 0 h:   0.64
+  column corners 0.000 filter 6 h:  -0.04
+  column corners 0.375 filter 6 h:  -0.01
+  column corners 0.375 filter 3 h:  -0.07
+  layer  corners 0.000 filter 0 h:   1.40
+  layer  corners 0.375 filter 0 h:   0.91
+  layer  corners 0.625 filter 0 h:   0.56
+  layer  corners 0.000 filter 6 h:   1.34
+  layer  corners 0.375 filter 6 h:   0.91
+  layer  corners 0.375 filter 3 h:   0.86
+level 4, 2562 cells, wind 40 m/s, waves 2 m/s, step 900 s, noise 1: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.20
+  column corners 0.375 filter 0 h:   0.27
+  column corners 0.625 filter 0 h:   0.64
+  column corners 0.000 filter 6 h:  -0.02
+  column corners 0.375 filter 6 h:  -0.02
+  column corners 0.375 filter 3 h:  -0.07
+  layer  corners 0.000 filter 0 h:   1.40
+  layer  corners 0.375 filter 0 h:   0.82
+  layer  corners 0.625 filter 0 h:   0.52
+  layer  corners 0.000 filter 6 h:   1.33
+  layer  corners 0.375 filter 6 h:   0.86
+  layer  corners 0.375 filter 3 h:   0.84
+level 4, 2562 cells, wind 40 m/s, waves 10 m/s, step 900 s, noise 0: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.15
+  column corners 0.375 filter 0 h:   0.30
+  column corners 0.625 filter 0 h:   0.54
+  column corners 0.000 filter 6 h:  -0.05
+  column corners 0.375 filter 6 h:  -0.06
+  column corners 0.375 filter 3 h:  -0.07
+level 4, 2562 cells, wind 70 m/s, waves 2 m/s, step 900 s, noise 0: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.71
+  column corners 0.375 filter 0 h:   0.54
+  column corners 0.625 filter 0 h:   1.09
+  column corners 0.000 filter 6 h:   0.06
+  column corners 0.375 filter 6 h:   0.12
+  column corners 0.375 filter 3 h:  -0.07
+level 5, 10242 cells, wind 20 m/s, waves 2 m/s, step 450 s, noise 0: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.35
+  column corners 0.375 filter 0 h:   0.43
+  column corners 0.625 filter 0 h:   0.86
+  column corners 0.000 filter 6 h:   0.09
+  column corners 0.375 filter 6 h:   0.09
+  column corners 0.375 filter 3 h:  -0.03
+level 5, 10242 cells, wind 40 m/s, waves 2 m/s, step 450 s, noise 0: growth per day over the last third of the run
+  column corners 0.000 filter 0 h:   0.68
+  column corners 0.375 filter 0 h:   0.90
+  column corners 0.625 filter 0 h:   1.42
+  column corners 0.000 filter 6 h:   0.32
+  column corners 0.375 filter 6 h:   0.32
+  column corners 0.375 filter 3 h:   0.15
