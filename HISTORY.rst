@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` reports negative rain
+  as it does negative vapour (issue 147).
 * **Added** — ``SphereConfig(polar_filter="fluxes")`` in
   ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
   entropy, waters and tracers and the whole acceleration, where the default,
