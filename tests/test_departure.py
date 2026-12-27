@@ -244,3 +244,22 @@ def test_latlon_courant_y_keeps_its_digits_in_slow_winds():
     dsig = np.abs(np.diff(np.sin(g.lat_edges)))
     upwind = dsig[1:] if g._sign * v < 0 else dsig[:-1]
     np.testing.assert_allclose(c, g._sign * v * dt / g.radius * np.cos(g.lat_edges[1:-1]) / upwind, rtol=1e-8)
+
+
+@pytest.mark.parametrize("north_first", [True, False])
+def test_latlon_courant_y_where_the_wind_turns_before_it_arrives(north_first):
+    """The swept area is over the area of the cell it was swept from, also where the wind at the midpoint of the way
+    blows against the wind at the face."""
+    lat = -90 + (np.arange(16) + 0.5) * 180 / 16
+    g = LatLonGrid.from_latitudes(lat[::-1] if north_first else lat, 1, radius=1.0)
+    faces = np.zeros(17)
+    faces[[1, 2, 3]] = 0.05, 0.85, -0.8                                         # from the south pole
+    v = (faces[::-1] if north_first else faces)[:, None]
+    dt, e = 0.4, g.lat_edges
+    k = 15 if north_first else 1
+    stencil = [15, 14, 13] if north_first else [1, 2, 3]
+    turned = dt * _v_quadratic(g, v, stencil, e[k] - 0.5 * dt * v[k, 0], 0)
+    assert turned * v[k, 0] < 0
+    phi_d = np.broadcast_to(e[:, None], v.shape).copy()
+    phi_d[k] = e[k] - turned
+    np.testing.assert_allclose(g.courant_y(v, dt)[k], _swept_to_courant(g, phi_d)[k], rtol=1e-12)

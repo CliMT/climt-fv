@@ -104,3 +104,16 @@ def test_rigid_rotation_is_not_damped(wind):
 def test_rows_that_do_not_fit(lat, message):
     with pytest.raises(ValueError, match=message):
         am.Rows.of(LatLonGrid.from_latitudes(lat, 36, radius=1.), 6.4e6, np.pi / 4)
+
+
+def test_flow_at_the_pole_that_the_filter_turns_round():
+    """Where mass and wind alternate from cell to cell, the filtered wind may carry mass against the wind itself. No
+    force can then do the work that is left over, and none is added: a finite force would need a division by 0."""
+    grid = LatLonGrid.from_latitudes(-90 + (np.arange(64) + .5) * 180 / 64, 128, radius=1.)
+    rows = am.Rows.of(grid, 6.4e6, np.pi / 4)
+    wave = (-1.)**np.arange(128)
+    mass, v = 1e14 * (1 + .6 * wave) * np.ones((64, 1)), (1 - 5 * wave) * np.ones((63, 1))
+    F, G = am.mass_fluxes(mass, 0 * mass, v, rows)
+    assert (G[1] * v[0]).sum() < 0
+    turning = am.advect(mass, 0 * mass, v, F, G, 0., rows, 1.).turning / am.v_mass(mass)
+    assert abs(turning[[0, -1]]).max() < abs(v).max()**2 / rows.dy

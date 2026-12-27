@@ -158,5 +158,5 @@ def short_waves(u):
     """Share of the variance of u in zonal waves shorter than three cells, equatorward of 60 degrees."""
     u = np.asarray(u)
     cut = u.shape[0] // 6
-    power = abs(np.fft.rfft(u[cut:-cut], axis=1))**2
+    power = abs(np.fft.rfft(u[cut:u.shape[0] - cut], axis=1))**2
     return power[:, u.shape[1] // 3:].sum() / power[:, 1:].sum()
