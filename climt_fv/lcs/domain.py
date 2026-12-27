@@ -185,7 +185,7 @@ class Domain:
     - "beta": f = 2Ω sin θ₀ + (2Ω cos θ₀/Re)(y − y(θ₀));
     - "equatorial": f = β_eq·y(0°) with β_eq = 2Ω/Re.
 
-    θ₀ is ``lat0`` (default mid-basin). The equatorial plane puts the equator
+    θ₀ is ``lat0`` (default mid-basin); "equatorial" does not use it. The equatorial plane puts the equator
     on a row of v faces (the book's placement, caption of Video 16.3), so the
     southern edge must be a whole number of cells from 0°.
 
@@ -219,7 +219,8 @@ class Domain:
             raise ValueError("an open side needs a closed basin: periodic_x excludes open_west/open_east")
         _whole(self.lon_e - self.lon_w, self.res, "the interior width lon_e − lon_w")
         _whole(self.lat_n - self.lat_s, self.res, "the interior height lat_n − lat_s")
-        _whole(self.L_d, self.res, "the sponge width L_d")
+        if self.open_west or self.open_east:
+            _whole(self.L_d, self.res, "the sponge width L_d")
         if self.coriolis == "equatorial":
             try:
                 _whole(-self.lat_s, self.res, "the distance from lat_s to the equator")
@@ -256,8 +257,8 @@ class Domain:
     @property
     def nx(self) -> int:
         """Cells across the extended basin."""
-        extra = (self.open_west + self.open_east) * _whole(self.L_d, self.res, "")
-        return self.nx_interior + extra
+        sides = self.open_west + self.open_east
+        return self.nx_interior + (sides * _whole(self.L_d, self.res, "") if sides else 0)
 
     def x_of(self, lon):
         """x (m) of longitude ``lon``: 0 on the extended basin's western wall."""
@@ -420,7 +421,9 @@ class Domain:
           or the book sponge on an open west side, which reflects ~8% of
           intraseasonal Rossby waves (gate 3).
         - Wind patches: a patch that reaches into a sponge is damped there,
-          and one that misses the interior forces nothing that is shown."""
+          and one that misses the interior forces nothing that is shown.
+
+        ``nu_h`` is accepted as in ``params``, but no check uses it."""
         out = self._resolution_warnings(mode) + self._sponge_warnings()
         x_lo, x_hi = self.x_of(self.lon_w), self.x_of(self.lon_e)
         y_lo, y_hi = 0.0, _deg_to_m(self.lat_n - self.lat_s)
@@ -433,7 +436,7 @@ class Domain:
             zones.append(("eastern", Lx - reach, Lx))
         for k, w in enumerate(winds):
             name = f"wind {k} (τ{w.component})"
-            if w.x_m is None:
+            if w.x_m is None or self.periodic_x:    # a patch of a cyclic basin is inside, wherever its centre
                 xa, xb = -math.inf, math.inf
             else:
                 xa, xb = w.x_m - w.dx / 2, w.x_m + w.dx / 2
