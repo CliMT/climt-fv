@@ -16,9 +16,12 @@ the departures y - y*:
 - *heights*: the departure of w, and what the fluxes do to the heights;
 - *w*: the departure of the lift.
 
-A sub-step takes the wind forward with the old pressure, then everything that the fluxes move with the new wind, then
-w and the heights together, implicitly in the vertical, so that thin layers do not limit it. What L leaves out is in
-F(y*), one value per stage.
+A sub-step takes the wind half its way with the old pressure, then everything that the fluxes move with this wind, then
+w and the heights together, implicitly in the vertical, so that thin layers do not limit it, and then the wind the other
+half with the new pressure. Without off-centring this is symmetric in time. With the whole push at the start instead, a
+sub-step would keep not the energy but the energy plus half a sub-step times the work of the pressure on the winds, and
+whatever makes this work jump, such as condensation, would leave energy behind. What L leaves out is in F(y*), one value
+per stage.
 
 Mass and water are exact, and over flat ground the pressure of the departures pushes no net momentum. Momentum is not
 exact over a step all the same: the advection of the wind and of w is held over the stage, so the mass that the wind's
@@ -64,7 +67,7 @@ def _pressure_departure(frozen, departure):
     """Linear departure of the layers' pressure (Pa) for the ``departure`` of the state."""
     slope = frozen.pressure
     return (slope.mass * departure.mass + slope.entropy * departure.entropy
-            + sum(s * water for s, water in zip(slope.water, departure.water))
+            + sum(s * water for s, water in zip(slope.water, departure.water, strict=True))
             + slope.depth * (departure.z[:-1] - departure.z[1:]))
 
 
@@ -142,16 +145,21 @@ def sub_step(y, slow, frozen, dtau, config, planet, column):
     old ones by the rest.
     """
     s = frozen.state
-    old = tree_map(lambda a, b: a - b, y, s)
-    p = _pressure_departure(frozen, old)
-    pushes = wind_departure(frozen, old, p, config, planet, column)
-    wind = tuple(u + dtau * (rate + push) for u, rate, push in zip(y.wind, slow.wind, pushes))
 
+    def half_pushed(state):
+        """The winds of ``state`` after half a sub-step, its departure from the stage's state and that of p."""
+        departure = tree_map(lambda a, b: a - b, state, s)
+        p = _pressure_departure(frozen, departure)
+        pushes = wind_departure(frozen, departure, p, config, planet, column)
+        wind = tuple(u + .5 * dtau * (rate + push) for u, rate, push in zip(state.wind, slow.wind, pushes))
+        return wind, departure, p
+
+    wind, old, p = half_pushed(y)
     departure = tuple(u - v for u, v in zip(wind, s.wind))
     (mass_rate, entropy_rate, water_rate, z_rate), across, heat = _moved_by(frozen, departure, config, planet, column)
     mass = y.mass + dtau * (slow.mass + mass_rate)
     entropy = y.entropy + dtau * (slow.entropy + entropy_rate)
-    water = tuple(q + dtau * (a + b) for q, a, b in zip(y.water, slow.water, water_rate))
+    water = tuple(q + dtau * (a + b) for q, a, b in zip(y.water, slow.water, water_rate, strict=True))
 
     # z = free + dtau new w, and w follows from the pressure at that z: put in, one tridiagonal system per column
     new = .5 * (1 + config.off_centring)
@@ -164,5 +172,6 @@ def sub_step(y, slow, frozen, dtau, config, planet, column):
     above, below, m = stiff[:-2], stiff[1:-1], interface_mass(s.mass)
     w = solve(-above / m, 1 + (above + below) / m, -below / m, y.w + dtau * (slow.w - lift))
     state = DycoreState(wind, mass, entropy, water, free + dtau * new * with_ground(w), w)
+    state = state._replace(wind=half_pushed(state)[0])
     stage = frozen.parts.fluxes.across
     return state, Moved(tuple(a + b for a, b in zip(stage, across)), frozen.heat + heat)

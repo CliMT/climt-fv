@@ -5,7 +5,8 @@ A model supplies three module-level functions:
 - ``step(state, t, dt, traced, static) -> (state, flux)``, one time step. ``flux`` is a pytree of arrays; a model
   without one returns ``()``, not None.
 - ``health(xp, state) -> tuple of scalars``, computed where the state lives (``xp`` is numpy or jax.numpy). Combine the
-  checks of all fields into one boolean: one value per field can break ``jax.vmap`` (see ``run``).
+  checks of all fields into one boolean: one value per field can break ``jax.vmap`` (see ``run``). With
+  ``run(health_takes_inputs=True)`` it is ``health(xp, state, traced, static)``.
 - ``guard(n, dt, *health_values) -> None``, called on the host; raises FloatingPointError naming step ``n`` if the
   state is no longer usable.
 
@@ -77,9 +78,10 @@ def _stack(xp, states, like):
 
 
 def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_every=None, check_every=200,
-        snapshot=None) -> RunResult:
+        snapshot=None, health_takes_inputs=False) -> RunResult:
     """Advance ``state`` by ``nsteps`` steps of ``dt`` (s) from t = 0. The module docstring describes ``step``,
-    ``health``, ``guard``, ``traced`` and ``static``.
+    ``health``, ``guard``, ``traced`` and ``static``. ``health_takes_inputs`` is for a check that needs the last
+    two.
 
     A NumPy state runs a Python loop. A state with a JAX array in it runs a jitted ``lax.scan`` in chunks of at most
     ``check_every`` steps, with the state, ``dt`` and ``traced`` converted to float64; runs that differ only in their
@@ -103,10 +105,12 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
         snapshot = _identity
     leaves = _leaves(state)
     xp = namespace(*leaves)
-    guard(0, dt, *health(xp, state))
+    inputs = (traced, static) if health_takes_inputs else ()
+    guard(0, dt, *health(xp, state, *inputs))
     stops = stop_points(nsteps, save_every, check_every)
     if any(is_jax_array(x) for x in leaves):
-        return _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save_every, snapshot)
+        return _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save_every, snapshot,
+                        health_takes_inputs)
 
     snaps, flux, n = [], None, 0
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -114,7 +118,7 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
             while n < stop:
                 state, flux = step(state, n * dt, dt, traced, static)
                 n += 1
-            guard(n, dt, *health(np, state))
+            guard(n, dt, *health(np, state, *inputs))
             if save_every is not None and n % save_every == 0:
                 snaps.append(snapshot(state))
     snapshots = None if save_every is None else _stack(np, snaps, None if snaps else snapshot(state))
@@ -135,7 +139,7 @@ def _jax_chunk():
     import jax
     import jax.numpy as jnp
 
-    def chunk(state, offset, n_active, dt, traced, *, step, health, static, length):
+    def chunk(state, offset, n_active, dt, traced, *, step, health, static, length, health_takes_inputs):
         def advance(state, i):
             t = (offset + i).astype(jnp.float64) * dt
             return step(state, t, dt, traced, static)
@@ -149,12 +153,13 @@ def _jax_chunk():
         _, flux = jax.eval_shape(advance, state, steps[0])
         flux = tree_map(lambda x: jnp.zeros(x.shape, x.dtype), flux)
         (state, flux), _ = jax.lax.scan(body, (state, flux), steps)
-        return state, flux, health(jnp, state)
+        return state, flux, health(jnp, state, *((traced, static) if health_takes_inputs else ()))
 
-    return jax.jit(chunk, static_argnames=("step", "health", "static", "length"))
+    return jax.jit(chunk, static_argnames=("step", "health", "static", "length", "health_takes_inputs"))
 
 
-def _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save_every, snapshot):
+def _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save_every, snapshot,
+             health_takes_inputs):
     import jax
     import jax.numpy as jnp
 
@@ -169,7 +174,8 @@ def _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save
     for stop in stops:
         state, flux, healthy = chunk(
             state, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64), dt_j, traced,
-            step=step, health=health, static=static, length=length)
+            step=step, health=health, static=static, length=length,
+            health_takes_inputs=health_takes_inputs)
         n = stop
         # Not any(): under jax.grad a float health value is a tracer, but the guard must still run.
         if not all(isinstance(x, jax.core.Tracer) for x in healthy):

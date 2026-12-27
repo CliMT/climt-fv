@@ -1,0 +1,8 @@
+a drop falls at 755 D^0.764 density^-0.38 m/s (D in m)
+share of cloud swept up = 3.48 content^0.941 density^-0.38 1/s
+  air 1.15 kg/m3, rain  0.1 g/kg: 6.47e-04 1/s; Klemp and Wilhelmson 6.96e-04
+  air 1.15 kg/m3, rain  1.0 g/kg: 5.65e-03 1/s; Klemp and Wilhelmson 5.22e-03
+  air 1.15 kg/m3, rain 10.0 g/kg: 4.94e-02 1/s; Klemp and Wilhelmson 3.91e-02
+  air 0.5 kg/m3, rain  0.1 g/kg: 4.06e-04 1/s; Klemp and Wilhelmson 6.96e-04
+  air 0.5 kg/m3, rain  1.0 g/kg: 3.54e-03 1/s; Klemp and Wilhelmson 5.22e-03
+  air 0.5 kg/m3, rain 10.0 g/kg: 3.09e-02 1/s; Klemp and Wilhelmson 3.91e-02

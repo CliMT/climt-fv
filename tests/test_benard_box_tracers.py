@@ -9,6 +9,7 @@ import pytest
 from climt_fv.benard import box
 from tests import tracer_promises as promise
 from tests.benard_box_helpers import KINDS, PARAMS, start
+from tests.test_benard_cloudy import STRONG, cloudy
 
 ANY = (promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative)
 # only of air whose mass nothing but the wind changes: rain and vapour with weight come and go without tracer
@@ -110,3 +111,24 @@ def test_with_acoustic_sub_steps():
     end = run_of(config, column, state, amounts, 10).state.air
     np.testing.assert_allclose(end.tracers[0] / end.mass, .7, rtol=1e-12)
     np.testing.assert_allclose(end.tracers.sum((1, 2, 3)), amounts.sum((1, 2, 3)), rtol=1e-12)
+
+
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_cloudy_air_carries_tracers_that_change_nothing_else(hydrostatic):
+    """Vapour that condenses, cloud that turns into rain and rain that falls leave the tracers where they are."""
+    config, column, state = cloudy(with_entropy=True, wind=5., noise=2., hydrostatic=hydrostatic)
+    ratio = np.random.default_rng(1).random((2, *config.dycore.shape))
+    dt = box.max_stable_dt(state, config, STRONG, column, safety=.6)
+
+    def end(tracers):
+        carrying = state._replace(air=state.air._replace(tracers=tracers))
+        return box.run(carrying, config, STRONG, column, dt, 5).state
+
+    plain, tagged = end(()), end(ratio * state.air.mass)
+    assert np.any(plain.air.water[1] != state.air.water[1]) and np.any(plain.ledger.rain > 0)
+    for with_, without in zip(tagged.air._replace(tracers=()), plain.air._replace(tracers=())):
+        np.testing.assert_array_equal(np.stack(with_) if isinstance(with_, tuple) and with_ else with_,
+                                      np.stack(without) if isinstance(without, tuple) and without else without)
+    np.testing.assert_allclose(tagged.air.tracers.sum((1, 2, 3)), (ratio * state.air.mass).sum((1, 2, 3)), rtol=1e-12)
+    assert (box.budget(state, tagged, config, STRONG, column, 1.)
+            == box.budget(state, plain, config, STRONG, column, 1.))

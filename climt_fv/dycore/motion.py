@@ -25,7 +25,7 @@ from .config import (ahead, behind, face_mean, face_value, layer_mean, level_val
                      with_ends, with_ground)
 from .energy import kinetic
 from .state import DycoreState, interface_mass
-from .thermo import mixture, pressure_temperature
+from .thermo import _more_than_dry, mixture, pressure_temperature
 
 _LEAST_OUTFLOW = 1e-150     # amount/m2/s; see no_more_than
 
@@ -249,7 +249,7 @@ def _workless_force(state, slopes, carried, config):
     static = slopes.mass - kinetic(state, config)
     along = [static - behind(static, shift) for shift in shifts]
     between = static[1:] - static[:-1]
-    for moved, slope in zip(carried, (slopes.entropy, *slopes.water)):
+    for moved, slope in zip(carried, (slopes.entropy, *slopes.water), strict=True):
         along = [f + c * (slope - behind(slope, shift)) for f, c, shift in zip(along, moved.faces, shifts)]
         between = between + moved.levels * (slope[1:] - slope[:-1])
     return along, between
@@ -313,12 +313,10 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     # no lift at the ground, where w stays 0; the flux vanishes there too
     p_rate = -(planet.g0 - layer_mean(with_ground(lift))) * layer_mean(down)
     sigma_rate, *q_rates = [(moved.exchange - total / mass * mass_rate) / mass
-                            for total, moved in zip((state.entropy, *state.water), carried)]
-    # what vapour and condensate have more than the dry air they replace
-    R_more = planet.r_vap - planet.r_dry, -planet.r_dry
-    cp_more = planet.cp_vap - planet.cp_dry, planet.cp_cond - planet.cp_dry
-    R_rate = sum(more * rate for more, rate in zip(R_more, q_rates))
-    cp_rate = sum(more * rate for more, rate in zip(cp_more, q_rates))
+                            for total, moved in zip((state.entropy, *state.water), carried, strict=True)]
+    R_more, cp_more = _more_than_dry(state.water, planet)
+    R_rate = sum(more * rate for more, rate in zip(R_more, q_rates, strict=True))
+    cp_rate = sum(more * rate for more, rate in zip(cp_more, q_rates, strict=True))
     log_T_rate = (sigma_rate + R_rate * xp.log(p / planet.p_ref) - cp_rate * xp.log(T / planet.t_ref)) / cp
     depth_rate = depth * (mass_rate / mass + R_rate / R + log_T_rate - (cp - R) / cp * p_rate / p)
     balanced = xp.cumsum(depth_rate[::-1], axis=0)[::-1]

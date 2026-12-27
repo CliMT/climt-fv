@@ -62,26 +62,26 @@ def test_the_sub_steps_hold_all_of_sound_at_rest(layers):
     assert errors[1] < 1e-2
 
 
-@layers_of
-def test_a_step_at_rest_is_its_sub_steps(layers):
+def step_less_its_sub_steps(layers):
+    """The largest difference between a step of 6 s at rest and its four sub-steps, relative."""
     modes = Modes(layers, 1e3)
     whole = modes.step(SIX_CELLS, 6., 4)
     four = np.linalg.matrix_power(modes.sub_step(SIX_CELLS, 1.5)[0], 4)
     error = np.abs(whole - four).max() / np.abs(four).max()
     print(f"a step less its sub-steps: {error:.2e}")
-    assert error < 1e-5
+    return error
 
 
-def test_without_the_heat_of_the_exchange_sound_grows(monkeypatch):
+@layers_of
+def test_a_step_at_rest_is_its_sub_steps(layers):
+    assert step_less_its_sub_steps(layers) < 1e-5
+
+
+def test_without_the_heat_of_the_exchange_a_step_at_rest_is_not_its_sub_steps(monkeypatch):
     """Negative control: the heat of the departures is left out of the sub-steps, so that all heat is held over a
     stage."""
-    modes = Modes(EQUAL, 1e3)
-    quiet = modes.growth(6., 4)
     monkeypatch.setattr(acoustic, "_returned_heat", lambda frozen, fluxes, lattice: 0 * frozen.state.mass)
-    loud = modes.growth(6., 4)
-    print(f"growth per hour, cells, rad/s: with the heat {quiet}, without {loud}")
-    assert quiet[0] < 1e-5
-    assert loud[0] > 1.
+    assert step_less_its_sub_steps(EQUAL) > 1e-2
 
 
 # ------------------------------------------------------------------ one sub-step
@@ -140,6 +140,23 @@ def test_a_sub_step_has_the_fluxes_and_the_heat_of_its_wind(shape, lattice):
 
 
 @on_all_lattices
+def test_a_sub_step_can_be_taken_back(shape, lattice):
+    """Without off-centring a sub-step is symmetric in time: one of -dtau undoes it. So its error in the energy does not
+    grow with what happens between the sub-steps, such as condensation (docs/acoustic_substeps.md, section 5)."""
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4, off_centring=0.)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    start, _ = rough_state(config, PLANET, 2, hills=100., seed=5)
+    slow, frozen = stage_terms(state, config, PLANET, column)
+    dtau = explicit_limit(state, config)
+    there, _ = acoustic.sub_step(start, slow, frozen, dtau, config, PLANET, column)
+    back, _ = acoustic.sub_step(there, slow, frozen, -dtau, config, PLANET, column)
+    for a, b, c in zip(fields(back), fields(start), fields(there), strict=True):
+        moved = np.abs(c - b).max()
+        assert moved > 0
+        assert np.abs(a - b).max() < 1e-10 * moved
+
+
+@on_all_lattices
 def test_the_pressure_of_the_departures_pushes_no_net_momentum(shape, lattice):
     config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
     state, column = rough_state(config, PLANET, 2)          # flat ground
@@ -158,17 +175,21 @@ def test_the_pressure_of_the_departures_pushes_no_net_momentum(shape, lattice):
 
 
 @on_all_lattices
-def test_short_split_steps_approach_explicit_ones(shape, lattice):
-    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4)
+@pytest.mark.parametrize("off_centring, least", ((0., 6.), (.1, 3.5)))
+def test_short_split_steps_approach_explicit_ones(shape, lattice, off_centring, least):
+    """The sub-steps are symmetric in time, so a split step differs from an explicit one by the third order of the step:
+    8 times less at half of it. Off-centring leaves the second order, in the heights and w: 4 times less."""
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4, off_centring=off_centring)
     state, column = rough_state(config, PLANET, 2, hills=100.)
-    dt = explicit_limit(state, config, safety=1.) / 4
+    dt = explicit_limit(state, config, safety=1.) / 16
     differences = []
     for h in (dt, dt / 2):
         split, explicit = [step(state, c, PLANET, column, h)[0] for c in (config, replace(config, n_acoustic=None))]
         differences.append([np.abs(a - b).max() for a, b in zip(fields(split), fields(explicit), strict=True)])
     ratios = np.divide(*differences)
     print("differences fall by", ratios.round(2))
-    assert ratios.min() > 3.5
+    assert ratios.min() > least
+    assert ratios[:-2].min() > 6        # all but the heights and w, whatever the off-centring
 
 
 @on_all_lattices
@@ -189,8 +210,8 @@ def test_mass_and_water_are_exact(shape, lattice):
 
 def test_momentum_changes_only_by_the_mass_that_the_departures_move():
     """Over flat ground. The sub-steps move mass with the wind's departure from the stage's, but the advection of
-    momentum is held over the stage: this mass arrives without the momentum that it had. The change is small, second
-    order in the step, and hardly anything else is in it: the rest is third order."""
+    momentum is held over the stage: this mass arrives without the momentum that it had. Over a step the change is
+    small, third order in the step, and so is the part of it that has other causes."""
     config = DycoreConfig((4, 4, 5), 2e3, "hexagons", n_acoustic=4)
     state, column = rough_state(config, PLANET, 1)
 
@@ -222,9 +243,8 @@ def test_momentum_changes_only_by_the_mass_that_the_departures_move():
               "of it not by the departures' mass")
     print(f"half the step: the change falls by {changes[0] / changes[1]:.2f}, the rest by {rests[0] / rests[1]:.1f}")
     assert rests[0] / rests[1] > 6      # third order: 8 in the limit
-    # Both bounds were measured for this state. Second order is 4 in the limit; some other seeds give 3.1.
-    assert changes[0] < 1e-5
-    assert changes[0] / changes[1] > 3.5
+    assert changes[0] < 1e-6            # measured for this state: 2.3e-7
+    assert changes[0] / changes[1] > 6
 
 
 @on_all_lattices

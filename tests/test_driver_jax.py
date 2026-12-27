@@ -11,7 +11,8 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv.driver import _jax_chunk, run  # noqa: E402
 from tests.helpers import assert_tree_allclose  # noqa: E402
-from tests.test_driver import Pair, check_ramp, decay_step, finite, finite_guard, initial  # noqa: E402
+from tests.test_driver import (Pair, check_health_with_inputs, check_ramp, decay_step, finite,  # noqa: E402
+                               finite_guard, initial)
 
 
 def _to_jax(state):
@@ -43,6 +44,10 @@ def test_jax_matches_numpy():
 def test_time_dependent_step_with_flux(nsteps):
     """Seven steps in chunks of three: the last chunk is masked, and t carries over from one chunk to the next."""
     check_ramp(_to_jax(initial()), nsteps)
+
+
+def test_health_with_inputs():
+    check_health_with_inputs(_to_jax(initial()))
 
 
 def test_grad_through_run():

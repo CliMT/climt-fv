@@ -3,7 +3,7 @@
 The steps are about four times the explicit ones and are those of docs/acoustic_substeps.md, section 4, except for
 the waves with 40 layers (see ``test_waves``). The bars on errors are those of the explicit gates
 (tests/test_dycore_gates.py) and those on the unaccounted energy, the change of total energy less the integrated
-energy that the sources state, are 1.25 x the losses of the prototype there; most of that loss is from off-centring.
+energy that the sources state, are 1.25 x the losses measured there; most of that loss is from off-centring.
 Where a run is compared with the explicit step's, that is run here at its own longest step. ``-s`` shows the scores.
 """
 
@@ -42,7 +42,7 @@ def _energy_change(start, end, config, planet, column):
 
 def test_waves():
     """The step of 40 layers is half of what halving the cells alone would give, for accuracy, not stability: at 1.5 s
-    the errors of T', u and w are .0081, .0148 and .0441, over the bars of u and w, and T' falls by only 2.92 from 20
+    the errors of T', u and w are .0090, .0149 and .0453, over the bars of u and w, and T' falls by only 2.87 from 20
     layers. Off-centring is first order in time, and the scheme's error in space falls faster. At .75 s u still passes
     at 40 layers with no margin (.01374 against .01375), as the explicit step's own error is .0134: a small change of
     the scheme can trip it."""
@@ -130,7 +130,7 @@ def test_rain():
     assert abs(split / explicit - 1) < .005
     for error, column_mass in budgets:
         assert abs(error) < 1e-12 * column_mass
-    assert unaccounted[0] > -170.
+    assert -51. < unaccounted[0] < 0
     assert abs(unaccounted[0]) > 1.5 * abs(unaccounted[1])
 
 

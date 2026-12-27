@@ -36,6 +36,8 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 | The hydrostatic column on the sphere: exchange between layers, heat that closes the energy | `climt_fv.dycore.sphere` |
 | The dycore's energy; its pressure force, balance and budgets are taken from it | `climt_fv.dycore.energy` |
 | The rule from what a process brings to rates of change | `climt_fv.dycore.sources.source_rates` |
+| Cloud and rain physics, tunable or for one condensible | not here: an argument that returns amounts and speeds (`climt_fv.benard.physics.Cloud`); climt is to provide it |
+| What condensing does to temperature and entropy, whatever the amount | `climt_fv.dycore.sources.condensed` |
 | Each test case (initial state, parameters, reference values) | the app's `cases` module |
 | Equation set | one tendency and one fast step (`climt_fv.dycore.acoustic`), with switches |
 

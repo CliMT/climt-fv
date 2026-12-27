@@ -256,7 +256,7 @@ def spin_up(rung, hydrostatic, quick, folder):
     arguments = json.loads(json.dumps({
         "rung": rung, "hydrostatic": hydrostatic, "cells": config.dycore.shape, "spacing": config.dycore.spacing,
         "scheme": "upwind3", "limiter": None, "entropy": False, "seconds": times.unit * times.spin_up,
-        "params": {name: float(value) for name, value in params._asdict().items() if name != "planet"}}))
+        "params": jax.tree.map(float, {**params._asdict(), "planet": None})}))
     paths, structure = jax.tree_util.tree_flatten_with_path(state)
     names = [jax.tree_util.keystr(path) for path, _ in paths]
     file = spin_up_path(rung, hydrostatic, quick, folder)
