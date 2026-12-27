@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+* **Fixed** — cells next to a pole no longer run dry in fast shallow water
+  (``climt_fv.shallow_water.sphere``, issue 33). The polar filter now also acts
+  on the flux of the depth, where it held only the winds, and in the same way on
+  the forces, so that the budgets close as before. Results change a little near
+  the poles: the largest error of a smooth flow over them rises by 10 to 26 %,
+  the mean error does not. The ground pushes on the filtered depth there.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` reports negative rain
+  as it does negative vapour (issue 147).
 * **Added** — ``SphereConfig(polar_filter="fluxes")`` in
   ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
   entropy, waters and tracers and the whole acceleration, where the default,
