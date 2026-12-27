@@ -301,10 +301,13 @@ def main(arguments=None):
         return
     if options.days is None:
         parser.error("give --days, or --table")
-    if options.n_acoustic is not None and not options.non_hydrostatic:
-        parser.error("--n-acoustic needs --non-hydrostatic")
-    if options.longest_step is not None and not options.longest_step > 0:
-        parser.error("--longest-step must be positive")
+    if options.n_acoustic is not None:
+        if not options.non_hydrostatic:
+            parser.error("--n-acoustic needs --non-hydrostatic")
+        if options.n_acoustic < 2 or options.n_acoustic % 2:
+            parser.error(f"--n-acoustic must be an even number of at least 2, got {options.n_acoustic}")
+    if options.longest_step is not None and not 0 < options.longest_step < math.inf:
+        parser.error(f"--longest-step must be positive and finite, got {options.longest_step}")
     simulate(options.kind, not options.non_hydrostatic, options.columns, options.levels, options.block, options.days,
              options.out, options.water_limiter, options.n_acoustic, options.longest_step)
 
