@@ -1,0 +1,5 @@
+144 rows, seed 2, upwind 1.0, step 6 s, start: lowest 0.536
+  day  0.25 lowest +0.3317 at lat +59.4 lon  82.5, largest wind   2853
+  day  0.50 lowest +0.1754 at lat +66.9 lon  66.2, largest wind   2572
+  day  0.75 lowest -0.0001 at lat +89.4 lon  96.2, largest wind    nan
+  FAILED on day 0.572
