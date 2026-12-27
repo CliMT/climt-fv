@@ -173,6 +173,10 @@ with 60 m/s over the pole that is 28 s. With the flux filtered the step falls as
 the day–night flow crosses the poles at km/s, the factor is 9 already at 96 rows. Filtering the advection as well but keeping M S(u) (`filtered="tendencies"`) gains almost
 nothing: the limit is in the mass equation.
 
+**Update (2026-12-27).** The repair (filter the mass flux, the tracers carried by it and the acceleration, and return the withheld work as heat along the row) now also stands with third-order
+faces, vapour and limiters: 710 and 344 s at 48 and 96 rows with 60 m/s over the pole, with both budgets at round-off. It is a prototype and not in the library
+([evidence](superpowers/specs/evidence/2026-12-27-which-grid/README.md)).
+
 **In three dimensions heat can close the budget.** Filter the mass fluxes and the whole tendency of the two momenta. Each row keeps its sum,
 so there is still no torque. The work that the filter withholds from each edge goes into the entropy of the two cells beside it, as the other
 remainders already do. This grants wishes 1 and 2, and wish 3 for mass only. It is the option `polar` of `scheme.tendencies`:

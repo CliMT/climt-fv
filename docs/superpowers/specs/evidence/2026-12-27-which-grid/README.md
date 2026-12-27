@@ -1,0 +1,44 @@
+# Which grid for longer steps? The two tests of stage 0
+
+The tests of [the design for hexagons](../../2026-12-26-hexagonal-sphere-design.md), section 6. Prototypes, not library code. Run on 27 December 2026.
+
+**Verdict.** The repaired latitude–longitude filter passes all of its marks: at 96 rows, with 60 m/s over the pole, its longest step is 344 s where today's filter allows 115 s. On hexagons, noise grows on air that should rest, and faster on the finer grid: about 1 per day at 10 242 cells without a filter and 0.4 to 0.5 with one of 6 h. So latitude–longitude is the cheaper way to 1.4°, and hexagons can wait.
+
+| Command (`PYTHONPATH=<this repository> python …`) | Result |
+|---|---|
+| `latlon.py budgets` | `results/budgets.txt` |
+| `latlon.py fastest 48 60`, `latlon.py fastest 96 60` | `results/fastest.txt` |
+| `latlon.py across ROWS 60 FORM STEP DAYS EDDIES [NOISE]` | `results/across.txt` |
+| `latlon.py wave 96 flux 300 10 moist`, the same with `wind`, and with `flux … dry` | `results/wave.txt` |
+| `hexagons.py 4 40 0 16`, `4 40 6 16`, `5 40 0 9`, `5 40 6 9` | `results/hexagons.txt` |
+
+`repair.py` holds the repaired tendencies. Its head says what is filtered, and `FORMS` has the variants with one part taken away.
+
+## Latitude–longitude
+
+**The picture.** What the wind carries over a pole crosses the narrow cells in a few minutes. Today's filter smooths the wind, but a wind over the pole is smooth already and passes it. So the narrow cells still set the step. The repair smooths the flux, mass times wind, in which the narrow cells' own lumps appear.
+
+| Mark | Result |
+|---|---|
+| step above 300 s at 96 rows, 60 m/s over the pole, vapour | 344 s from the fastest eigenvalues; 6 h of the full model hold at 300 and at 330 s |
+| energy and angular momentum at round-off | 3 × 10⁻¹⁸ and 8 × 10⁻¹⁹ of the terms on a rough state over mountains; without the returned heat energy misses by 3 × 10⁻³ |
+| 10 days of the baroclinic wave at 96 rows, 300 s | done, with vapour and dry |
+
+- **Every part is needed.** With the tracers left out of the filter the step falls back to 117 s. With the heat left beside the edges instead of spread along the row it is 296 s.
+- **The wave does not notice the filter:** the least pressure on day 10 is 931.85 hPa with both filters.
+- **The longer step costs little accuracy:** at 48 rows, over 5 days with eddies, the repair at 480 s stays within 2 % of today's filter at 240 s.
+
+**The limiter had to change too.** It keeps water positive by letting no cell give more than it holds. In a narrow cell several cells' worth of air passes in one step, so it cut fluxes that were right, and a steady flow drifted by up to 18 m/s in 6 h at 96 rows and 300 s. In the filtered rows the rule now holds for the row as a whole, and a flux along the row mends any cell that would become negative. The drift is then 0.3 m/s.
+
+## Hexagons
+
+Rigid rotation of stratified air is a steady state, so the exact growth is 0. 28 levels of climt, 40 m/s, centred faces. Growth per day of a small disturbance, at the end of the run:
+
+| Cells | No filter | Filter of 6 h on the shortest wave |
+|---|---|---|
+| 2 562 | 0.42 (day 16) | 0.05 (day 16) |
+| 10 242 | 0.96 (day 9) | 0.40 (day 9; 0.47 at most) |
+
+- **It doubles when the spacing halves,** as the test with a single vertical mode said. 0.45 per day is a doubling in a day and a half.
+- **It sits near the ground:** half of the disturbance's wind energy lies below 900 hPa at 10 242 cells.
+- **Not tested:** filters faster than 6 h at 10 242 cells, what they do to the baroclinic wave, third-order faces, and whether storms and a boundary layer hold the growth in check.

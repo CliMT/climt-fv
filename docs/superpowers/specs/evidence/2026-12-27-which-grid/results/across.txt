@@ -1,0 +1,9 @@
+48 rows, 60 m/s, eddies 0, wind, 480 s, every 2.4 h:  746.09 FAILED before 4.8 h
+48 rows, 60 m/s, eddies 0, wind, 240 s, every 2.4 h:  0.20 0.25 0.29 0.31 0.35 0.42 0.51 0.58 0.59 0.56; energy -1.3e-07 W/m2, angular momentum -6e-16, vapour +7e-16, least +3e-01 kg/m2, T 215 to 281 K, max wind 60
+48 rows, 60 m/s, eddies 0, flux, 240 s, every 2.4 h:  0.17 0.25 0.29 0.31 0.35 0.42 0.51 0.58 0.59 0.56; energy -1.3e-07 W/m2, angular momentum -6e-16, vapour +0e+00, least +3e-01 kg/m2, T 215 to 281 K, max wind 60
+48 rows, 60 m/s, eddies 0, flux, 480 s, every 2.4 h:  0.17 0.25 0.29 0.31 0.35 0.42 0.51 0.58 0.59 0.56; energy -4.9e-07 W/m2, angular momentum -1e-15, vapour +4e-16, least +3e-01 kg/m2, T 215 to 281 K, max wind 60
+96 rows, 60 m/s, eddies 0, flux, 300 s, every 0.6 h:  0.08 0.10 0.13 0.16 0.18 0.21 0.24 0.25 0.26 0.28; energy -2.1e-06 W/m2, angular momentum -2e-16, vapour -2e-16, least +3e-01 kg/m2, T 215 to 281 K, max wind 60
+96 rows, 60 m/s, eddies 0, flux, 330 s, every 0.6 h:  0.08 0.10 0.14 0.17 0.20 0.22 0.25 0.26 0.28 0.28; energy -2.4e-06 W/m2, angular momentum -5e-16, vapour +0e+00, least +3e-01 kg/m2, T 215 to 281 K, max wind 60
+48 rows, 60 m/s, eddies 10, wind, 240 s, every 12 h:  26.73 42.23 48.14 40.45 35.47 31.67 32.97 39.49 36.95 38.33; energy -1.8e-06 W/m2, angular momentum -9e-16, vapour +4e-16, least +2e-01 kg/m2, T 212 to 284 K, max wind 65
+48 rows, 60 m/s, eddies 10, flux, 480 s, every 12 h:  26.73 42.23 48.14 40.41 35.46 31.42 33.00 38.91 36.93 38.73; energy -1.2e-05 W/m2, angular momentum -1e-15, vapour -4e-16, least +2e-01 kg/m2, T 212 to 284 K, max wind 66
+96 rows, 60 m/s, eddies 0, flux, limiter by cell, 300 s, every 0.6 h:  1.29 3.67 5.44 6.66 7.71 9.75 11.06 11.52 16.19 17.68; energy -1.8e-06 W/m2, angular momentum -6e-16, vapour +2e-16, least +5e-02 kg/m2, T 209 to 285 K, max wind 71

@@ -1,0 +1,10 @@
+48 rows, 60 m/s, moist; crossing the first cell allows 394 s
+  wind                               longest step   383 s   (fastest -1.94e-03+4.96e-03j per s; 2 s)
+  flux                               longest step   710 s   (fastest -2.34e-05+2.53e-03j per s; 5 s)
+  flux, heat left beside the edges   longest step   706 s   (fastest -4.20e-05+2.59e-03j per s; 2 s)
+  flux, tracers not filtered         longest step   475 s   (fastest -1.94e-03+4.95e-03j per s; 2 s)
+96 rows, 60 m/s, moist; crossing the first cell allows 98 s
+  wind                               longest step   115 s   (fastest -7.97e-03+2.03e-02j per s; 6 s)
+  flux                               longest step   344 s   (fastest -3.81e-05+5.17e-03j per s; 8 s)
+  flux, heat left beside the edges   longest step   296 s   (fastest -1.14e-04-6.22e-03j per s; 4 s)
+  flux, tracers not filtered         longest step   117 s   (fastest -7.79e-03+2.01e-02j per s; 5 s)

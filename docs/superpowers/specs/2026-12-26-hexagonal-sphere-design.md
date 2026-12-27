@@ -2,7 +2,7 @@
 
 **Status: second draft of 2026-12-26, not approved.** The first was reviewed by an independent agent on the same day; section 8 says what that changed. It concerns phase 9 of [`2026-12-23-compressible-dycore-design.md`](2026-12-23-compressible-dycore-design.md) (§4.2), the quasi-uniform grid. Scripts and output: [`evidence/2026-12-26-hexagonal-sphere/`](evidence/2026-12-26-hexagonal-sphere/).
 
-**Recommendation.** Don't build the whole of it yet. Hexagons gain nothing at 2.8° and about a factor of two in the time step at 1.4°, and a repair of the latitude–longitude core may give the same while it keeps angular momentum exact. Two small tests (section 6, stage 0) decide between them.
+**Recommendation (27 December, after the two tests of stage 0): don't build it now.** Hexagons gain nothing at 2.8° and about a factor of two in the time step at 1.4°. The repaired latitude–longitude core gives the longer step too, passed every mark, and keeps angular momentum exact. On hexagons, noise in a whole column grows at 0.4 to 0.5 per day at 10 242 cells with the usual filter. Results: [`evidence/2026-12-27-which-grid/`](evidence/2026-12-27-which-grid/README.md).
 
 ## 1. Why, and what for
 
@@ -28,7 +28,7 @@
 
 | | For | Against |
 |---|---|---|
-| **0. Repair latitude–longitude** ([`sphere_gate.md`](../../sphere_gate.md), section 3): filter the mass flux, carry entropy with the filtered flux of filtered σ, return the withheld work as heat along the row | tested in a prototype: 688 and 336 s at 48 and 96 rows with 60 m/s over the pole, against 344 and 95 s; the step falls as the spacing; angular momentum and energy exact; climt's analyses work unchanged | the least robust form without damping; not tested with third-order faces or vapour; narrow cells stay |
+| **0. Repair latitude–longitude** ([`sphere_gate.md`](../../sphere_gate.md), section 3): filter the mass flux, carry entropy with the filtered flux of filtered σ, return the withheld work as heat along the row | tested in a prototype: 688 and 336 s at 48 and 96 rows with 60 m/s over the pole, against 344 and 95 s; the step falls as the spacing; angular momentum and energy exact; climt's analyses work unchanged. With third-order faces and vapour: 710 and 344 s (stage 0) | the least robust form without damping; the water limiter has to work by row near the poles; narrow cells stay |
 | 0b. The filter of Tort, Dubos and Melvin (2015) | energy exact without returned heat; that page calls it the first thing to try | not tested here; its pressure force would have to be replaced |
 | **1. Hexagons with the wind across each edge** | no narrow cells, no filter at the poles; lines between centres cross edges at right angles, so the pressure force needs two cells; energy-exact operators exist and are tested ([`horizontal_grids.md`](../../horizontal_grids.md)) | the instability of section 3; angular momentum only approximate; larger errors near pentagons; three winds per cell, not two |
 | 2. Hexagons with the whole wind in the cells | the global angular momentum could be exact (my conjecture; the pressure torque was checked) | two cells sit on the poles, where the wind cannot be recovered from angular momentum; the pressure force does not see a checkerboard; energy not worked out |
@@ -57,7 +57,7 @@ Among quasi-uniform grids hexagons are the best supported: Weller, Thuburn and C
 - **Why** (abstract of Bell, Peixoto and Thuburn 2017): in this form of the momentum equation the vorticity flux and the gradient of kinetic energy should cancel for a uniform wind, and in the sum they do not. They find it for layers at fixed heights and not for layers that move with the air, and stronger on the Lorenz staggering, which this model uses.
 - **The usual remedy does not help here.** MPAS takes 3/8 of a cell's kinetic energy from its corners (its code; its technical note, equation 4.20, has the weights the other way round). In the table's form that changes growth by less than ±50 %, in either direction, and 5/8 doubles it. So the design keeps the plain kinetic energy.
 - **How much matters is open.** At the target size, with DYNAMICO's 6 h filter, noise doubles in 2 days at 40 m/s in the slowest modes. DYNAMICO has the plain kinetic energy, the same 10 242 cells and that filter, and ran Held and Suarez's climate for 1200 days. So this growth need not spoil a run, but it says nothing about small signals.
-- **climt's 28 levels have slower modes still:** about half are below 5 m/s and the slowest near 0.1 m/s (the reviewer's calculation).
+- **climt's 28 levels have slower modes still:** about half are below 5 m/s and the slowest near 0.1 m/s (the reviewer's calculation). The whole column at 40 m/s grows faster than the table: 0.4 per day at 2 562 cells and 1.0 at 10 242 without a filter, 0.05 and 0.4 to 0.5 with the 6 h filter (stage 0).
 
 ## 4. Scheme
 
@@ -99,6 +99,8 @@ Symbols: m is the mass of a layer per unit area, F the mass flux through an edge
 
 - *Hexagons:* section 3 as a whole column, rigid rotation of stratified air on 28 levels at 2 562 and 10 242 cells. **Bar:** no faster growth than DYNAMICO's choices give in the same test (plain kinetic energy, filter of 6 h at level 5), and with the filter chosen the baroclinic wave's first mode keeps its growth to 5 %.
 - *Latitude–longitude:* way 0 with third-order faces and vapour. **Bar:** at 96 rows with 60 m/s over the pole a step above 300 s, both budgets at round-off, and 10 days of the baroclinic wave without failure.
+
+**Result, 27 December** ([`evidence/2026-12-27-which-grid/`](evidence/2026-12-27-which-grid/README.md)). *Way 0 passes all three marks:* 344 s, both budgets at round-off, 10 days of the wave with vapour and dry. *Hexagons* were run only with DYNAMICO's choices, which are this design's: 0.4 to 0.5 per day at 10 242 cells. A faster filter, and what it does to the wave, were not tested, so their mark is open.
 
 If way 0 passes, it is the cheaper way to 1.4° and hexagons wait. If it fails and hexagons pass, go on:
 

@@ -1,0 +1,6 @@
+  wind                               energy -5e-18   angular momentum +5e-18   vapour -2e-17
+  wind, no heat                      energy -3e-03   angular momentum +5e-18   vapour -2e-17
+  flux                               energy -3e-18   angular momentum -8e-19   vapour +6e-18
+  flux, heat left beside the edges   energy +1e-18   angular momentum -8e-19   vapour +6e-18
+  flux, tracers not filtered         energy -6e-18   angular momentum -8e-19   vapour -7e-18
+  flux, limiter by cell              energy -2e-18   angular momentum -8e-19   vapour +2e-17
