@@ -53,7 +53,8 @@ class DycoreConfig:
     ``shape`` is (nz, ny, nx) and ``spacing`` the distance between cell centres in m. ``lattice`` is "squares"
     (with ny = 1 a slice in x and height) or "hexagons". The schemes are those of ``reconstruct.SCHEMES`` except
     "weno5js". ``limiter`` is None, "monotone" or "colella_sekora", which spares smooth peaks but lets water become
-    slightly negative, or a pair of these: one for entropy and one for water. It does not act on momentum.
+    slightly negative, or a pair of these: one for entropy and one for water. It does not act on momentum. Without a
+    limiter for entropy a warm bubble becomes warmer than it was.
     In the layers next to the lid and the ground "monotone" keeps water from becoming negative, but not entropy or
     water from passing the largest value around: the values beyond the ends are extrapolated linearly, so an extremum
     there is not seen as one.
@@ -76,7 +77,7 @@ class DycoreConfig:
     hydrostatic: bool = False
     scalar_scheme: str = "upwind3"
     momentum_scheme: str = "upwind3"
-    limiter: str | tuple = None
+    limiter: str | tuple = ("colella_sekora", "monotone")
     n_acoustic: int | None = None
     off_centring: float = .1
     tracer_limiter: str | None = "monotone"

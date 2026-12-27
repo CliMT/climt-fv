@@ -2,6 +2,16 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Changed** — ``DycoreConfig.limiter`` is ``("colella_sekora", "monotone")`` by
+  default, for entropy and for water, where it was None. A warm bubble no longer
+  becomes warmer than it was, and a cold front depends less on the spacing, but
+  on coarse cells its coldest air warms more (``docs/vertical_slice.md``,
+  section 4). ``limiter=None`` gives the results of before. The cases of
+  ``climt_fv.benard`` name their limiter and do not change.
+
 0.4.0
 -----
 

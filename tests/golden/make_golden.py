@@ -196,11 +196,12 @@ def integrators():
 
 # (config, number of waters)
 DYCORE_CASES = {
-    "slice": (DycoreConfig((6, 1, 8), 2e3, scalar_scheme="upwind3", momentum_scheme="upwind3"), 2),
-    "squares_dry": (DycoreConfig((6, 5, 8), 2e3, scalar_scheme="centred2", momentum_scheme="centred2"), 0),
+    "slice": (DycoreConfig((6, 1, 8), 2e3, scalar_scheme="upwind3", momentum_scheme="upwind3", limiter=None), 2),
+    "squares_dry": (DycoreConfig((6, 5, 8), 2e3, scalar_scheme="centred2", momentum_scheme="centred2",
+                                 limiter=None), 0),
     "hexagons": (DycoreConfig((5, 6, 6), 2e3, "hexagons", scalar_scheme="weno5z", momentum_scheme="weno5z",
                               limiter="monotone"), 2),
-    "hydrostatic": (DycoreConfig((6, 5, 8), 2e3, hydrostatic=True), 1),
+    "hydrostatic": (DycoreConfig((6, 5, 8), 2e3, limiter=None, hydrostatic=True), 1),
 }
 
 

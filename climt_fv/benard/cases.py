@@ -249,7 +249,7 @@ def thin_layer(ra, contrast=.1, adiabatic=.5, cells=24, hydrostatic=False, schem
     depth = adiabatic * excess * planet.cp_dry / planet.g0
     total = (1 + adiabatic) * excess
     grid = DycoreConfig((cells, 1, cells), depth / cells, hydrostatic=hydrostatic, scalar_scheme=scheme,
-                        momentum_scheme=scheme)
+                        momentum_scheme=scheme, limiter=None)
     config = BoxConfig(grid, kind="dry", surface="plates", entropy=False)
 
     above = np.linspace(1., 0., cells + 1)                              # height over depth
@@ -399,7 +399,8 @@ def moist_bubble(cloud, cloud_params=(), cells=(100, 1, 200), scheme="upwind5", 
     mass = mass / lighter
     water, entropy = layers(mass, T)
 
-    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, n_acoustic=n_acoustic)
+    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, limiter=None,
+                        n_acoustic=n_acoustic)
     config = BoxConfig(grid, kind="cloudy", surface="fixed", cloud=cloud)
     params = params._replace(t_ground=float(T[-1, 0, 0]), cloud=cloud_params)
     still = tuple(np.zeros(cells) for _ in grid.geometry.shifts)
