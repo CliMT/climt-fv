@@ -93,7 +93,8 @@ def test_the_sub_steps_hold_the_whole_rate_of_still_air(shape, lattice, in_balan
     """Over hills and with water: a short sub-step moves departures from still air as the derivative of the whole
     tendency says, by central differences. The horizontal pressures do not balance. Two things are held over the stage
     on purpose: the face mass under the pressure force and, if the columns are out of balance, the heat of the lift."""
-    config = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", momentum_scheme="centred2", n_acoustic=4)
+    config = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", momentum_scheme="centred2", limiter=None,
+                          n_acoustic=4)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     other, _ = rough_state(config, PLANET, 2, hills=100., seed=5)
     if in_balance:
@@ -125,7 +126,8 @@ def test_a_sub_step_has_the_fluxes_and_the_heat_of_its_wind(shape, lattice):
     """With face values that do not depend on the wind, the fluxes and their heat are linear in it. So a sub-step that
     finds another wind than the stage's must return what the whole tendency has at that wind. The column is in balance:
     only the heat of a lift is held over the stage."""
-    config = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", momentum_scheme="centred2", n_acoustic=4)
+    config = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", momentum_scheme="centred2", limiter=None,
+                          n_acoustic=4)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     state = state._replace(z=balanced_heights(state.mass, state.entropy, state.water, state.z[-1], PLANET, column))
     other = state._replace(wind=rough_state(config, PLANET, 2, seed=5)[0].wind)
