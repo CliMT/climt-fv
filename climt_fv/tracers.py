@@ -64,6 +64,7 @@ def each(function, tracers, *more):
     Without tracers ``tracers`` itself comes back, since a JAX scan must return the kind it was given."""
     if none(tracers):
         return tracers
+    namespace(tracers, *more)           # refuses single precision
     if is_jax_array(tracers):
         import jax
 

@@ -91,6 +91,27 @@ def test_the_largest_stable_step():
     assert max_stable_dt(plane, viscous, safety=1.) == pytest.approx(2.5 / (4 * .5 * (64 + 25)), rel=1e-14)
 
 
+@pytest.mark.parametrize("scheme, courant", (("upwind1", 1.25), ("centred4", 1.26), ("centred6", 1.09),
+                                             ("upwind3", 1.4), ("centred2", 1.4)))
+def test_schemes_that_are_stable_for_less_get_a_shorter_step(scheme, courant):
+    params = BoussinesqParams(ra=1e8)
+    for fields in (("scalar_scheme",), ("momentum_scheme",), ("scalar_scheme", "momentum_scheme")):
+        config = BoussinesqConfig((8, 1, 10), size=(2., 1.), **{name: scheme for name in fields})
+        assert max_stable_dt(config, params, safety=1.) == pytest.approx(courant / (8 + 5), rel=1e-14)
+
+
+def test_dry_plates_do_not_lengthen_the_step():
+    config = BoussinesqConfig((8, 1, 10), moist=True)
+    params = BoussinesqParams(ra=1e6, tau=.01, alpha=3., gamma=1., q_lower=0., q_upper=0.)
+    assert max_stable_dt(config, params._replace(q_lower=-1., q_upper=-1.)) == max_stable_dt(config, params)
+
+
+@pytest.mark.parametrize("wrong", ({"extrapolate": "bq"}, {"shape": (True, 1, 8)}, {"size": (np.inf, 1.)}))
+def test_a_configuration_of_wrong_types_is_refused(wrong):
+    with pytest.raises(ValueError, match=next(iter(wrong))):
+        BoussinesqConfig(**{"shape": (8, 1, 8), **wrong})
+
+
 def test_a_step_above_the_limit_is_refused():
     config, params, state = cases.box(1e5, cells=12)
     limit = max_stable_dt(config, params, safety=1.)

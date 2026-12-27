@@ -252,17 +252,18 @@ def test_a_step_longer_than_tau_is_refused():
 
 def test_rain_through_a_layer_in_one_step_is_refused():
     shallow = dict(shape=(6, 4, 4), spacing=1e4, hydrostatic=True, depth=200.)
+    params = PARAMS._replace(tau=60.)                   # so long that condensation allows the step
     config, column, state = start("full", rain=5e-3, **shallow)
     speed = np.max(fall_speed(state.air.water[1] / (state.air.z[:-1] - state.air.z[1:]),
                               state.air.mass / (state.air.z[:-1] - state.air.z[1:])))
     assert 8. * speed > 200. / 6
     with pytest.raises(ValueError, match="fall speed"):
-        box.run(state, config, PARAMS, column, 8., 1)
+        box.run(state, config, params, column, 8., 1)
 
     config, column, state = start("full", humidity=1.4, noise=0., **shallow)     # no rain yet, plenty to come
-    box.run(state, config, PARAMS, column, 8., 0)
+    box.run(state, config, params, column, 8., 0)
     with pytest.raises(FloatingPointError, match="step 1.*fall speed"):
-        box.run(state, config, PARAMS, column, 8., 3, check_every=1)
+        box.run(state, config, params, column, 8., 3, check_every=1)
 
 
 def test_max_stable_dt_is_the_smallest_limit():
@@ -272,7 +273,10 @@ def test_max_stable_dt_is_the_smallest_limit():
     assert box.max_stable_dt(state, config, PARAMS, column, safety=1.) == pytest.approx(sound, rel=1e-14)
     assert box.max_stable_dt(state, config, PARAMS, column) == pytest.approx(.8 * sound, rel=1e-14)
 
-    assert box.max_stable_dt(state, config, PARAMS._replace(tau=.1), column, safety=1.) == .1
+    # The limit of condensation itself is in tests/test_benard_box_limits.py.
+    short, shorter = (box.max_stable_dt(state, config, PARAMS._replace(tau=tau), column, safety=1.)
+                      for tau in (.1, .05))
+    assert .1 / 6 < short < .1 / 3 and shorter == pytest.approx(short / 2, rel=1e-14)
 
     shallow, col, wet = start("full", (6, 4, 4), 1e4, hydrostatic=True, depth=200., rain=5e-3)
     depth = wet.air.z[:-1] - wet.air.z[1:]
@@ -352,7 +356,8 @@ def test_acoustic_sub_steps_allow_longer_steps_and_keep_the_budgets(kind):
     config, column, state = developed(kind, STRONG)
     split = replace(config, dycore=replace(config.dycore, n_acoustic=4))
     limit = max_stable_dt(state.air, split.dycore, air_planet(kind, STRONG.planet), safety=1., column=column)
-    assert box.max_stable_dt(state, split, STRONG, column, safety=1.) == pytest.approx(limit, rel=1e-14)
+    slow = STRONG._replace(tau=100.)        # with 20 s condensation allows a little less than sound in "full" air
+    assert box.max_stable_dt(state, split, slow, column, safety=1.) == pytest.approx(limit, rel=1e-14)
     assert limit > 2 * box.max_stable_dt(state, config, STRONG, column, safety=1.)
     # off-centring, damping, numbers of steps, largest gap in W/m2: the start still rings, and both take sound out
     for off_centring, damping, steps, most in ((.1, .05, (10,), 15.), (.1, 0., (10,), 10.),

@@ -38,7 +38,11 @@ class WindSpec:
     that Y ≡ 1 for |y − y_m| < ``y_plateau`` and the cosine taper of width
     dy/2 starts there: Y = ½[1 + cos(2π(|y − y_m| − y_plateau)/dy)].
     T = 1 for ``time`` = "step" (switched on at t = 0), or sin(2πt/period)
-    for "sin". ``component`` "x" forces u, "y" forces v."""
+    for "sin". ``component`` "x" forces u, "y" forces v.
+
+    On a periodic axis the distance is that to the nearest image of the
+    centre, so that a patch may lie across the seam; ``x_flat`` needs closed
+    east and west walls."""
 
     component: str
     tau0: float
@@ -160,6 +164,9 @@ class SWParams:
         if self.winds and self.wind != "none":
             raise ValueError(f"winds needs wind='none' (got wind={self.wind!r}); "
                              "the legacy wind and WindSpec terms do not combine")
+        if self.periodic_x and any(w.x_flat != "none" for w in self.winds):
+            raise ValueError("WindSpec.x_flat needs closed east/west walls (periodic_x=False): with periodic_x its "
+                             "flat side would end in a jump; leave x_m out for a wind that is the same at every x")
         if not isinstance(self.sponges, tuple) or not all(isinstance(s, SpongeSpec) for s in self.sponges):
             raise ValueError(f"sponges must be a tuple of SpongeSpec, got {self.sponges!r}")
         if self.sponges and self.periodic_x:
@@ -273,7 +280,7 @@ def geometry(p: SWParams) -> SWGeometry:
     if not p.periodic_y:
         wall_v[[0, -1]] = True
     grid = CartesianGrid((p.ny, p.nx), (dy, dx), (p.periodic_y, p.periodic_x))
-    tau_terms = tuple(_tau_term(w, x_f, y_c, x_c, y_f) for w in p.winds)
+    tau_terms = tuple(_tau_term(w, p, x_f, y_c, x_c, y_f) for w in p.winds)
     sponge_u = np.zeros((1, nxu))
     sponge_h = np.zeros((1, p.nx))
     for sp in p.sponges:
@@ -283,15 +290,18 @@ def geometry(p: SWParams) -> SWGeometry:
                       tau_terms, sponge_u, sponge_h, _cgrid_metrics(p))
 
 
-def wind_profile(s, centre, width, flat="none", plateau=0.0):
+def wind_profile(s, centre, width, flat="none", plateau=0.0, period=None):
     """The (C.7b) window at positions ``s`` (m): 1 for |s − centre| < plateau,
     ½[1 + cos(2π(|s − centre| − plateau)/width)] up to plateau + width/2, 0
     beyond; ``flat`` "west"/"east" sets 1 for s ≤ centre / s ≥ centre.
-    ``centre`` None gives 1 everywhere."""
+    ``centre`` None gives 1 everywhere. With ``period`` (m) the distance is that
+    to the nearest of the centres centre + n·period."""
     s = np.asarray(s, dtype=np.float64)
     if centre is None:
         return np.ones_like(s)
     d = s - centre
+    if period is not None:
+        d = d - period * np.round(d / period)
     a = np.abs(d) - plateau
     prof = np.where(a < 0, 1.0,
                     np.where(a < width / 2, 0.5 * (1.0 + np.cos(2.0 * math.pi * a / width)), 0.0))
@@ -302,13 +312,13 @@ def wind_profile(s, centre, width, flat="none", plateau=0.0):
     return prof
 
 
-def _tau_term(w, x_f, y_c, x_c, y_f):
+def _tau_term(w, p, x_f, y_c, x_c, y_f):
     if w.component == "x":
         xs, ys = x_f, y_c  # u faces
     else:
         xs, ys = x_c, y_f  # v faces
-    X = wind_profile(xs, w.x_m, w.dx, w.x_flat)
-    Y = wind_profile(ys, w.y_m, w.dy, "none", w.y_plateau)
+    X = wind_profile(xs, w.x_m, w.dx, w.x_flat, period=p.Lx if p.periodic_x else None)
+    Y = wind_profile(ys, w.y_m, w.dy, "none", w.y_plateau, period=p.Ly if p.periodic_y else None)
     return (w.component, w.tau0 * Y[:, None] * X[None, :], w.time, w.omega)
 
 

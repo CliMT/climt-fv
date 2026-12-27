@@ -24,7 +24,8 @@ def totals(state, config, planet, column):
     A run without sources keeps the mass, the waters and the tracers exactly. Momentum, over flat ground, and energy
     are exact in space and change in time by the error of the time scheme. w momentum is not among them.
     """
-    xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w)
+    xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w,
+                   *state.tracers, *column, *planet)
 
     def box(c):
         return xp.mean(xp.sum(c, axis=0))

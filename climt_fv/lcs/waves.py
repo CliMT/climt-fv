@@ -33,7 +33,8 @@ Book checks (recorded for the plan):
   shape. ``cosine_bump`` and the Kelvin states do peak at d0.
 
 Initial states return an ``SWState`` (h = H + pH/c²) at C-grid positions in
-the extended domain.
+the extended domain. The velocity through a closed wall is 0, whatever the wave
+of the unbounded plane has there.
 """
 
 import math
@@ -72,6 +73,12 @@ def _hermite_prime(j, eta):
     return out
 
 
+def _need_j(j):
+    """At j = 0 (8.13a) is (ω + ck)(ω²/c² − kω/c − β/c) = 0, and its first root is no wave: it grows with |y|."""
+    if j < 1:
+        raise ValueError(f"needs j ≥ 1, got {j}; the wave of j = 0 is the Yanai wave: yanai_k, yanai_packet")
+
+
 def omega_of_k(k, j, c, beta, branch):
     """ω(k) of the jth meridional mode: a real root of
     ω³/c² − (k² + (2j+1)β/c)ω − βk = 0 (8.13a), via ``numpy.roots``.
@@ -80,9 +87,13 @@ def omega_of_k(k, j, c, beta, branch):
     root and the gravity root with ω < 0 (the same wave as ω > 0 at −k). With
     the convention ω > 0: "rossby" is the middle root (positive for k < 0);
     "gravity_east" and "gravity_west" both return the largest root, the
-    ω > 0 gravity wave, and require k ≥ 0 and k ≤ 0 respectively."""
+    ω > 0 gravity wave, and require k ≥ 0 and k ≤ 0 respectively; "rossby"
+    requires k ≤ 0. j ≥ 1: for the Yanai wave see ``yanai_k``."""
+    _need_j(j)
     roots = np.sort(np.roots([1.0 / c**2, 0.0, -(k**2 + (2 * j + 1) * beta / c), -beta * k]).real)
     if branch == "rossby":
+        if k > 0:
+            raise ValueError(f"rossby needs k ≤ 0 (its phase moves westward), got {k:g}")
         return float(roots[1])
     if branch in ("gravity_east", "gravity_west"):
         if (branch == "gravity_east" and k < 0) or (branch == "gravity_west" and k > 0):
@@ -95,7 +106,8 @@ def k_of_omega(omega, j, c, beta, branch):
     """k(ω) = [−β/ω ± (β²/ω² + 4(ω²/c² − (2j+1)β/c))^{1/2}]/2 (15.3b);
     ``branch`` "long" is the root with the smaller |k| (k⁽¹⁾ for Rossby
     waves, westward group velocity), "short" the other. ValueError when the
-    wave is evanescent at this ω."""
+    wave is evanescent at this ω, and for j = 0 (``yanai_k`` is for that)."""
+    _need_j(j)
     disc = beta**2 / omega**2 + 4.0 * (omega**2 / c**2 - (2 * j + 1) * beta / c)
     if disc < 0:
         raise ValueError(f"no trigonometric j={j} wave at ω={omega:g} s⁻¹ (evanescent)")
@@ -115,21 +127,30 @@ def yanai_k(omega, c, beta):
 
 def group_velocity(omega, k, j, c, beta):
     """c_g = (2k + β/ω)/(2ω/c² + βk/ω²), from implicit differentiation of
-    (8.13a); also valid for the Yanai wave with j = 0."""
+    (8.13a). For j = 0, the Yanai wave with k = ``yanai_k``, it is cω²/(ω² + βc):
+    the same, but not 0/0 at ω² = βc/2, where k = −ω/c."""
+    if j == 0:
+        return c * omega**2 / (omega**2 + beta * c)
     return (2.0 * k + beta / omega) / (2.0 * omega / c**2 + beta * k / omega**2)
 
 
 def free_wave_fields(xp, y, t, V, k, omega, j, c, beta):
     """Real (u, v, p) of the free wave v = Vψⱼ(y/R₀)e^{i(kx′ − ωt)} at x′ = ``xp``
     and y (m from the equator), with û = (−iωβy v̂/c² + ik v̂′)/D and
-    p̂ = (iω v̂′ − ikβy v̂)/D, D = k² − ω²/c² (x-momentum and continuity)."""
+    p̂ = (iω v̂′ − ikβy v̂)/D, D = k² − ω²/c² (x-momentum and continuity).
+    For j = 0, the Yanai wave with k = ``yanai_k``, that is û = i(ω/c)y v̂ and
+    p̂ = cû (8.25), also at ω² = βc/2, where D = 0."""
     R0 = math.sqrt(c / beta)
     eta = y / R0
     vh = V * hermite_function(j, eta)
-    vph = V * _hermite_prime(j, eta) / R0
-    D = k**2 - omega**2 / c**2
-    uh = (-1j * omega * beta * y * vh / c**2 + 1j * k * vph) / D
-    ph = (1j * omega * vph - 1j * k * beta * y * vh) / D
+    if j == 0:
+        uh = 1j * omega / c * y * vh
+        ph = c * uh
+    else:
+        vph = V * _hermite_prime(j, eta) / R0
+        D = k**2 - omega**2 / c**2
+        uh = (-1j * omega * beta * y * vh / c**2 + 1j * k * vph) / D
+        ph = (1j * omega * vph - 1j * k * beta * y * vh) / D
     e = np.exp(1j * (k * xp - omega * t))
     return (uh * e).real, (vh * e).real, (ph * e).real
 
@@ -160,8 +181,12 @@ def _cos_window(d, width):
     return np.where(np.abs(d) < width / 2, np.cos(np.pi * d / width), 0.0)
 
 
-def _state(mode, u, v, pc):
-    return SWState(np.asarray(u, dtype=np.float64), np.asarray(v, dtype=np.float64), h_from_p(pc, mode))
+def _state(mode, g, u, v, pc):
+    """The state, with no flow through the closed walls of ``g``. The free waves are those of an unbounded plane; what
+    they carry through a wall the model would neither change nor stop."""
+    u = np.where(g.wall_u[None, :], 0.0, np.asarray(u, dtype=np.float64))
+    v = np.where(g.wall_v[:, None], 0.0, np.asarray(v, dtype=np.float64))
+    return SWState(u, v, h_from_p(pc, mode))
 
 
 # ------------------------------------------------------------------ Ch. 7
@@ -175,7 +200,7 @@ def cosine_bump(domain: Domain, mode: Mode, lon_m, lat_m, R_deg, d0=0.10):
     dyd = (g.y_c - domain.y_of(lat_m))[:, None] / _M_PER_DEG
     r = np.hypot(dxd, dyd)
     pc = np.where(r < R_deg, G * d0 * 0.5 * (1.0 + np.cos(np.pi * r / R_deg)), 0.0)
-    return _state(mode, np.zeros((p.ny, g.x_f.size)), np.zeros((g.y_f.size, p.nx)), pc)
+    return _state(mode, g, np.zeros((p.ny, g.x_f.size)), np.zeros((g.y_f.size, p.nx)), pc)
 
 
 def coastal_kelvin(domain: Domain, mode: Mode, lon_m, dlon, d0=0.10, with_u=True):
@@ -193,7 +218,7 @@ def coastal_kelvin(domain: Domain, mode: Mode, lon_m, dlon, d0=0.10, with_u=True
 
     pc = field(g.x_c, g.y_c)
     u = field(g.x_f, g.y_c) / mode.c if with_u else np.zeros((p.ny, g.x_f.size))
-    return _state(mode, u, np.zeros((g.y_f.size, p.nx)), pc)
+    return _state(mode, g, u, np.zeros((g.y_f.size, p.nx)), pc)
 
 
 # ------------------------------------------------------------------ Ch. 8
@@ -213,7 +238,7 @@ def equatorial_kelvin(domain: Domain, mode: Mode, lon_m, dlon, d0=0.102, with_u=
 
     pc = field(g.x_c)
     u = field(g.x_f) / mode.c if with_u else np.zeros((p.ny, g.x_f.size))
-    return _state(mode, u, np.zeros((g.y_f.size, p.nx)), pc)
+    return _state(mode, g, u, np.zeros((g.y_f.size, p.nx)), pc)
 
 
 def _packet(domain, mode, lon_m, dlon, V, k, omega, j, t, envelope):
@@ -232,7 +257,7 @@ def _packet(domain, mode, lon_m, dlon, V, k, omega, j, t, envelope):
     u = at(g.x_f, g.y_c)[0]
     v = at(g.x_c, g.y_f)[1]
     pc = at(g.x_c, g.y_c)[2]
-    return _state(mode, u, v, pc)
+    return _state(mode, g, u, v, pc)
 
 
 def rossby_packet(domain: Domain, mode: Mode, period_days=45.0, lon_m=90.0, dlon=100.0, j=1,

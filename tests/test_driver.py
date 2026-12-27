@@ -143,3 +143,10 @@ def test_check_schedule(nsteps, save_every, check_every, name):
     with pytest.raises(ValueError, match=f"^{name} must be"):
         run(decay_step, initial(), 0.1, nsteps, health=finite, guard=finite_guard, traced=0.3,
             save_every=save_every, check_every=check_every)
+
+
+def test_no_snapshot_of_a_python_scalar():
+    """A snapshot may hold Python floats, also when the run is too short to save one."""
+    out = run(decay_step, initial(), 0.1, 2, health=finite, guard=finite_guard, traced=0.3, save_every=5,
+              snapshot=lambda state: {"sum": float(state.a.sum()), "a": state.a})
+    assert out.snapshots["sum"].shape == (0,) and out.snapshots["a"].shape == (0, *np.shape(initial().a))
