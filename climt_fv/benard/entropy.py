@@ -84,7 +84,9 @@ def total(air, params):
 
 
 def _from_sources(air, slab, out, ground, config, params, column):
-    """``terms`` for a balanced ``air`` whose ``physics`` over ``slab`` gave ``out`` and ``ground``."""
+    """``terms`` for a balanced ``air`` whose ``physics`` over ``slab`` gave ``out`` and ``ground``. Passive tracers
+    have no entropy here."""
+    air = air._replace(tracers=())
     xp = namespace(air.mass, air.entropy, *air.water, *slab, *ground, *params, *params.planet)
     planet = params.planet
     by_mass, by_water = _slopes(air, params)
