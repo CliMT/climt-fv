@@ -163,15 +163,24 @@ of the fastest-growing sound, ln per step, at shares of the limit; "none" means 
 *Whole runs* of 2400 s from noise, slices of 24 × 48 cells. Measured is the part of w that changes sign with every step, which is
 this sound. The winds reach 22 m/s along the slice at Ra 10⁶ and contrast 0.1:
 
-| | 0.7 and below | 0.75 | 0.8 | 0.95 |
-|---|---|---|---|---|
-| `centred2`, Ra 10⁶, contrast 0.1 | none | none | none | none |
-| `upwind5`, the same | none | **2 to 4 m/s, in all 6 runs** | none in 6 runs at 0.77; **the one at 0.80 failed after 1753 s** | none |
-| `centred2`, Ra 10⁶, contrast 0.3 | none | | none | **5 m/s at the end** |
+| share of the limit | `centred2`, contrast 0.1 | `upwind5`, contrast 0.1 | `centred2`, contrast 0.3 |
+|---|---|---|---|
+| 0.3 to 0.7 | none | none | none |
+| 0.74 | none | **2 to 4 m/s, all 6 runs** | |
+| 0.77 | none | none | |
+| 0.80 | none | **failed after 1753 s** | none |
+| 0.84 | none | none | |
+| 0.91 | **2 to 4 m/s, all 6 runs** | **5 to 23 m/s, all 6 runs; one failed after 2150 s** | |
+| 0.95 | none | none | **5 m/s at the end** |
+| explicit step, 0.8 of its limit | none | none | |
 
-So a run can hold at 0.8 and not at 0.75: a box holds few waves, and whether one of them turns by half a turn depends on the step.
-In the runs with 6 seeds (`blowup.py`) the steps divide 10 s, so 0.8 is 0.77 there; the failed run is one of `sheared.py`, at 0.80.
-That this growth made it fail is likely but not shown: the state just before was not looked at.
+All at Ra 10⁶. The rows 0.74, 0.77, 0.84 and 0.91 are 6 runs each with other noise (`blowup.py`), the others single runs
+(`sheared.py runs`); 0.5, 0.6 and 0.7 were done both ways.
+
+- **It is this sound that makes a run fail.** In the minute before the failure at 0.91 the part of w that changes sign grew from
+  0.7 to 11 m/s. The run that failed at 0.80 was not looked at in this way.
+- **A run can hold at 0.77 and not at 0.74.** A box holds few waves, and whether one of them turns by half a turn depends on the
+  step. So one run that holds does not show that its step is safe.
 
 *The gain at safe steps.* A step costs the same whatever its length, so the runs are faster than the explicit ones, at 0.8 of
 their limit, by

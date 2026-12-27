@@ -1,0 +1,22 @@
+E1227 18:56:16.114640 22140326 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 18:56:49.458115 22140312 slow_operation_alarm.cc:140] The operation took 2m33.507534s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+radiation 6 h, 10 km, held, limit 81.2 s: 0.5: -1.4e-02 (wave 15, 0.51 pi) slow +4.2e-15; 0.6: -1.0e-02 (wave 11, 0.53 pi) beyond -2.5e-02 slow +2.7e-15; 0.7: -7.7e-03 (wave 9, 0.54 pi) beyond -2.7e-02 slow +4.4e-15; 0.8: -4.1e-03 (wave 7, 0.51 pi) beyond -2.4e-02 slow +3.8e-15; 0.9: -3.0e-03 (wave 6, 0.50 pi) beyond -2.5e-02 slow +3.3e-15
+radiation 6 h, 10 km, stages, limit 81.2 s: 0.5: -1.4e-02 (wave 15, 0.51 pi) slow +2.9e-15; 0.6: -1.0e-02 (wave 11, 0.53 pi) beyond -2.5e-02 slow +3.3e-15; 0.7: -7.8e-03 (wave 9, 0.54 pi) beyond -2.7e-02 slow +4.0e-15; 0.8: -4.3e-03 (wave 7, 0.51 pi) beyond -2.4e-02 slow +3.6e-15; 0.9: -3.2e-03 (wave 6, 0.50 pi) beyond -2.5e-02 slow +3.3e-15
+radiation 6 h, 10 km, uncentred, limit 81.2 s: 0.5: +9.7e-05 (wave 24, 0.71 pi, e in 1.2e+02 h) slow +3.6e-15; 0.6: +1.2e-04 (wave 24, 0.60 pi, e in 1.1e+02 h) beyond +1.2e-04 slow +2.9e-15; 0.7: +2.1e-04 (wave 24, 0.70 pi, e in 75 h) beyond +2.1e-04 slow +6.2e-05; 0.8: +3.0e-04 (wave 19, 0.58 pi, e in 60 h) beyond +3.0e-04 slow +9.7e-05; 0.9: +3.9e-04 (wave 15, 0.56 pi, e in 52 h) beyond +3.9e-04 slow +3.7e-04
+E1227 19:17:54.275746 22140326 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 19:18:14.843916 22140312 slow_operation_alarm.cc:140] The operation took 2m20.689052s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+radiation 6 h, 10 km, damped=0.1, limit 81.2 s: 0.5: -8.8e-03 (wave 24, 0.56 pi) slow +4.0e-15; 0.6: -1.3e-02 (wave 18, 0.65 pi) beyond -1.3e-02 slow +2.9e-15; 0.7: -1.6e-02 (wave 9, 0.54 pi) beyond -1.8e-02 slow +3.8e-15; 0.8: -1.8e-02 (wave 7, 0.51 pi) beyond -2.3e-02 slow +3.6e-15; 0.9: -1.9e-02 (wave 6, 0.50 pi) beyond -2.8e-02 slow +2.9e-15

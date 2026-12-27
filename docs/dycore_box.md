@@ -306,7 +306,9 @@ runs with nothing else of ours running. The ratio varies with the machine's load
 **Strong damping belongs at the stages.** `step` holds the sources over a step. Friction held like this damps a sound wave only while the wave turns by less than half a turn in the step. Beyond that its wind has reversed and the held friction
 pushes along with it, however weak it is ([derivation and runs](superpowers/specs/evidence/2026-12-27-plates-substeps/README.md)). The explicit step never gets there; with sub-steps the shortest waves do from about 0.4 of the limit. Off-centring hides it if the damping is weak. So with sub-steps hand conduction, viscosity or a strong drag to
 `step_with_forces(state, config, planet, column, dt, forces, sources)` instead: `forces(state)` is evaluated at every stage and returns `(Forces(momentum, energy, force_w), booked)`, and the step also returns the `booked` of the last stage, such as the fluxes at the ground, whose rates are those of the step.
-`run` does not take forces: loop over the step. The box between plates (`climt_fv.benard.box`) does this by itself.
+`run` does not take forces: loop over the step. The box between plates (`climt_fv.benard.box`) does this by itself. The processes that the package holds, over a slab or a fixed ground and in the density current, are weak enough: off-centring outweighs them ([measured](superpowers/specs/evidence/2026-12-27-held-damping/README.md)). With `off_centring=0` it does not.
+
+**In wind that changes with height take `max_stable_dt(..., safety=.5)`** with sub-steps, not the default of 0.8. Sound that turns by half a turn per step grows there, whatever acts on the air, from about 0.62 of the limit on ([issue 136](https://github.com/CliMT/climt-fv/issues/136)).
 
 **When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
 
