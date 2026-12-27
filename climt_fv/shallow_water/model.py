@@ -178,7 +178,7 @@ def _cut(amounts, carried, dt, p, g):
     (y, x), gone = renormalise_outflow(room, per_cell, dt, axes=(-2, -1), periodic=(p.periodic_y, p.periodic_x),
                                        sink=xp.maximum(-carried.damped, 0.0))
     kept = _Carried(x * g.dx, y * g.dy, xp.maximum(carried.damped, 0.0) - gone, carried.source)
-    return amounts + dt * _rate(amounts, kept, p, g)
+    return tracers.without_rounding(amounts + dt * _rate(amounts, kept, p, g), amounts)
 
 
 def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):

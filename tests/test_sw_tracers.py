@@ -66,7 +66,7 @@ def test_the_cut_leaves_what_the_forcing_takes():
     taken = -amounts / dt * (np.random.default_rng(4).random(state.h.shape) > .3)
     sink = SWState(0 * state.u, 0 * state.v, 0 * state.h, taken)
     end = step(state._replace(tracers=amounts), p, dt, forcing=lambda t: sink)[0].tracers
-    assert end.min() >= -1e-12 * amounts.max()
+    assert end.min() >= 0       # so that a run can go on from it
     np.testing.assert_allclose(end.sum(), (amounts + dt * taken).sum(), rtol=1e-12)
 
 
