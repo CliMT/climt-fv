@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from climt_fv.benard.physics import Ground, Slab, air_planet, saturation_pressure, slab_at, slab_temperature
-from climt_fv.dycore import DycoreConfig, Sources, behind, energy, sources, tendency, thermo
+from climt_fv.dycore import DycoreConfig, Sources, ahead, behind, energy, sources, tendency, thermo
 from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS as BOX_PARAMS, SPECIES, diagnostics, in_air, physics
 from tests.benard_box_helpers import make as make_air
 from tests.dycore_helpers import resting_state
@@ -269,6 +269,34 @@ def test_no_slip_at_both_plates():
         for k in (0, -1):
             np.testing.assert_allclose(force[k], -2 * PARAMS.viscosity * u / depth[k], rtol=1e-12)
         np.testing.assert_allclose(force[1:-1], 0., atol=1e-12)
+
+
+@pytest.mark.parametrize("lattice", LATTICES)
+def test_air_turned_by_half_a_turn_has_its_friction_turned(lattice):
+    """In layers of uneven depth. The wind lies on the faces, the depth in the cells."""
+    config = DycoreConfig((6, 8, 8), 2000., lattice=lattice)
+    state, _ = resting_state(config, PARAMS.planet)
+    rng = np.random.default_rng(3)
+    depth = (state.z[:-1] - state.z[1:]) * rng.uniform(.8, 1.2, config.shape)
+    heights = np.concatenate([np.cumsum(depth[::-1], axis=0)[::-1], 0 * depth[:1]])
+    state = state._replace(z=heights, wind=tuple(rng.standard_normal(config.shape) for _ in state.wind),
+                           w=rng.standard_normal(config.shape))
+
+    def turned(cells):
+        return np.roll(cells[..., ::-1, ::-1], (1, 1), axis=(-2, -1))       # cell c goes to -c
+
+    def turned_faces(faces):        # the face between c - shift and c goes to the one between -c and -c + shift
+        return tuple(-turned(ahead(f, shift)) for f, shift in zip(faces, config.geometry.shifts, strict=True))
+
+    def friction(air):
+        return physics(air, rough_slab(air, "dry"), 1., "dry", "plates", config, PARAMS)[0]["friction"]
+
+    there = state._replace(mass=turned(state.mass), entropy=turned(state.entropy), z=turned(state.z),
+                           w=turned(state.w), wind=turned_faces(state.wind))
+    one, other = friction(state), friction(there)
+    for got, want in zip(other.momentum, turned_faces(one.momentum), strict=True):
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-12 * np.abs(want).max())
+    np.testing.assert_allclose(other.force_w, turned(one.force_w), rtol=0, atol=1e-12 * np.abs(one.force_w).max())
 
 
 @pytest.mark.parametrize("lattice", LATTICES)

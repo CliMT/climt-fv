@@ -5,6 +5,22 @@ History
 Unreleased
 ----------
 
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` reports negative rain
+  as it does negative vapour (issue 147).
+* **Changed** — ``climt_fv.dycore.max_stable_dt`` of a hydrostatic run counts the
+  air that passes between two layers in a second over the mass of the lighter
+  one, as the sphere's does. Where air rushes through a thin layer the step it
+  gave was too long, in one case 22 times, and the run failed within a few
+  steps. Give it the ``column``. Steps of hydrostatic runs become shorter where
+  air passes between layers; other runs keep theirs.
+* **Fixed** — ``climt_fv.dycore.run`` names a wind that is not finite at the
+  start, where it asked for "dt <= 0 s", and refuses a column whose shares do
+  not sum to 1. ``max_stable_dt`` works with ``column.shares`` traced by JAX.
+* **Fixed** — friction between plates in the compressible Bénard box
+  (``surface="plates"``) takes the depth of the air at the faces, where the
+  wind lies, and not that of the cell to one side. Friction was not the same for
+  air and its mirror image where the depth of a layer varies: by 0.2 % in
+  convection at a Rayleigh number of 1e4.
 * **Fixed** — sound no longer grows in wind with shear when
   ``climt_fv.dycore`` runs with acoustic sub-steps (issue 136). The new
   ``DycoreConfig.sound_damping``, 0.05 by default, damps it in every sub-step.

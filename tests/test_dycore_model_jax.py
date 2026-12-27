@@ -145,3 +145,22 @@ def test_two_planets_share_one_compilation():
     ends = [run(_to_jax(state), config, p, column, dt, 5, check_every=3).state for p in planets]
     assert _jax_chunk()._cache_size() - before == 1
     assert np.abs(np.asarray(ends[0].mass - ends[1].mass)).max() > 0
+
+
+@pytest.mark.parametrize("options", ({}, {"hydrostatic": True}, {"n_acoustic": 4}))
+def test_any_one_input_of_the_limit_may_be_traced(options):
+    """The others are NumPy arrays."""
+    config = DycoreConfig((4, 3, 5), 2e3, **options)
+    state, column = rough_state(config, PLANET, 2, hills=100.)
+    inputs = {**state._asdict(), "g0": PLANET.g0, "p_ref": PLANET.p_ref, "shares": column.shares}
+    del inputs["tracers"]
+
+    def limit(**given):
+        given = {**inputs, **given}
+        planet = PLANET._replace(g0=given.pop("g0"), p_ref=given.pop("p_ref"))
+        shares = given.pop("shares")
+        return max_stable_dt(state._replace(**given), config, planet, column=column._replace(shares=shares))
+
+    for name, value in inputs.items():
+        got = jax.jit(lambda x, name=name: limit(**{name: x}))(_to_jax(value))
+        assert float(got) == pytest.approx(float(limit()), rel=1e-13), name
