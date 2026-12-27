@@ -133,6 +133,56 @@ The heat through the lid is 23 800 W/m² (the viscosity is that of Ra 10⁴, 600
 | 24 × 24 × 24, NumPy | 2374 ms | 1122 ms | 2.1 × |
 | 24 × 24 × 24, JAX | 2003 ms | 710 ms | 2.8 × |
 
+These times are for steps of 0.8 of each one's limit. In sheared wind the sub-steps need shorter ones, which the next section
+gives.
+
+## In sheared wind (issue 136)
+
+**Take `max_stable_dt(..., safety=.5)`. The default, 0.8, is not safe.** Sub-steps make sound grow in wind that changes with
+height, whatever acts on the air (issue 136), and convection between plates makes such wind itself. Conduction and viscosity
+damp this sound but do not stop it.
+
+*Waves* (`sheared.py package`, the matrix of `box.step`). The wind goes linearly from U at the lid to −U at the ground. Growth
+of the fastest-growing sound, ln per step, at shares of the limit; "none" means that all of it decays. Contrast 0.1:
+
+| | U | up to 0.6 | 0.62 | 0.64 | 0.7 | 0.8 |
+|---|---|---|---|---|---|---|
+| slice, 24 levels, Ra 10⁶ | 20 m/s | none | none | 0.0006 | 0.003 | 0.009 |
+| the same | 45 m/s | none | none | none | 0.021 | 0.031 |
+| the same, Ra 10⁷ | 30 m/s | none | none | 0.008 | 0.010 | 0.021 |
+| squares, 8 levels, Ra 10⁶ | 20 m/s | none | 0.002 | none, but 0.003 at 0.66 | none, but 0.002 at 0.75 | none |
+| the same | 40 m/s | none | none | 0.004 | 0.021 | 0.024 |
+| hexagons, 8 levels, Ra 10⁶ | 40 m/s | none | none | 0.001 | 0.028 | 0.039 |
+
+- **Where it starts.** Nothing grows at 0.6 or below in any of the 45 cases scanned; the lowest growth is at 0.62. The wave that
+  grows turns by about half a turn per step, as in the issue.
+- **More damping helps.** At Ra 10⁴ nothing grows up to 0.9, and at contrast 0.3 growth starts at 0.8 or later.
+- **The explicit step has no such growth** in the five cases measured (`sheared.py explicit`: slices at Ra 10⁵ and 10⁶, U from 20 to
+  45 m/s). All its sound decays, by 0.002 to 0.003 per step.
+
+*Whole runs* of 2400 s from noise, slices of 24 × 48 cells. Measured is the part of w that changes sign with every step, which is
+this sound. The winds reach 22 m/s along the slice at Ra 10⁶ and contrast 0.1:
+
+| | 0.7 and below | 0.75 | 0.8 | 0.95 |
+|---|---|---|---|---|
+| `centred2`, Ra 10⁶, contrast 0.1 | none | none | none | none |
+| `upwind5`, the same | none | **2 to 4 m/s, in all 6 runs** | none in 6 runs at 0.77; **the one at 0.80 failed after 1753 s** | none |
+| `centred2`, Ra 10⁶, contrast 0.3 | none | | none | **5 m/s at the end** |
+
+So a run can hold at 0.8 and not at 0.75: a box holds few waves, and whether one of them turns by half a turn depends on the step.
+In the runs with 6 seeds (`blowup.py`) the steps divide 10 s, so 0.8 is 0.77 there; the failed run is one of `sheared.py`, at 0.80.
+That this growth made it fail is likely but not shown: the state just before was not looked at.
+
+*The gain at safe steps.* A step costs the same whatever its length, so the runs are faster than the explicit ones, at 0.8 of
+their limit, by
+
+| share of the limit with sub-steps | 0.8 | 0.6 | 0.5 |
+|---|---|---|---|
+| slice, NumPy / JAX | 2.3 / 2.9 × | 1.7 / 2.2 × | 1.4 / 1.8 × |
+| 24 × 24 × 24, NumPy / JAX | 2.1 / 2.8 × | 1.6 / 2.1 × | 1.3 / 1.8 × |
+
+The first column is measured, the others follow from it.
+
 *Rerunning the scripts.* `plates.py` has its own step, so they still run; but `runs.py check` compares held sources with
 `box.step`, and with 4 sub-steps the two now differ, as they should.
 
@@ -140,4 +190,4 @@ The heat through the lid is 23 800 W/m² (the viscosity is that of Ra 10⁴, 600
 
 `plates.py` the step, `estimate.py` one wave, `waves.py` all waves with the coded sub-step, `modes.py` the model's matrix,
 `runs.py` whole runs, accuracy and cost, `controls.py` the checks, `package.py` the package against the explicit box, `run_all.sh` everything (about 45 minutes on six
-efficiency cores), `output/` what they printed.
+efficiency cores), `sheared.py`, `run_sheared.sh` and `blowup.py` sheared wind, `output/` what they printed.
