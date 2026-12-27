@@ -1,8 +1,9 @@
 """Write the golden fixtures: ``python -m tests.golden.make_golden``.
 
-Five float64 .npz files beside this module hold the outputs of the
+Six float64 .npz files beside this module hold the outputs of the
 shallow-water core, its C-grid operators (with their inputs), an LCS run, the
-RK3 integrators and the compressible dycore, for fixed inputs. A refactor that moves this code is
+RK3 integrators, the compressible dycore and the compressible Bénard box, for
+fixed inputs. A refactor that moves this code is
 checked against them (``tests/test_golden.py``). Each file's ``commit`` entry
 is the hash of the code the fixtures were made from (HEAD at generation time).
 An existing file is never overwritten, only the missing ones are written: do
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from climt_fv.benard import box
 from climt_fv.dycore.config import DycoreConfig
 from climt_fv.dycore.model import max_stable_dt as dycore_max_stable_dt
 from climt_fv.dycore.model import step as dycore_step
@@ -44,10 +46,11 @@ from climt_fv.shallow_water.operators import (
     pv_flux,
     viscous,
 )
+from tests.benard_box_helpers import PARAMS, start
 from tests.dycore_helpers import held_source, rough_state
 
 HERE = Path(__file__).resolve().parent
-NAMES = ("shallow_water", "operators", "lcs", "integrators", "dycore")
+NAMES = ("shallow_water", "operators", "lcs", "integrators", "dycore", "benard_box")
 
 _N = 24
 _DAY = 86400.0
@@ -224,6 +227,45 @@ def dycore():
         new, returned = dycore_step(state, config, planet, column, dt, sources)
         arrays = {**_state_arrays("tend", rates), "heat": heat, **_state_arrays("step", new),
                   "returned": np.asarray(returned, dtype=np.float64)}
+        out.update({f"{name}.{key}": value for key, value in arrays.items()})
+    return out
+
+
+# (kind, surface, hydrostatic, lattice, n_acoustic, whether the ledger has the entropy)
+BOX_CASES = {
+    "plates_slice": ("dry", "plates", False, "slice", None, True),
+    "plates_squares": ("dry", "plates", False, "squares", None, False),
+    "plates_hexagons": ("dry", "plates", False, "hexagons", None, False),
+    "plates_hydrostatic": ("dry", "plates", True, "squares", None, True),
+    "slab_full": ("full", "slab", False, "squares", None, True),
+    "slab_full_sub_steps": ("full", "slab", False, "squares", 4, True),
+}
+
+
+def benard_box():
+    """Per case: three steps of the compressible box in wind, with all of the ledger."""
+    params = PARAMS._replace(exchange=.05, tau_rad=86400., viscosity=10., prandtl=.7, t_lid=230.)
+    out = {}
+    for name, (kind, surface, hydrostatic, lattice, n_acoustic, entropy) in BOX_CASES.items():
+        shape = (8, 1, 6) if lattice == "slice" else (8, 6, 6)
+        given, column, state = start(kind, shape, params=params, surface=surface, hydrostatic=hydrostatic, wind=5.,
+                                     rain=2e-3, humidity=1.)
+        lattice = "squares" if lattice == "slice" else lattice
+        grid = DycoreConfig(shape, 1000., lattice=lattice, hydrostatic=hydrostatic, n_acoustic=n_acoustic)
+        config = box.BoxConfig(grid, kind=kind, surface=surface, entropy=entropy, cloud=given.cloud)
+        if lattice == "hexagons":
+            state = state._replace(air=state.air._replace(wind=(*state.air.wind, -state.air.wind[0])))
+        state = state._replace(ledger=box.zero_ledger(config))
+        for _ in range(3):
+            state = box.step(state, config, params, column, .5)
+        # Terms of one unit together, so that each is compared with the largest: some are small differences.
+        ledger = state.ledger
+        arrays = {**_state_arrays("air", state.air), "slab_energy": state.slab.energy, "slab_water": state.slab.water,
+                  "ledger_heat": np.array([ledger.radiation, ledger.lid_heat, ledger.returned], dtype=np.float64),
+                  "ledger_water": np.array([ledger.rain, ledger.evaporation], dtype=np.float64)}
+        if entropy:
+            arrays["ledger_entropy"] = np.array([booked[process] for booked in ledger.entropy
+                                                 for process in sorted(booked)])
         out.update({f"{name}.{key}": value for key, value in arrays.items()})
     return out
 

@@ -1,5 +1,5 @@
 """Outputs of the shallow-water core, C-grid operators, LCS driver, RK3
-integrators and the dycore against the fixtures in ``tests/golden`` (made by
+integrators, the dycore and the compressible Bénard box against the fixtures in ``tests/golden`` (made by
 ``tests.golden.make_golden``), to 1e-12 of each field's maximum."""
 
 import numpy as np
@@ -48,6 +48,10 @@ def test_integrators_golden():
 
 def test_dycore_golden():
     _check(make_golden.dycore(), _load("dycore"))
+
+
+def test_benard_box_golden():
+    _check(make_golden.benard_box(), _load("benard_box"))
 
 
 @pytest.mark.parametrize("name", make_golden.NAMES)
