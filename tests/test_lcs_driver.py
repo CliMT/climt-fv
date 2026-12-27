@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from climt_fv.lcs import MODE1, Domain, Mode, driver, h_from_p
+from climt_fv.lcs import MODE1, Domain, Mode, driver, h_from_p, waves
 from climt_fv.lcs.driver import ModeRun, book_frame, estimate, run_mode, run_modes
 from climt_fv.shallow_water import SWState, geometry, max_stable_dt, rest_state, run
 
@@ -148,3 +148,28 @@ def test_bad_arguments():
     wrong = rest_state(other.params(MODE1), phys=MODE1.phys(0.0))
     with pytest.raises(ValueError, match="grid needs"):
         run_modes(d, [MODE1], [wrong], frame_interval=DAY, n_frames=1, backend="numpy")
+
+
+def test_a_slow_mode_may_have_a_negative_h():
+    """A mode's h only stands for its pressure, h = H(1 + g·d/c²). At c = 0.6 m/s a sea level of −6 cm makes it
+    negative, and the linear run is as good as any: it is that of a wave ten times smaller, times ten."""
+    d = Domain(0.0, 60.0, -10.0, 10.0, 1.0, "equatorial", periodic_x=True)
+    m = Mode(0.6, 250.0)
+    large, small = (waves.yanai_packet(d, m, d0=d0) for d0 in (0.10, 0.01))
+    assert large.h.min() < 0 < small.h.min()
+    a, b = (run_mode(d, m, s, frame_interval=DAY, n_frames=2, snapshot=_identity, backend="numpy").frames[0]
+            for s in (large, small))
+    np.testing.assert_allclose(a.v, 10 * b.v, rtol=1e-9, atol=1e-12)
+
+
+def test_no_tracers_as_none():
+    d = _domain()
+    s = _bump(d, MODE1)
+    kw = dict(frame_interval=DAY, n_frames=1, backend="numpy")
+    a = run_mode(d, MODE1, s, **kw)
+    b = run_modes(d, [MODE1], [(s.u, s.v, s.h, None)], **kw)
+    assert np.array_equal(a.frames[0]["p"], b.frames[0]["p"])
+    with pytest.raises(ValueError, match="tracers"):
+        run_modes(d, [MODE1], [(s.u, s.v, s.h, 0.0)], **kw)
+    with pytest.raises(ValueError, match="n_frames"):
+        run_modes(d, [MODE1], frame_interval=DAY, n_frames=True, backend="numpy")

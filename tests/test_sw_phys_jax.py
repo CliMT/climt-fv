@@ -12,7 +12,9 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
 from climt_fv.driver import _jax_chunk  # noqa: E402
-from climt_fv.shallow_water import SWParams, SWState, geometry, max_stable_dt, run  # noqa: E402
+from climt_fv import JaxPrecisionError  # noqa: E402
+from climt_fv.shallow_water import (SWParams, SWState, WindSpec, geometry, max_stable_dt, run, step,  # noqa: E402
+                                    tendency)
 from tests.helpers import assert_tree_allclose  # noqa: E402
 
 
@@ -76,3 +78,58 @@ def test_gamma_h_parity(nonlinear):
     got = run(_to_jax(s0), p0, dt, 12, check_every=4, phys=p.phys())
     ref = run(s0, p, dt, 12, check_every=4)
     assert_tree_allclose(got.state, ref.state, rtol=1e-12)
+
+
+def _some_wind():
+    return SWParams(nx=8, ny=8, wind="none", winds=(WindSpec("x", 0.1, time="sin", period=8.0e5),))
+
+
+@pytest.mark.parametrize("nonlinear", [False, True])
+def test_gradients_from_a_numpy_state(nonlinear):
+    """Only the scalar is traced; the state is ``rest_state``'s NumPy one. The gradient is that from a JAX state."""
+    p = dataclasses.replace(_some_wind(), nonlinear=nonlinear)
+    s = _random_state(p)
+
+    def value(state, **kw):
+        return jnp.sum(step(state, p, 100.0, **kw)[0].u ** 2)
+
+    def with_phys(name):
+        return lambda x, state: value(state, t=1.0e5, phys=p.phys()._replace(**{name: x}))
+
+    cases = [(lambda x, state: value(state, t=1.0e5, wind_scale=x), 1.0), (lambda x, state: value(state, t=x), 1.0e5)]
+    cases += [(with_phys(name), getattr(p, name)) for name in ("H", "gprime", "r", "A", "gamma_h")]
+    for f, x in cases:
+        want = jax.grad(f)(x, _to_jax(s))
+        assert float(jax.grad(f)(x, s)) == pytest.approx(float(want), rel=1e-12)
+
+
+def test_single_precision_is_refused_wherever_it_enters():
+    p = _some_wind()
+    s, f32 = _to_jax(_random_state(p)), jnp.float32
+
+    def forcing(field):
+        zero = dict(u=0.0, v=0.0, h=0.0)
+        return lambda t: SWState(**(zero | {field: jnp.full(getattr(s, field).shape, 0.1, f32)}))
+
+    for call in (lambda: tendency(s, p, wind_scale=f32(0.1)), lambda: tendency(s, p, t=f32(1.0e5)),
+                 lambda: tendency(s, p, phys=p.phys()._replace(H=f32(500.0))), lambda: step(s, p, f32(100.0)),
+                 *(lambda field=field: tendency(s, p, forcing=forcing(field)) for field in "uvh")):
+        with pytest.raises(JaxPrecisionError):
+            call()
+
+
+def test_tracers_of_the_forcing_in_single_precision_are_refused():
+    p = _some_wind()
+    s = _to_jax(_random_state(p))
+    s = s._replace(tracers=s.h[None])
+    for given in ((jnp.float32(1.0),), jnp.ones((1, 8, 8), jnp.float32)):
+        with pytest.raises(JaxPrecisionError):
+            tendency(s, p, forcing=lambda t: SWState(0.0, 0.0, 0.0, given))
+
+
+def test_gradient_with_respect_to_an_initial_state():
+    """The checks of ``run`` on the initial state leave it differentiable."""
+    p = SWParams(nx=8, ny=8)
+    s = _to_jax(_random_state(p))
+    grad = jax.grad(lambda h: jnp.sum(run(s._replace(h=h), p, 100.0, 2).state.h ** 2))(s.h)
+    assert np.isfinite(np.asarray(grad)).all() and float(jnp.abs(grad).max()) > 0

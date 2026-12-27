@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 
-import numpy as np
 
 from validation.diagnostics import filament_lf, normalised_norms, phi_extrema
 from validation.mixing import NAMES, mixing_diagnostics
@@ -49,4 +48,4 @@ def ours(bar, out) -> float:
     if bar.quantity.startswith("lf_"):
         return float(filament_lf(q, q0, area, [float(bar.quantity[3:])])[0])
     xi = out["fields"][TRACERS["1e"][1]]
-    return float(mixing_diagnostics(q, xi, np.broadcast_to(area, q.shape).ravel())[NAMES.index(bar.quantity)])
+    return float(mixing_diagnostics(q, xi, area)[NAMES.index(bar.quantity)])

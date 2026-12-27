@@ -100,13 +100,14 @@ def build_report(records, name="", scheme="centred4", limiter="monotone") -> str
     for test in sorted(counts):
         out += ["", f"## {test} {TITLES.get(test, '')}", "",
                 _line("quantity", "time", "Δλ (°)", "CN", "ours", "CAM-FV", "verdict",
-                      "max zonal, meridional Courant number"),
+                      "max zonal, meridional (and vertical) Courant number"),
                 _line(*["---"] * 8)]
         for key in sorted(k for k in latest if k[0] == test):
             r = latest[key]
             b, c = r["bar"], r["cmax"]
+            courant = ", ".join(f"{c[axis]:.2f}" for axis in "xyz" if axis in c)
             out.append(_line(b["quantity"], b["time"], f"{b['resolution_deg']:g}", "–" if b["cn"] is None else b["cn"],
-                             f"{r['ours']:.4g}", f"{b['value']:.4g}", r["verdict"], f"{c['x']:.2f}, {c['y']:.2f}"))
+                             f"{r['ours']:.4g}", f"{b['value']:.4g}", r["verdict"], courant))
     rates = list(_rates(records))
     if rates:
         out += ["", "## Convergence rates (reported, not judged)", "",

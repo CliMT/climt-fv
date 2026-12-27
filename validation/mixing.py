@@ -104,6 +104,11 @@ def _contributions(chi, xi, area, **bounds):
     return np.stack([np.where(region == i, d * area, 0.0) for i in range(3)])
 
 
+def _points(*fields):
+    """The fields as float64 vectors of one length, whatever shapes they had that broadcast together."""
+    return [np.asarray(x, dtype=np.float64).ravel() for x in np.broadcast_arrays(*fields)]
+
+
 def mixing_diagnostics(chi, xi, area, *, chi_bounds=CHI_BOUNDS, xi_bounds=XI_BOUNDS):
     """(ℓ_r, ℓ_u, ℓ_o) of eqs. (C1), (C3), (C5) (Kent eqs. 66-68):
 
@@ -114,9 +119,7 @@ def mixing_diagnostics(chi, xi, area, *, chi_bounds=CHI_BOUNDS, xi_bounds=XI_BOU
     Defaults are LSPT2012's ranges; Kent's DCMIP test 1-1 uses
     ``chi_bounds=(0, 1), xi_bounds=(0.1, 0.9)`` (Kent eq. 65).
     """
-    chi = np.asarray(chi, dtype=np.float64).ravel()
-    xi = np.asarray(xi, dtype=np.float64).ravel()
-    area = np.broadcast_to(np.asarray(area, dtype=np.float64), chi.shape).ravel()
+    chi, xi, area = _points(chi, xi, area)
     c = _contributions(chi, xi, area, chi_bounds=chi_bounds, xi_bounds=xi_bounds)
     total = area.sum()
     return tuple(float(v) for v in c.sum(axis=1) / total)
@@ -139,11 +142,7 @@ def mixing_bounds(chi, xi, area, dchi, dxi, *, seed, draws=2,
     points printed as 0.1 or 0.892 out of the range together and makes ℓ_o large
     in both directions.
     """
-    chi = np.asarray(chi, dtype=np.float64).ravel()
-    xi = np.asarray(xi, dtype=np.float64).ravel()
-    area = np.broadcast_to(np.asarray(area, dtype=np.float64), chi.shape).ravel()
-    dchi = np.broadcast_to(np.asarray(dchi, dtype=np.float64), chi.shape)
-    dxi = np.broadcast_to(np.asarray(dxi, dtype=np.float64), chi.shape)
+    chi, xi, area, dchi, dxi = _points(chi, xi, area, dchi, dxi)
     kw = dict(chi_bounds=chi_bounds, xi_bounds=xi_bounds)
     total = area.sum()
     samples = np.stack([_contributions(chi + sc * dchi, xi + sx * dxi, area, **kw)

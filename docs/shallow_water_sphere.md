@@ -103,6 +103,6 @@ Test 2 along the equator is exact by construction, so it shows no accuracy; the 
 - The planet turns about the axis of the grid, so the published cases with a tilted axis can't run.
 - Rows of equal width only ("dh"), at least 4 of them. `Rows.of` refuses others.
 - **The time step falls as the square of the spacing** when wind blows over a pole at speed W: r Δφ Δλ √3/(2W). The filter tames gravity waves there, but must let the broad flow pass. `max_stable_dt` includes it.
-- **Layers that nearly empty.** The balance of v² next to a pole divides by a sum around it, which stays well above zero until depths there differ about a hundredfold. A cell without water stops the run.
+- **Layers that empty.** A cell without water stops the run.
 - Winds of 1500 m/s, as on hot Jupiters: 2 of 5 runs of the prototype failed, for a reason not known (`sphere_gate.md`, section 4).
 - In general flow the error of ∂u/∂t in the row at the pole stays bounded and does not shrink (`sphere_gate.md`, section 8).

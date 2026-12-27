@@ -43,6 +43,8 @@ _PERIODIC = (False, True, True)
 # flow) and 1.73 for "centred2", but only 1.26 for "upwind1" and "centred4". The largest eigenvalue alone would allow
 # 1.68 for "upwind3" and 1.49 for "upwind5": others leave the stable region first.
 _COURANT_LIMIT = 1.4
+# Of the schemes that are stable up to less than that.
+_SHORTER = {"upwind1": 1.25, "centred4": 1.26, "centred6": 1.09}
 # For dt times the largest rate of decay: on the negative real axis the factor is -1 at z = -2.51.
 _DECAY_LIMIT = 2.5
 
@@ -366,11 +368,14 @@ def _step_limits(config, params, speed=1.0):
     """The limits of ``max_stable_dt``, keyed by what sets them."""
     # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
     inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
-    limits = {"advection": _COURANT_LIMIT / (speed * sum(inverse))}
+    xp = namespace(speed, *params)
+    courant = min(_SHORTER.get(scheme, _COURANT_LIMIT) for scheme in (config.scalar_scheme, config.momentum_scheme))
+    limits = {"advection": courant / (speed * sum(inverse))}
     # The second difference decays a mode at up to 4 times the diffusivity times the sum of 1/spacing².
-    diffusion = 4 * max(_diffusivities(params)) * sum(i**2 for i in inverse)
+    diffusion = 4 * xp.maximum(*_diffusivities(params)) * sum(i**2 for i in inverse)
     if config.moist:
-        condensation = (1 + params.alpha * params.gamma * max(params.q_lower, params.q_upper)) / params.tau
+        q = xp.maximum(xp.maximum(params.q_lower, params.q_upper), 0.)
+        condensation = (1 + params.alpha * params.gamma * q) / params.tau
         limits["diffusion and condensation, the latter at the rate (1 + alpha gamma q)/tau"] = (
             _DECAY_LIMIT / (diffusion + condensation))
     else:
@@ -380,7 +385,8 @@ def _step_limits(config, params, speed=1.0):
 
 def max_stable_dt(config, params, speed=1.0, safety=0.8):
     """``safety`` times the smaller of two limits on the time step: advection by winds of at most ``speed`` along each
-    axis, 1.4/(speed (1/dx + 1/dy + 1/dz)); and the processes that only damp, 2.5 over the sum of their rates, which
+    axis, 1.4/(speed (1/dx + 1/dy + 1/dz)), with 1.25 for "upwind1", 1.26 for "centred4" and 1.09 for "centred6", the
+    smaller one of the two schemes; and the processes that only damp, 2.5 over the sum of their rates, which
     in dry air is that of diffusion, 4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²), and, if ``config.moist``, that plus the
     rate of condensation, (1 + alpha gamma max(q_lower, q_upper))/tau. A horizontal axis with one cell drops out.
 
@@ -391,15 +397,15 @@ def max_stable_dt(config, params, speed=1.0, safety=0.8):
     stays bounded and the budgets close, so nothing else reports it.
 
     A heuristic, not a guarantee: winds can exceed the free-fall speed of 1, in the hydrostatic model without bound;
-    "upwind1" and "centred4" are stable up to 1.26 only, not 1.4 (the default safety covers it); and advection and the
-    damping processes are limited each by itself. The bulk formula has no limit here: it matters for ``exchange`` above
-    1 only.
+    and advection and the damping processes are limited each by itself. The bulk formula has no limit here: it matters
+    for ``exchange`` above 1 only.
 
     Raises ValueError unless ``ra`` and ``pr`` are > 0 and, if ``config.moist``, ``tau`` > 0 and ``alpha``, ``gamma``
     and ``exchange`` >= 0; with ``config.lower = "bulk"``, ``exchange`` >= 0 in dry air too. All of them must be finite
     but ``tau``: if it is infinite, it never rains."""
     _check(config, params)
-    return safety * min(_step_limits(config, params, speed).values())
+    limits = list(_step_limits(config, params, speed).values())
+    return safety * functools.reduce(namespace(*limits).minimum, limits)
 
 
 def _run_step(state, t, dt, traced, static):

@@ -118,7 +118,7 @@ def judge(ours: float, bar: Bar) -> str:
     elif bar.better == "magnitude":
         e, e_ref = abs(ours), abs(bar.value)
     else:  # toward100, from either side: CAM-FV's own values exceed 100 at most thresholds (spec §5.5)
-        e, e_ref = abs(100.0 - ours), abs(100.0 - bar.value)
+        e, e_ref = abs(100.0 - ours), abs(100.0 - bar.value) + 100.0 * ZERO_TOL     # a bar of 100 leaves no room else
     if kind == "rel":
         return "pass" if e <= e_ref + x * abs(e_ref) else "fail"
     if e < e_ref / x:
