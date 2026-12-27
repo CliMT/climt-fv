@@ -43,7 +43,7 @@ pip install "git+https://github.com/CliMT/climt-fv@v0.3.0"
 Or from a clone (a PyPI release comes later):
 
 ```bash
-pip install -e ".[jax]"   # or: pip install -e .   for NumPy only
+pip install -e ".[jax]"   # or: pip install -e .   for NumPy only; the extra "numba" compiles the mixing of columns
 ```
 
 ## Usage

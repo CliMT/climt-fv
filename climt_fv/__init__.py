@@ -1,11 +1,13 @@
 """climt-fv: finite-volume transport and time stepping (NumPy, optional JAX).
 
-Importing this package loads NumPy only; it never imports jax, scipy or numba.
+Importing this package loads NumPy only, never jax, scipy or numba. The first call that numba
+can speed up loads it, if it is installed.
 """
 
 __version__ = "0.3.0"
 
 from climt_fv._xp import JaxPrecisionError
+from climt_fv.air_column import AirColumn, Mixed, Mixing, SurfaceEnd, air_column, air_response, mix_column
 from climt_fv.diffusion import column_diffusion
 from climt_fv.flux import check_courant, check_mass_flux, upwind_value
 from climt_fv.grids.cartesian import CartesianGrid
@@ -19,4 +21,6 @@ from climt_fv.transport import (face_value, ffsl_sweep, mol_step, mol_tendency, 
 __all__ = ["edge_pairs", "HALO", "apply_limiter", "split_sweeps", "ffsl_sweep", "vertical_ffsl",
            "two_field_update", "check_courant", "check_mass_flux", "mol_step", "mol_tendency",
            "face_value", "upwind_value",
-           "ssp_rk3", "ws_rk3", "column_diffusion", "JaxPrecisionError", "CartesianGrid", "LatLonGrid"]
+           "ssp_rk3", "ws_rk3", "column_diffusion",
+           "air_column", "mix_column", "air_response", "AirColumn", "Mixing", "SurfaceEnd", "Mixed",
+           "JaxPrecisionError", "CartesianGrid", "LatLonGrid"]

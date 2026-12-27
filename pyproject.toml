@@ -14,6 +14,7 @@ dependencies = ["numpy>=1.22"]
 
 [project.optional-dependencies]
 jax = ["jax>=0.5"]
+numba = ["numba>=0.59"]
 test = ["pytest>=7", "scipy", "sympy", "netCDF4"]
 validation = ["netCDF4", "matplotlib"]
 

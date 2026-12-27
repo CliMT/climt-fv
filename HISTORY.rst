@@ -5,6 +5,19 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.air_column``, the numerics of a boundary layer, with
+  NumPy or JAX arrays: ``air_column`` (heights, densities and masses of the
+  layers), ``mix_column`` (one implicit step for heat, vapour, winds and
+  tracers, with nonlocal fluxes, the exchange with the surface and friction
+  heat) and ``air_response`` (what a surface flux adds to the lowest layer);
+  ``AirColumn``, ``Mixing``, ``SurfaceEnd`` and ``Mixed`` are what they take
+  and return. Moved from climt, with the same results. A scheme brings its
+  diffusivities, nonlocal fluxes and surface exchange, and nothing else.
+* **Added** — the extra ``numba``. With numba installed, the functions above and
+  ``column_diffusion`` run compiled on NumPy arrays, from 64 columns on in
+  parallel. The first call loads numba, and the first ever compiles for some
+  seconds.
+
 0.3.0
 -----
 
