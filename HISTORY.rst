@@ -17,6 +17,23 @@ Unreleased
   ``column_diffusion`` run compiled on NumPy arrays, from 64 columns on in
   parallel. The first call loads numba, and the first ever compiles for some
   seconds.
+* **Added** — ``climt_fv.latlon_transport``: ``face_x``, ``face_y`` and
+  ``no_more_than``, the faces of a scalar on a latitude-longitude grid with flow
+  across the poles, and the bound that lets no cell lose more than it holds.
+  They were private in ``climt_fv.dycore.sphere``. The gradient of the bound is
+  now finite where hardly anything is left.
+* **Changed** — ``climt_fv.dycore.cases.simple_physics.forcing`` mixes a
+  condensate through the boundary layer, as it does vapour, but without a flux
+  at the ground; before, it passed it on unmixed. New: ``mix_amount`` and
+  ``Mixing.heat``.
+* **Added** — any number of passive tracers in ``climt_fv.dycore.sphere`` and
+  ``climt_fv.shallow_water.sphere``: the state's last field ``tracers``, the
+  options ``tracer_limiter`` ("monotone") and ``tracer_positive`` (False),
+  ``Totals.tracers`` and ``shallow_water.sphere.tracer_totals``, and
+  ``scalar_scheme`` for shallow water. ``simple_physics.forcing`` mixes them
+  through the boundary layer. ``climt_fv.latlon_transport`` also has
+  ``SCHEMES``, ``LIMITERS`` and ``COURANT``, the longest stable Courant number
+  of each scheme. Without tracers all results stay as they were.
 * **Added** — passive tracers in the planar shallow-water model: the last field
   ``SWState.tracers``, amounts per area (n, ny, nx), empty by default, and
   ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.

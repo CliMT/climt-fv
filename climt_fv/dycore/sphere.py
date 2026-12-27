@@ -18,11 +18,12 @@ import numpy as np
 
 from .. import angular_momentum as am
 from .. import driver
+from .. import latlon_transport as latlon
+from .. import tracers
 from .._xp import namespace
 from ..grids import LatLonGrid
 from ..integrate import ws_rk3
-from ..reconstruct import HALO
-from .config import _LIMITERS, _SCHEMES, _edges, _upwind, layer_mean, level_value, with_ends
+from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, tracer_levels, with_ends
 from .model import _text
 from .motion import by_height, by_mass
 from .thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
@@ -47,7 +48,12 @@ class SphereConfig:
 
     ``limiter`` is None, "monotone", "colella_sekora", which spares smooth peaks, or a pair of these, one for entropy
     and one for the waters. The default limits the waters alone. With either limiter for the waters a step also takes
-    no more out of a cell than was there at its start, so that no water becomes negative."""
+    no more out of a cell than was there at its start, so that no water becomes negative.
+
+    ``tracer_limiter``, one name for all, and ``tracer_positive`` are for the passive tracers, which take
+    ``scalar_scheme`` too. With "monotone" the top and the lowest layer keep their slope only where the profile
+    goes on beside them (``config.tracer_levels``), so that beside sharp edges a tracer can leave its range there. With
+    ``tracer_positive`` no tracer falls below 0: a step takes no more out of a cell than was there."""
 
     levels: int
     rows: int
@@ -56,8 +62,11 @@ class SphereConfig:
     scalar_scheme: str = "upwind3"
     limiter: str | tuple = (None, "monotone")
     lat_cut: float = np.pi / 4
+    tracer_limiter: str = "monotone"
+    tracer_positive: bool = False
 
     def __post_init__(self):
+        tracers.check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
         if self.columns is None:
             object.__setattr__(self, "columns", 2 * self.rows)
         for name in ("levels", "rows", "columns"):
@@ -129,6 +138,7 @@ class SphereState(NamedTuple):
     v: Any                  # on the row edges between the poles, (levels, rows - 1, columns), m/s
     entropy: Any            # mass x sigma, J/K/m2
     water: tuple = ()       # (), (vapour,) or (vapour, condensate), kg/m2
+    tracers: Any = ()       # mass x mixing ratio of passive tracers, (n, levels, rows, columns)
 
 
 class Air(NamedTuple):
@@ -179,6 +189,7 @@ def _check(state, config, column=None):
                          "condensate): leave the others out")
     _check_shapes(config, column, **dict(zip(state._fields[:4], state)),
                   **{f"water[{n}]": water for n, water in enumerate(state.water)})
+    tracers.prepared(state.tracers, config.shape)       # for its message
 
 
 def from_winds(mass, u, v, T, water, config, planet, column):
@@ -238,38 +249,6 @@ def _to_cells(x, y):
     return .5 * (x + _east(x) + y[..., 1:, :] + y[..., :-1, :])
 
 
-def _face_x(c, F, scheme, limiter):
-    xp = namespace(c, F)
-    left, right = _edges(xp.concatenate([c[..., -HALO:], c, c[..., :HALO]], axis=-1), scheme, limiter)
-    return _upwind(_west(right), left, F)
-
-
-def _face_y(c, G, scheme, limiter):
-    """c on the row edges between the poles. Beyond a pole a row goes on half way around the globe."""
-    xp = namespace(c, G)
-    over = xp.roll(c, c.shape[-1] // 2, -1)
-    padded = xp.concatenate([over[..., :HALO, :][..., ::-1, :], c, over[..., -HALO:, :][..., ::-1, :]], axis=-2)
-    left, right = [xp.swapaxes(q, -1, -2) for q in _edges(xp.swapaxes(padded, -1, -2), scheme, limiter)]
-    return _upwind(right[..., :-1, :], left[..., 1:, :], G)
-
-
-def _no_more_than(room, x, y, down):
-    """Factors in [0, 1] for the flows of a tracer on the west faces, the row edges between the poles and the interfaces
-    between layers, so that no cell loses more than ``room``. Each flow is scaled by the cell it leaves (Skamarock 2006;
-    ``climt_fv.positivity`` for a plain grid). All in kg/s."""
-    xp = namespace(room, x, y, down)
-    wide, deep = am.with_zeros(y), with_ends(down)
-    out = (xp.maximum(_east(x), 0) - xp.minimum(x, 0)
-           + xp.maximum(wide[..., 1:, :], 0) - xp.minimum(wide[..., :-1, :], 0)
-           + xp.maximum(deep[1:], 0) - xp.minimum(deep[:-1], 0))
-    room = xp.maximum(room, 0)      # also for ``short``: a cell that nothing leaves must not be short of anything
-    short = out > room
-    # a hair less than all of it, so that rounding does not leave less than nothing
-    share = xp.where(short, (1 - 1e-14) * room / xp.where(short, out, 1.), 1.)
-    return (xp.where(x > 0, _west(share), share), xp.where(y > 0, share[..., :-1, :], share[..., 1:, :]),
-            xp.where(down > 0, share[:-1], share[1:]))
-
-
 # ------------------------------------------------------------------ motion
 
 
@@ -282,11 +261,12 @@ def _exchange(F, G, area, column):
     return lost, with_ends(-xp.cumsum(uneven, axis=0)[:-1])
 
 
-def tendency(state, config, planet, column, *, room=None, return_heat=True):
+def tendency(state, config, planet, column, *, room=None, tracer_room=None, return_heat=True):
     """(rates, report): the rates of change, a ``SphereState`` per second, and the :class:`Report`.
 
     ``room`` holds, for each water, the most that may leave a cell, kg/m2/s; :func:`step` sets it. None is no bound,
-    and it counts only with a limiter for the waters. ``return_heat=False`` leaves the returned heat out of the entropy:
+    and it counts only with a limiter for the waters. ``tracer_room`` is the same for the tracers, one array like
+    ``state.tracers``, and counts with any limiter. ``return_heat=False`` leaves the returned heat out of the entropy:
     then energy is not conserved. It is for negative controls only."""
     _check(state, config, column)
     xp = namespace(state.mass, state.entropy, state.v, *state.water, *planet)
@@ -307,23 +287,40 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
     static = planet.g0 * layer_mean(at.z) + g_dry
     climb_x, climb_y, climb_z = static - _west(static), _north(static), static[1:] - static[:-1]
     rates, scheme = [], config.scalar_scheme
+
+    def moved(on_x, on_y, levels):
+        """The rate of change of what the air carries with these values on the faces."""
+        across = am.outflow(F * on_x, G * on_y) / area
+        sinking = with_ends(down[1:-1] * levels)
+        return -across - (sinking[1:] - sinking[:-1])
+
+    def cut_to(room, on_x, on_y, levels):
+        """The face values with which no cell loses more than ``room``, kg/m2/s."""
+        cut = latlon.no_more_than(room * area, F * on_x, G * on_y, down[1:-1] * levels * area)
+        return on_x * cut[0], on_y * cut[1], levels * cut[2]
+
     slopes = (at.T, *(g - g_dry for g, _ in zip(g_water, state.water)))
     for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes)):     # 0 is entropy
         c, limiter = total / mass, config.limiters[n > 0]
-        on_x, on_y = _face_x(c, F, scheme, limiter), _face_y(c, G_in, scheme, limiter)
+        on_x, on_y = latlon.face_x(c, F, scheme, limiter), latlon.face_y(c, G, scheme, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
         if n == 0:
             levels = by_height(levels, c, depth, limiter)
         elif limiter is not None and room is not None:
             # before the energy is counted, so that the budget closes with the flows as they are
-            cut = _no_more_than(room[n - 1] * area, F * on_x, G_in * on_y, down[1:-1] * levels * area)
-            on_x, on_y, levels = on_x * cut[0], on_y * cut[1], levels * cut[2]
+            on_x, on_y, levels = cut_to(room[n - 1], on_x, on_y, levels)
         climb_x = climb_x + on_x * (slope - _west(slope))
-        climb_y = climb_y + on_y * _north(slope)
+        climb_y = climb_y + on_y[..., 1:-1, :] * _north(slope)
         climb_z = climb_z + levels * (slope[1:] - slope[:-1])
-        across = am.outflow(F * on_x, am.with_zeros(G_in * on_y)) / area
-        sinking = with_ends(down[1:-1] * levels)
-        rates.append(-across - (sinking[1:] - sinking[:-1]))
+        rates.append(moved(on_x, on_y, levels))
+
+    def tracer_rate(amount, *room):
+        c, limiter = amount / mass, config.tracer_limiter
+        values = (latlon.face_x(c, F, scheme, limiter), latlon.face_y(c, G, scheme, limiter),
+                  tracer_levels(c, down[1:-1], scheme, limiter))
+        return moved(*(cut_to(*room, *values) if room else values))
+
+    tracer_rates = tracers.each(tracer_rate, state.tracers, *(() if tracer_room is None else (tracer_room,)))
 
     # advection of the winds
     flow = am.advect(cell, u, v, F, G, planet.omega, rows, config.upwind)
@@ -348,7 +345,8 @@ def tendency(state, config, planet, column, *, room=None, return_heat=True):
     torque = -am.u_mass(cell) * force_x / rows.dlam
     push_v = flow.turning - am.v_mass(cell) * force_y / rows.dy
     new = SphereState(mass_rate, (flow.angular_momentum + a_rate + rows.smooth(torque)) / area,
-                      (flow.v_momentum + v_force + rows.smooth(push_v)) / am.v_mass(cell), rates[0], tuple(rates[1:]))
+                      (flow.v_momentum + v_force + rows.smooth(push_v)) / am.v_mass(cell), rates[0], tuple(rates[1:]),
+                      tracer_rates)
     return new, Report(F, G, down, heat, removed / area, -xp.sum(on_slope[-1] * area) / rows.dlam)
 
 
@@ -378,8 +376,10 @@ def _extra(c, flux, config):
 def step(state, config, planet, column, dt):
     """(state, report) after one Wicker-Skamarock RK3 step of ``dt`` seconds. The :class:`Report` is that of the last
     stage, so the mass changes by -dt times the divergence of its fluxes to round-off."""
-    room = tuple(water / dt for water in state.water)       # every stage starts from here and goes no further than dt
-    return ws_rk3(state, lambda stage: tendency(stage, config, planet, column, room=room), dt)
+    # every stage starts from here and goes no further than dt
+    room = tuple(water / dt for water in state.water)
+    tracer_room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
+    return ws_rk3(state, lambda stage: tendency(stage, config, planet, column, room=room, tracer_room=tracer_room), dt)
 
 
 def max_stable_dt(state, config, planet, column, *, safety=.8):
@@ -412,19 +412,27 @@ def _step(state, t, dt, traced, static):
     config, forcing = static
     planet, column = traced
     new, report = step(state, config, planet, column, dt)
-    return (new if forcing is None else forcing(new, dt, config, planet, column)), report
+    if forcing is None:
+        return new, report
+    forced = forcing(new, dt, config, planet, column)
+    if config.tracer_positive and not tracers.none(new.tracers):    # so that a run can start from here again
+        forced = forced._replace(tracers=tracers.without_rounding(forced.tracers, new.tracers))
+    return forced, report
 
 
 def _health(xp, state):
     healthy = xp.all(state.mass > 0)
     for field in (*state[:4], *state.water):
         healthy = healthy & xp.all(xp.isfinite(field))
-    return (healthy,)
+    return healthy, tracers.finite(state.tracers)
 
 
-def _guard(n, dt, healthy):
-    if bool(healthy):
+def _guard(n, dt, healthy, tracers_finite):
+    if bool(healthy) and bool(tracers_finite):
         return
+    if bool(healthy):
+        raise FloatingPointError(f"step {n}: a tracer is not finite, but the air is (t = {n * dt:.6g} s); correct "
+                                 "the initial tracers or what the forcing does to them")
     if n == 0:
         raise FloatingPointError("step 0: the initial state has a field that is not finite or a layer without mass; "
                                  "correct the state")
@@ -437,7 +445,8 @@ def _guard(n, dt, healthy):
 def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=None, check_every=200, snapshot=None):
     """Advance ``state`` by ``nsteps`` steps of ``dt`` seconds; returns ``climt_fv.driver.RunResult``.
 
-    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. A NumPy state runs a
+    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. With
+    ``config.tracer_positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state runs a
     Python loop, a JAX state a jitted scan with ``config`` and ``forcing`` static (compared by identity: a function made
     anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after steps save_every,
     2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of the last step.
@@ -448,6 +457,8 @@ def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=N
     mass."""
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config, column)
+    state = SphereState(*state)._replace(
+        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracer_positive))
     _guard(0, dt, *_health(namespace(*state[:4], *state.water), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
@@ -458,7 +469,7 @@ def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=N
     if dt > limit:
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, column, "
                          f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
-    return driver.run(_step, SphereState(*state), dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
+    return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
                       static=(config, forcing), save_every=save_every, check_every=check_every, snapshot=snapshot)
 
 
@@ -474,11 +485,13 @@ class Totals(NamedTuple):
     rotation: Any           # and of the planet's rotation
     kinetic: Any            # J
     rest: Any               # internal and potential energy with the work against the lid, J
+    tracers: Any = ()       # of each, the unit of the ratio x kg
 
 
 def totals(state, config, planet, column):
-    """The :class:`Totals` of ``state``. Over flat ground and without forcing the mass, the waters and the sum of the
-    two angular momenta stay to round-off; the energy, ``kinetic + rest``, changes by the error of the time scheme."""
+    """The :class:`Totals` of ``state``. Without forcing the mass, the waters and the tracers stay to round-off, and
+    over flat ground so does the sum of the two angular momenta; the energy, ``kinetic + rest``, changes by the error of
+    the time scheme."""
     xp = namespace(state.mass, state.entropy, state.v, *state.water, *planet)
     rows, at = rows_of(config, planet), air(state, planet, column)
     u, m_u, m_v = winds(state, config, planet)[0], am.u_mass(state.mass) * rows.area, am.v_mass(state.mass * rows.area)
@@ -489,4 +502,5 @@ def totals(state, config, planet, column):
     return Totals(xp.sum(state.mass * rows.area), tuple(xp.sum(w * rows.area) for w in state.water),
                   xp.sum(m_u * rows.R * u), planet.omega * xp.sum(m_u * rows.R**2),
                   .5 * (xp.sum(m_u * u**2) + xp.sum(m_v * state.v**2)),
-                  xp.sum(rest * rows.area) + column.p_top * xp.sum(at.z[0] * rows.area))
+                  xp.sum(rest * rows.area) + column.p_top * xp.sum(at.z[0] * rows.area),
+                  tracers.each(lambda amount: xp.sum(amount * rows.area), state.tracers))
