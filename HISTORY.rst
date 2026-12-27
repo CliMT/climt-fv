@@ -2,8 +2,8 @@
 History
 =======
 
-Unreleased
-----------
+0.4.1
+-----
 
 * **Fixed** — ``climt_fv.dycore.sphere.max_stable_dt`` counts the turning of the
   planet, and the Courant number that ``scalar_scheme`` allows. Without the
@@ -23,6 +23,14 @@ Unreleased
   that would be drained exactly, as in one that would be drained by more.
   ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
   number of columns, or fewer than 3 rows or columns.
+* **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
+  ``mix_column`` took ends, columns and fields of a wrong length or shape and
+  gave wrong numbers without an error. They now refuse them, as without numba,
+  and take what broadcasts. Arguments of the right shapes give the same results.
+* **Fixed** — ``mix_column`` gives empty tracers back in the form it got them, so
+  that ``jax.lax.scan`` accepts the state; ``air_column`` computes in float64
+  from float32 NumPy arrays without numba too, and gives all its fields as JAX
+  arrays when any argument is one.
 * **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
   ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
