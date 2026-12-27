@@ -125,6 +125,11 @@ Unreleased
 * **Fixed** — ``climt_fv.dycore.run`` names a wind that is not finite at the
   start, where it asked for "dt <= 0 s", and refuses a column whose shares do
   not sum to 1. ``max_stable_dt`` works with ``column.shares`` traced by JAX.
+* **Fixed** — friction between plates in the compressible Bénard box
+  (``surface="plates"``) takes the depth of the air at the faces, where the
+  wind lies, and not that of the cell to one side. Friction was not the same for
+  air and its mirror image where the depth of a layer varies: by 0.2 % in
+  convection at a Rayleigh number of 1e4.
 
 0.4.1
 -----
