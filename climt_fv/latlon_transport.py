@@ -31,12 +31,20 @@ def _value(padded, flux, scheme, limiter, axis):
 def face_x(c, flux, scheme, limiter=None):
     """c on the west faces, upwinded by the sign of ``flux``. ``scheme`` is one of ``SCHEMES`` and ``limiter``
     one of ``LIMITERS``."""
+    if c.shape[-1] < HALO:
+        raise ValueError(f"the faces of a row need at least {HALO} columns, got {c.shape[-1]}")
     xp = namespace(c, flux)
     return _value(xp.concatenate([c[..., -HALO:], c, c[..., :HALO]], axis=-1), flux, scheme, limiter, -1)
 
 
 def face_y(c, flux, scheme, limiter=None):
-    """c on all row edges, upwinded by the sign of ``flux``; 0 at the poles, through which nothing flows."""
+    """c on all row edges, upwinded by the sign of ``flux``; 0 at the poles, through which nothing flows. The poles
+    must be edges of rows of equal width, so that the row beyond a pole is as far from it as the last one."""
+    if c.shape[-1] % 2:
+        raise ValueError("a row goes on half way around beyond a pole, which takes an even number of columns; got "
+                         f"{c.shape[-1]}")
+    if c.shape[-2] < HALO:
+        raise ValueError(f"the faces beside a pole need at least {HALO} rows, got {c.shape[-2]}")
     xp = namespace(c, flux)
     over = xp.roll(c, c.shape[-1] // 2, -1)
     padded = xp.concatenate([over[..., :HALO, :][..., ::-1, :], c, over[..., -HALO:, :][..., ::-1, :]], axis=-2)
@@ -46,7 +54,7 @@ def face_y(c, flux, scheme, limiter=None):
 def no_more_than(room, x, y, down=None):
     """Factors in [0, 1] for the flows of a tracer so that no cell loses more than ``room``: one array for the flows
     ``x`` through the west faces, one for ``y`` through all row edges and, if there are levels, one for ``down`` through
-    the interfaces between them, positive towards the next level.
+    the interfaces between them, positive towards the next level. Further axes, such as one of tracers, come first.
 
     Flows and ``room`` have the same unit, such as kg/s. Each flow is scaled by the cell it leaves (Skamarock 2006;
     ``climt_fv.positivity`` for a plain grid), so what one cell loses another still gains. A cell with less than nothing
@@ -55,15 +63,16 @@ def no_more_than(room, x, y, down=None):
     out = (xp.maximum(xp.roll(x, -1, -1), 0) - xp.minimum(x, 0)
            + xp.maximum(y[..., 1:, :], 0) - xp.minimum(y[..., :-1, :], 0))
     if down is not None:
-        ends = xp.zeros_like(room[:1])
-        deep = xp.concatenate([ends, down, ends])
-        out = out + (xp.maximum(deep[1:], 0) - xp.minimum(deep[:-1], 0))
-    room = xp.maximum(room, 0)      # also for ``short``: a cell that nothing leaves must not be short of anything
+        ends = xp.zeros_like(room[..., :1, :, :])
+        deep = xp.concatenate([ends, down, ends], axis=-3)
+        out = out + (xp.maximum(deep[..., 1:, :, :], 0) - xp.minimum(deep[..., :-1, :, :], 0))
+    # a hair less than all of it, so that rounding does not leave less than nothing; not below 0, since a cell that
+    # nothing leaves must not be short of anything
+    room = (1 - 1e-14) * xp.maximum(room, 0)
     short = out > room
     some = short & (out > _NOTHING)
-    # a hair less than all of it, so that rounding does not leave less than nothing
-    share = xp.where(some, (1 - 1e-14) * room / xp.where(some, out, 1.), xp.where(short, 0., 1.))
+    share = xp.where(some, room / xp.where(some, out, 1.), xp.where(short, 0., 1.))
     pole = xp.ones_like(share[..., :1, :])
     factors = (xp.where(x > 0, xp.roll(share, 1, -1), share),
                xp.where(y > 0, xp.concatenate([pole, share], axis=-2), xp.concatenate([share, pole], axis=-2)))
-    return factors if down is None else (*factors, xp.where(down > 0, share[:-1], share[1:]))
+    return factors if down is None else (*factors, xp.where(down > 0, share[..., :-1, :, :], share[..., 1:, :, :]))

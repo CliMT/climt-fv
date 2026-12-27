@@ -12,7 +12,7 @@ import jax.numpy as jnp  # noqa: E402
 from climt_fv._xp import JaxPrecisionError  # noqa: E402
 from climt_fv.shallow_water import cases  # noqa: E402
 from climt_fv.shallow_water.sphere import (  # noqa: E402
-    SphereState, from_winds, max_stable_dt, run, step, tendency, total_angular_momentum)
+    SphereState, from_winds, max_stable_dt, run, step, tendency, total_angular_momentum, winds)
 from tests.helpers import assert_tree_allclose, numpy_vs_jax  # noqa: E402
 from tests.sphere_helpers import PLANET, random_state  # noqa: E402
 
@@ -83,3 +83,34 @@ def test_float32_is_refused():
     config, state, _ = random_state()
     with pytest.raises(JaxPrecisionError):
         tendency(SphereState(*(jnp.asarray(q, dtype=jnp.float32) for q in state)), config, PLANET)
+
+
+def test_map_a_run_over_the_ground():
+    config, state, ground = random_state()
+    dt = max_stable_dt(state, config, PLANET)
+
+    def depth(height):
+        return run(_to_jax(state), config, PLANET, dt, 2, ground=height * ground).state.h
+
+    heights = jnp.array([0., .1])
+    np.testing.assert_allclose(jax.vmap(depth)(heights), jnp.stack([depth(h) for h in heights]), rtol=1e-12)
+
+
+def test_single_precision_is_refused_everywhere():
+    config, state, ground = random_state()
+    state, single = _to_jax(state), jnp.asarray(ground, dtype=jnp.float32)
+    a = state.angular_momentum.astype(jnp.float32)
+    for call in (lambda: tendency(state, config, PLANET, single),
+                 lambda: run(state, config, PLANET, 1., 1, ground=single),
+                 lambda: winds(state._replace(angular_momentum=a), config, PLANET),
+                 lambda: winds(state, config, PLANET._replace(radius=jnp.float32(PLANET.radius)))):
+        with pytest.raises(JaxPrecisionError):
+            call()
+
+
+def test_gradient_at_hardly_any_wind():
+    """The square of the flow over the pole underflows here."""
+    config, state, _ = random_state()
+    v = jnp.full(state.v.shape, 1e-88)
+    slope = jax.grad(lambda v: jnp.sum(tendency(_to_jax(state)._replace(v=v), config, PLANET)[0].v))(v)
+    assert np.isfinite(slope).all()

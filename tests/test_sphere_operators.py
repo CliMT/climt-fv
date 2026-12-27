@@ -104,3 +104,50 @@ def test_rigid_rotation_is_not_damped(wind):
 def test_rows_that_do_not_fit(lat, message):
     with pytest.raises(ValueError, match=message):
         am.Rows.of(LatLonGrid.from_latitudes(lat, 36, radius=1.), 6.4e6, np.pi / 4)
+
+
+def _against_the_wind():
+    """Rows, mass and winds that alternate from cell to cell: the filtered wind carries mass against the wind itself in
+    the rows beside the poles. The winds differ between the poles, so that their errors can't cancel."""
+    grid = LatLonGrid.from_latitudes(-90 + (np.arange(64) + .5) * 180 / 64, 128, radius=1.)
+    wave = (-1.)**np.arange(128)
+    mass, v = 1e14 * (1 + .6 * wave) * np.ones((64, 1)), (1 - 5 * wave) * np.linspace(1, 2, 63)[:, None]
+    return am.Rows.of(grid, 6.4e6, np.pi / 4), mass, 0 * mass, v
+
+
+def test_energy_where_the_filter_turns_the_flow_round():
+    r, mass, u, v = _against_the_wind()
+    F, G = am.mass_fluxes(mass, u, v, r)
+    assert (G[1] * v[0]).sum() < 0
+    flow = am.advect(mass, u, v, F, G, 0., r, 1.)
+    work = v * (flow.v_momentum + r.smooth(flow.turning)) + .5 * v**2 * am.v_mass(-am.outflow(F, G))
+    assert closure(work, flow.removed) < 1e-13
+
+
+@pytest.mark.parametrize("state", [_noise, _against_the_wind])
+def test_the_force_beside_a_pole_is_bounded_by_the_winds(state):
+    """The sum around the pole has the shape of G/mass, so its divisor is a sum of squares. By Cauchy and Schwarz no
+    force exceeds the root of the mean of ``left`` squared times that of the ring's mass over the cell's."""
+    r, mass, u, v = state()
+    F, G = am.mass_fluxes(mass, u, v, r)
+    force = am.advect(mass, 0 * u, v, F, G, 0., r, 0.).turning[..., [0, -1], :]
+    m = am.v_mass(mass)[..., [0, -1], :]
+    # v^2/2 of the row and of the next one bound what the kinetic energy needs
+    square = abs(v).max(axis=(-1, -2), keepdims=True)**2
+    assert (abs(force) <= m * square / r.dy * np.sqrt(m.sum(-1, keepdims=True) / m)).all()
+    assert abs(force).max() > 0
+
+
+def test_energy_with_filtered_mass_fluxes():
+    """The same sum does the work of fluxes that were filtered themselves, which carry mass at the wind G/mass."""
+    r, mass, u, v = _noise()
+    G = am.with_zeros(r.smooth(am.v_mass(mass) * v) / r.dy)
+    half = am.with_zeros(.5 * v**2)
+    needed = am._diff(am._mean(half)) - am._mean(am.with_zeros(am._diff(half[..., 1:-1, :])))
+    force = am.advect(mass, 0 * u, v, 0 * u, G, 0., r, 0.).turning * r.dy / am.v_mass(mass)
+    for row in (0, -1):
+        flux = G[..., 1:-1, :][..., row, :]
+        assert closure(flux * force[..., row, :], flux * needed[..., row, :]) < 1e-13
+        shape = flux / am.v_mass(mass)[..., row, :]
+        np.testing.assert_allclose(force[..., row, :] * shape[..., :1], shape * force[..., row, :1], rtol=0,
+                                   atol=1e-12 * abs(force).max() * abs(shape).max())

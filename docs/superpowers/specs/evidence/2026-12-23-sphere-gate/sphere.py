@@ -144,10 +144,10 @@ class Sphere:
         half = poles(.5 * v**2)
         kinetic, change = .5 * (self.north * half[1:] + self.south * half[:-1]), poles(half[2:-1] - half[1:-2])
         left = kinetic[1:] - kinetic[:-1] - .5 * (change[1:] + change[:-1])
-        if self.polar and self.third == "ring":                      # the same work around the pole, spread as v
-            G_1, v_1 = G[1:-1][ENDS], v[ENDS]
-            size = jnp.sum(G_1 * v_1, -1, keepdims=True)
-            left = left.at[ENDS].set(v_1 * jnp.sum(G_1 * left[ENDS], -1, keepdims=True) / jnp.where(size > 0, size, 1.))
+        if self.polar and self.third == "ring":                      # the same work around the pole, spread as G/M_v
+            G_1, w_1 = G[1:-1][ENDS], (G[1:-1] / M_v)[ENDS]
+            size = jnp.sum(G_1 * w_1, -1, keepdims=True)
+            left = left.at[ENDS].set(w_1 * jnp.sum(G_1 * left[ENDS], -1, keepdims=True) / jnp.where(size > 0, size, 1.))
         force = M_v * (.5 * (turning + east(turning)) - (p[1:] - p[:-1]) - left) / self.dy
         if self.filtered in ("flux", "tendencies"):
             moved = a * .5 * (M_t + west(M_t))

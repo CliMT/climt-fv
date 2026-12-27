@@ -159,6 +159,7 @@ def from_winds(h, u, v, config, planet):
 def winds(state, config, planet):
     """(u, v) in m/s, on the west faces and on the row edges between the poles."""
     _check_state(state, config)
+    namespace(*state[:3], *planet)      # refuses single precision, which the products below would hide
     R = _rows(config, planet).R
     return state.angular_momentum / (am.u_mass(state.h) * R) - planet.omega * R, state.v
 
@@ -172,6 +173,7 @@ def tendency(state, config, planet, ground=0., *, tracer_room=None):
     ``ground`` is the height of the ground in m, a scalar or one value per cell. ``tracer_room``, an array like
     ``state.tracers``, is the most that may leave a cell per second; :func:`step` sets it, and None is no bound."""
     _check_shapes(config, ground=ground)
+    namespace(ground)
     u, v = winds(state, config, planet)
     rows = _rows(config, planet)
     mass = state.h * rows.area
@@ -199,6 +201,8 @@ def step(state, config, planet, dt, ground=0.):
 
     ``flux`` is that of the last stage, so the depth changes by -dt times the net outflow of ``flux`` over the area of a
     cell, r^2 cos(phi) dphi dlambda, to round-off."""
+    if not tracers.none(state.tracers):
+        state = state._replace(tracers=tracers.prepared(state.tracers, (config.rows, config.columns)))
     room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
     return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground, tracer_room=room), dt)
 
@@ -207,18 +211,18 @@ def max_stable_dt(state, config, planet, *, safety=.8):
     """``safety`` times an estimate of the longest stable RK3 step for ``state``, s.
 
     The limit is sqrt(3) over the largest sum, over the cells, of the frequencies of the wind, |u|/dx + |v|/dy, and of
-    gravity waves, 2 sqrt(g h (1/dx^2 + 1/dy^2)). The polar filter holds the waves to their dx at ``lat_cut``. It lets
-    the broad flow over a pole pass, so u, filtered, counts with the dx of its own row: with a wind W over a pole the
-    step falls as the square of the spacing, to r dphi dlambda sqrt(3) / (2 W). Tracers feel the wind alone, but their
-    scheme may allow less than sqrt(3) (``latlon_transport.COURANT``); if the state has any, the step suits them too. An
-    estimate, not a guarantee."""
+    gravity waves on the turning planet, sqrt((2 Omega)^2 + 4 g h (1/dx^2 + 1/dy^2)). The polar filter holds the waves
+    to their dx at ``lat_cut``, or in the last row if that comes first. It lets the broad flow over a pole pass, so u,
+    filtered, counts with the dx of its own row: with a wind W over a pole the step falls as the square of the spacing,
+    to r dphi dlambda sqrt(3) / (2 W). Tracers feel the wind alone, but their scheme may allow less than sqrt(3)
+    (``latlon_transport.COURANT``); if the state has any, the step suits them too. An estimate, not a guarantee."""
     u, v = winds(state, config, planet)
     xp = namespace(state.h, *planet)
     rows = _rows(config, planet)
-    dx_cut = planet.radius * np.cos(config.lat_cut) * rows.dlam
+    dx_cut = planet.radius * np.cos(min(config.lat_cut, abs(config.latitudes).max())) * rows.dlam
     speed_v = am.with_zeros(abs(v)) / rows.dy
     wind = abs(rows.smooth(u)) / rows.dx + xp.maximum(speed_v[1:], speed_v[:-1])
-    wave = 2 * xp.sqrt(planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
+    wave = xp.sqrt((2 * planet.omega)**2 + 4 * planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
     frequency = (xp.max(wind) + wave) / 3**.5
     if not tracers.none(state.tracers):
         frequency = xp.maximum(frequency, xp.max(wind) / latlon.COURANT[config.scalar_scheme])
@@ -234,7 +238,8 @@ def _health(xp, state):
     healthy = xp.all(state.h > 0)
     for field in state[:3]:
         healthy = healthy & xp.all(xp.isfinite(field))
-    return healthy, tracers.finite(state.tracers)
+    # Without tracers the same value again: a constant True would not be traced under vmap, where the guard is skipped.
+    return healthy, healthy if tracers.none(state.tracers) else tracers.finite(state.tracers)
 
 
 def _guard(n, dt, healthy, tracers_finite):
@@ -271,13 +276,14 @@ def run(state, config, planet, dt, nsteps, *, ground=0., save_every=None, check_
     driver.check_schedule(nsteps, save_every, check_every)
     _check_state(state, config)
     _check_shapes(config, ground=ground)
+    namespace(*state[:3], ground, *planet)
     state = SphereState(*state)._replace(
         tracers=tracers.prepared(state.tracers, (config.rows, config.columns), positive=config.tracer_positive))
     _guard(0, dt, *_health(namespace(*state), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
     limit = max_stable_dt(state, config, planet, safety=1.)
-    if dt > limit:
+    if not dt <= limit:
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, "
                          f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
     return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, ground),

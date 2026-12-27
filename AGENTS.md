@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Rules for anyone, person or agent, who adds to climt-fv. The design behind them is §6 of
-`docs/superpowers/specs/2026-12-23-compressible-dycore-design.md`. The dycore's `estimate`, named here, is not written
-yet; the rule says where the code goes when it is. The climt adapter follows
+`docs/superpowers/specs/2026-12-23-compressible-dycore-design.md`. Of the apps only `lcs` has the
+`estimate` named here; the rule says where the code of the others goes when it is written. The climt adapter follows
 [climt's AGENTS.md](https://github.com/CliMT/climt/blob/develop/AGENTS.md).
 
 ## Layers and imports

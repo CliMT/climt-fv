@@ -11,6 +11,111 @@ Unreleased
   on coarse cells its coldest air warms more (``docs/vertical_slice.md``,
   section 4). ``limiter=None`` gives the results of before. The cases of
   ``climt_fv.benard`` name their limiter and do not change.
+* **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
+  condensation does to saturation (issue 71): in "dilute" and "full" air the
+  longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and
+  ``box.run`` refuses longer ones, which condensed too much. Runs whose step
+  sound sets do not change. ``jax.vmap`` of ``box.run`` over ``e_ref`` or
+  ``planet.latent_ref`` in such air now fails; over ``box.step`` it works.
+* **Fixed** — dew in "full" and "cloudy" air takes the wind, temperature and
+  kinetic energy of the lowest layer along; it left them behind, which sped up
+  the wind and warmed the air a little.
+* **Fixed** — in "full" air rain cannot evaporate and fall out of a layer
+  beyond what there is, and ``physics.saturated`` evaporates no cloud unasked
+  where the vapour is below 0.
+* **Fixed** — rain no longer warms a slab for lying above height 0;
+  ``physics.slab_at`` and ``slab_temperature`` take the ``height``.
+* **Fixed** — ``climt_fv.benard.max_stable_dt`` of the Boussinesq box gives
+  "upwind1", "centred4" and "centred6" the shorter steps that they need, takes
+  every parameter that JAX traces, and counts vapour below 0 at the plates as 0.
+* **Fixed** — ``box.max_stable_dt`` with a traced fall speed in a NumPy state;
+  the gradient of the cut of rain where next to none is left; and for "cloudy"
+  air the limit is that of the saturated air that ``box.run`` starts from.
+* **Changed** — the Bénard boxes refuse, by name, parameters and options out of
+  range that they took before, and ``cases.compressible_box`` gives Earth's
+  rain to Earth only: "full" air on another planet needs its ``cloud``.
+* **Fixed** — the initial states of ``climt_fv.lcs.waves`` have no flow through
+  the closed walls. They had that of the wave of an unbounded plane, which the
+  model kept for the whole run, so that water passed the walls: 71 % of the
+  largest v for ``rossby_packet`` with walls at 5 degrees, 2.6 % at 10 degrees and
+  nothing that matters at 20 degrees.
+* **Fixed** — a wind patch (``WindSpec``) across the seam of a periodic axis blows
+  on both sides of it; it ended in a jump. ``wind_profile`` takes ``period``.
+  ``x_flat`` with ``periodic_x=True`` is refused. Other winds stay as they were.
+* **Fixed** — ``free_wave_fields`` and ``group_velocity`` for the Yanai wave
+  (j = 0) at a period of 13.2 days (mode 1), where they were 0/0. ``omega_of_k``,
+  ``k_of_omega`` and ``rossby_packet`` refuse j = 0, for which they could return
+  a root that is no wave, and ``omega_of_k`` refuses k > 0 for "rossby".
+* **Added** — ``climt_fv.shallow_water.run(positive_h=False)``, for a linear model
+  whose h only stands for a pressure. ``lcs.run_modes`` uses it: a slow mode
+  (below about 0.75 m/s with ``yanai_packet``) was refused at step 0.
+* **Changed** — ``climt_fv.shallow_water.run`` refuses a state of the wrong shape
+  or with flow through a wall, and values of ``phys`` that ``SWParams`` refuses.
+* **Fixed** — under JAX, ``shallow_water.tendency`` and ``step`` can be
+  differentiated with respect to the time, the wind scale and ``phys`` also from
+  a NumPy state, and refuse these, ``dt`` and the forcing in single precision.
+* **Fixed** — ``lcs.Domain`` without open sides takes a ``res`` that does not
+  divide the width of the sponge, and ``run_modes`` a state whose tracers are None.
+* **Fixed** — ``LatLonGrid.courant_y`` divides the swept area by the area of
+  the cell it was swept from. Where the wind changes sign between a face and
+  the midpoint of the way, it took the cell on the other side, up to 3 times
+  larger or smaller next to a pole.
+* **Fixed** — ``shallow_water.sphere.max_stable_dt`` counts the planet's
+  rotation, and allows a normal step without a polar filter
+  (``lat_cut = pi/2``), where it gave about 1e-13 s. Steps get a little
+  shorter, more so on few rows and where gravity waves are slow.
+* **Fixed** — ``driver.run`` and the models built on it: a JAX array in ``dt``
+  or ``traced`` is enough for a JAX run, single precision there raises
+  ``JaxPrecisionError``, snapshots may hold Python floats also if none is
+  saved, and no step is computed beyond the end of the run.
+* **Fixed** — under JAX, ``shallow_water.sphere.run`` without tracers can be
+  mapped over the ground, and more functions refuse single precision.
+* **Fixed** — the "positive" limiter for values below 1e-150: nothing falls
+  below 0 there, and the gradient is finite. Such cells become flat.
+* **Fixed** — ``positivity.renormalise_outflow`` with a single cell between
+  walls, and with a traced ``dt`` or ``sink`` alone.
+* **Changed** — ``angular_momentum.advect`` spreads the force beside a pole that
+  closes the energy like the filtered wind, not like the wind. Where mass and
+  wind alternate strongly from cell to cell the old force had any size; the new
+  one is bounded by the winds, and the energy closes in every state. Smooth flow
+  over the poles is pushed as before. Runs of ``shallow_water.sphere`` and
+  ``dycore.sphere`` change a little where there is noise beside the poles.
+* **Fixed** — ``shallow_water.sphere.step`` takes a list of tracers with
+  ``tracer_positive`` too, as ``run`` does.
+* **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
+  array that is not one per level, (levels, 1, 1).
+* **Fixed** — ``climt_fv.dycore.sphere.max_stable_dt`` counts the turning of the
+  planet, and the Courant number that ``scalar_scheme`` allows. Without the
+  first the step was too long for a planet that turns faster than sound crosses
+  two cells, and the run blew up; on Earth the limit hardly changes. The second
+  counts only where the wind sets the step.
+* **Fixed** — ``climt_fv.dycore.sphere.run`` works under ``jax.vmap`` over the
+  ground, the planet or the column without tracers too, and its ``step`` takes
+  a list of tracers, as ``run`` does.
+* **Fixed** — the gradient of ``dycore.cases.simple_physics`` is finite in calm
+  air.
+* **Fixed** — ``dycore.sources``, ``dycore.budgets`` and ``dycore.motion`` work
+  when JAX traces one of their inputs alone, such as ``planet.g0``, and refuse
+  float32 sources of tracers as they refuse other float32 fields.
+* **Changed** — ``climt_fv.latlon_transport.no_more_than`` takes further axes in
+  front, such as one of tracers. It and the box's cut leave a hair in a cell
+  that would be drained exactly, as in one that would be drained by more.
+  ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
+  number of columns, or fewer than 3 rows or columns.
+
+0.4.1
+-----
+
+* **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
+  ``mix_column`` took ends, columns and fields of a wrong length or shape and
+  gave wrong numbers without an error. They now refuse them, as without numba,
+  and take what broadcasts. Arguments of the right shapes give the same results.
+* **Fixed** — ``mix_column`` gives empty tracers back in the form it got them, so
+  that ``jax.lax.scan`` accepts the state; ``air_column`` computes in float64
+  from float32 NumPy arrays without numba too, and gives all its fields as JAX
+  arrays when any argument is one.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
 0.4.0
 -----
@@ -376,7 +481,6 @@ Unreleased
   without JAX, on pull requests; the slow tests daily and on demand.
 * **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
   tests of its reductions and conservation laws. ``docs/dycore_equations.md``
-  derives them step by step; its code blocks run in the tests.
   derives them step by step; its code blocks run in the tests. No model code
   yet.
 * **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over

@@ -10,6 +10,7 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
 from climt_fv import tracers  # noqa: E402
+from climt_fv._xp import JaxPrecisionError  # noqa: E402
 
 FIELDS = np.random.default_rng(0).random((2, 3, 4))
 
@@ -59,3 +60,8 @@ def test_prepared_takes_jax_arrays_and_works_under_vmap_and_grad():
 def test_finite_can_be_traced():
     finite = jax.jit(tracers.finite)
     assert finite(jnp.asarray(FIELDS)) and not finite(jnp.asarray(FIELDS).at[1, 0, 0].set(jnp.nan))
+
+
+def test_single_precision_is_refused():
+    with pytest.raises(JaxPrecisionError):
+        tracers.each(lambda c: 2 * c, jnp.asarray(FIELDS, dtype=jnp.float32))

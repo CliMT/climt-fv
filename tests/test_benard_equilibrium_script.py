@@ -156,12 +156,63 @@ def test_other_arguments_do_not_go_on_from_a_state(script, tmp_path):
                         ("hydrostatic", arguments(tmp_path, 2, "dry", "--non-hydrostatic")),
                         ("columns", arguments(tmp_path, 2, "dry", columns=18)),
                         ("levels", arguments(tmp_path, 2, "dry", levels=10)),
-                        ("block", arguments(tmp_path, 2, "dry", block=30.))):
+                        ("block", arguments(tmp_path, 2, "dry", block=30.)),
+                        ("water_limiter", arguments(tmp_path, 2, "dry", "--water-limiter", "monotone")),
+                        ("n_acoustic", arguments(tmp_path, 2, "dry", "--non-hydrostatic", "--n-acoustic", "4")),
+                        ("longest_step", arguments(tmp_path, 2, "dry", "--longest-step", "4"))):
         with pytest.raises(SystemExit) as stop:
             script.main(other)
         assert isinstance(stop.value.code, str) and f"{name} " in stop.value.code, stop.value.code
         assert ((tmp_path / "state.npz").read_bytes(), (tmp_path / "blocks.jsonl").read_bytes()) == before
         assert sorted(os.listdir(tmp_path)) == found
+
+
+def test_the_options_of_the_scheme_reach_the_run(script, tmp_path, monkeypatch):
+    seen = {}
+
+    def run(state, config, params, column, dt, steps, **_):
+        seen.update(config=config.dycore, dt=dt)
+        raise SystemExit
+
+    monkeypatch.setattr(script.box, "run", run)
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic"))
+    assert seen["config"].limiters == (None, None) and seen["config"].n_acoustic is None and seen["dt"] > .05
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic", "--water-limiter", "monotone",
+                              "--n-acoustic", "4", "--longest-step", ".05"))
+    assert seen["config"].limiters == (None, "monotone") and seen["config"].n_acoustic == 4 and seen["dt"] <= .05
+
+
+def test_a_state_from_before_the_options_of_the_scheme_goes_on(script, tmp_path):
+    script.main(arguments(tmp_path, 1, "dry"))
+    old = saved(tmp_path)
+    made_with = json.loads(str(old["arguments"]))
+    for name in ("water_limiter", "n_acoustic", "longest_step"):
+        assert made_with.pop(name) is None
+    np.savez(tmp_path / "state.npz", **{**old, "arguments": json.dumps(made_with)})
+    script.main(arguments(tmp_path, 2, "dry"))
+    assert [line["block"] for line in lines(tmp_path)] == [1, 2]
+
+
+@pytest.mark.slow
+def test_a_run_with_the_options_of_the_scheme(script, tmp_path):
+    script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic", "--water-limiter", "monotone", "--n-acoustic", "4",
+                          "--longest-step", ".09"))
+    line, = lines(tmp_path)
+    assert line["dt"] <= .09 and line["restarts"] == 0 and line["min_vapour"] == 0. and line["largest_w"] > 0
+
+
+@pytest.mark.parametrize("wrong, named", ((("--n-acoustic", "4"), "--non-hydrostatic"),
+                                          (("--non-hydrostatic", "--n-acoustic", "3"), "even"),
+                                          (("--non-hydrostatic", "--n-acoustic", "0"), "even"),
+                                          (("--longest-step", "0"), "positive"),
+                                          (("--longest-step", "inf"), "finite"),
+                                          (("--longest-step", "nan"), "finite")))
+def test_wrong_options_of_the_scheme_are_named(script, tmp_path, capsys, wrong, named):
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", *wrong))
+    assert named in capsys.readouterr().err
 
 
 def test_lines_without_a_state_are_not_added_to(script, tmp_path):
