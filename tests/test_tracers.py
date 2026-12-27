@@ -64,3 +64,9 @@ def test_options_are_checked_by_name():
         tracers.check_options(["monotone"], False, (None, "monotone"))
     with pytest.raises(ValueError, match="tracer_positive must be True or False, got 1"):
         tracers.check_options(None, 1, (None, "monotone"))
+
+
+def test_only_rounding_is_taken_for_nothing():
+    before = np.array([[1., 1., 1., 0., -1.]])
+    after = np.array([[-1e-15, -1e-13, 1e-15, -1e-30, 2.]])
+    np.testing.assert_array_equal(tracers.without_rounding(after, before), [[0., -1e-13, 1e-15, -1e-30, 2.]])
