@@ -44,7 +44,7 @@ def test_ekman_inertial_jax(time, period):
     got = run(_to_jax(rest_state(p)), p, dt, n)
     ref = run(rest_state(p), p, dt, n)
     scale = 0.15 / (p.rho0 * p.H * p.f0)  # U_E; v ≈ 0 at ft = 6π, so compare to it
-    for a, b in zip(got.state, ref.state):
+    for a, b in zip(got.state[:3], ref.state[:3]):
         assert np.max(np.abs(np.asarray(a) - b)) <= 1e-12 * max(scale, np.max(np.abs(b)))
     if time == "step":
         f, UE = p.f0, 0.15 / (p.rho0 * p.H * p.f0)

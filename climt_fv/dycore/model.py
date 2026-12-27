@@ -10,11 +10,12 @@ Between the stops of the run loop (``climt_fv.driver``) the state is not checked
 import numpy as np
 
 from .. import driver
+from .. import tracers as passive
 from .._xp import namespace, tree_map
 from ..integrate import ws_rk3
-from .acoustic import frozen, sub_step
+from .acoustic import Moved, frozen, sub_step
 from .energy import balanced_heights, slopes
-from .motion import _mass_fluxes, motion, motion_and_parts
+from .motion import _mass_fluxes, motion_and_parts, tracer_rates
 from .sources import source_rates
 from .state import Column
 from .thermo import mixture, pressure_temperature
@@ -59,8 +60,26 @@ def _balanced(state, config, planet, column):
     return state._replace(z=z, w=0 * state.w)
 
 
+def _split(state, config, *, positive=False):
+    """(air, tracers): ``state`` without its tracers, and these as one array or ()."""
+    return state._replace(tracers=()), passive.prepared(state.tracers, config.shape, positive=positive)
+
+
+def _joined(air, tracers, given):
+    """``air`` with ``tracers``; without any, with ``given`` itself, as a JAX scan must get back the kind it gave."""
+    return air._replace(tracers=given if passive.none(given) else tracers)
+
+
 def _add(rates, held):
     return rates if held is None else tree_map(lambda a, b: a + b, rates, held)
+
+
+def _held(sources, air, tracers, slope, config):
+    """(mass source, rates of the air or None, rates of the tracers) by ``sources``, which may be None."""
+    if sources is None:
+        return 0 * air.mass, None, 0 * tracers if len(tracers) else ()
+    held = source_rates(sources, air._replace(tracers=tracers), slope, config)
+    return sources.mass, held._replace(tracers=()), held.tracers
 
 
 def tendency(state, config, planet, column, sources=None):
@@ -68,15 +87,16 @@ def tendency(state, config, planet, column, sources=None):
 
     ``sources`` is a :class:`climt_fv.dycore.sources.Sources` or None. ``heat`` (W/m2 per layer) is that of
     ``motion.motion``. In a hydrostatic run the rates are those at the balanced heights, and those of z and w are 0.
+    Those of the tracers are not cut by ``config.tracer_positive``, which needs the length of a step.
     Raises ValueError if the shapes of the state, the column or the sources are not those of ``config``.
     """
     _check_shapes(state, config, column)
-    state = _balanced(state, config, planet, column)
-    slope = slopes(state, config, planet, column)
-    mass_source = 0 * state.mass if sources is None else sources.mass
-    held = None if sources is None else source_rates(sources, state, slope, config)
-    rates, heat = motion(state, slope, mass_source, config, planet, column)
-    return _add(rates, held), heat
+    air, tracers = _split(_balanced(state, config, planet, column), config)
+    slope = slopes(air, config, planet, column)
+    mass_source, held, brought = _held(sources, air, tracers, slope, config)
+    rates, heat, parts = motion_and_parts(air, slope, mass_source, config, planet, column)
+    moved = tracer_rates(tracers, air.mass, parts.fluxes.across, mass_source, brought, config, column)
+    return _joined(_add(rates, held), moved, state.tracers), heat
 
 
 def step(state, config, planet, column, dt, sources=None):
@@ -91,35 +111,44 @@ def step(state, config, planet, column, dt, sources=None):
     stage, and ``returned`` takes the mean of the heat over them. Off-centring removes energy of the motion, and
     this is not returned as heat. Momentum changes more than in the explicit step, because the mass that the
     sub-steps move does not take its momentum along (docs/dycore_box.md, "What is not conserved").
+
+    Tracers move once at the end of each stage, with the mass that the stage moved across the faces, the mean over its
+    sub-steps if there are any. They change by ``dt`` times their sources. With ``config.tracer_positive`` the flows,
+    but not the sources, are cut so that no cell loses more than it held at the start of the step, less what sinks
+    take; so none falls below 0 unless a sink takes more than there was.
     """
     _check_shapes(state, config, column)
-    state = _balanced(state, config, planet, column)
-    if sources is None:
-        mass_source, held = 0 * state.mass, None
-    else:
-        mass_source = sources.mass
-        held = source_rates(sources, state, slopes(state, config, planet, column), config)
+    air, tracers = _split(_balanced(state, config, planet, column), config)
+    slope = None if sources is None else slopes(air, config, planet, column)
+    mass_source, held, brought = _held(sources, air, tracers, slope, config)
+    still = 0. if len(tracers) else ()      # the rate of the tracers until the end of a stage
 
     def rhs(stage):
-        stage = _balanced(stage, config, planet, column)
-        rates, heat = motion(stage, slopes(stage, config, planet, column), mass_source, config, planet, column)
-        return _add(rates, held), heat
-
-    def split_rhs(stage):
-        slope = slopes(stage, config, planet, column)
-        rates, heat, parts = motion_and_parts(stage, slope, mass_source, config, planet, column)
-        return _add(rates, held), frozen(stage, parts, heat, slope, planet)
+        at = _balanced(stage[0], config, planet, column)
+        slope = slopes(at, config, planet, column)
+        rates, heat, parts = motion_and_parts(at, slope, mass_source, config, planet, column)
+        rates = _add(rates, held), still
+        if config.n_acoustic is None:
+            return rates, Moved(parts.fluxes.across, heat)
+        return rates, frozen(at, parts, heat, slope, planet)
 
     def fast_step(y, slow, at_stage, dtau):
-        return sub_step(y, slow, at_stage, dtau, config, planet, column)
+        new, moved = sub_step(y[0], slow[0], at_stage, dtau, config, planet, column)
+        return (new, y[1]), moved
 
-    if config.n_acoustic is None:
-        new, heat = ws_rk3(state, rhs, dt)
-    else:
-        new, moved = ws_rk3(state, split_rhs, dt, fast_step=fast_step, n_substeps=config.n_acoustic)
-        heat = moved.heat
-    xp = namespace(heat)
-    return _balanced(new, config, planet, column), xp.mean(xp.sum(heat, axis=0))
+    def move_tracers(start, stage, new, moved, length):
+        room = None
+        if config.tracer_positive and len(tracers):
+            room = tracers / length + namespace(brought).minimum(brought, 0)
+        rates = tracer_rates(stage[1], stage[0].mass, moved.across, mass_source, brought, config, column, room)
+        after = passive.each(lambda amount, rate: amount + length * rate, tracers, rates)
+        return new[0], after if room is None else passive.without_rounding(after, tracers)
+
+    split = {} if config.n_acoustic is None else {"fast_step": fast_step, "n_substeps": config.n_acoustic}
+    (air, tracers_after), moved = ws_rk3((air, tracers), rhs, dt, after_stage=move_tracers, **split)
+    xp = namespace(moved.heat)
+    return (_joined(_balanced(air, config, planet, column), tracers_after, state.tracers),
+            xp.mean(xp.sum(moved.heat, axis=0)))
 
 
 def _largest_share_passed(state, config, column):
@@ -182,18 +211,25 @@ def _step(state, t, dt, traced, static):
 
 
 def _health(xp, state):
-    """One boolean: all fields finite, every layer with mass and depth."""
+    """One number, since one per field can break ``jax.vmap`` (see ``driver.run``): 0 if all fields are finite and every
+    layer has mass and depth, 1 if only a tracer is not finite, else 2."""
     healthy = xp.all(state.mass > 0) & xp.all(state.z[:-1] - state.z[1:] > 0)
     for field in (*state.wind, state.mass, state.entropy, *state.water, state.z, state.w):
         healthy = healthy & xp.all(xp.isfinite(field))
-    return (healthy,)
+    return (xp.where(healthy, xp.where(passive.finite(state.tracers), 0, 1), 2),)
 
 
-def _guard(n, dt, healthy):
-    if not bool(healthy) and n == 0:
+def _guard(n, dt, wrong):
+    wrong = int(wrong)
+    if wrong == 1 and n == 0:
+        raise FloatingPointError("step 0: a tracer of the initial state is not finite: correct state.tracers.")
+    if wrong == 1:
+        raise FloatingPointError(f"step {n}: a tracer is no longer finite (t = {n * dt:.6g} s), while the air is: look "
+                                 "at what the processes put into Sources.tracers.")
+    if wrong and n == 0:
         raise FloatingPointError("step 0: the initial state has a field that is not finite, or a layer without mass or "
                                  "depth (heights z must fall from the lid, level 0, to the ground): correct the state.")
-    if not bool(healthy):
+    if wrong:
         raise FloatingPointError(f"step {n}: a field is no longer finite, or a layer has no mass or no depth "
                                  f"(t = {n * dt:.6g} s). The run became unstable or a process took more than there "
                                  "was: reduce dt.")
@@ -225,8 +261,9 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     needs. ``vmap`` over :func:`step` works for all of them.
 
     Raises ValueError before stepping if the shapes of the state, the column or the sources are not those of
-    ``config``, or if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state (with
-    ``config.n_acoustic`` the limit of the sub-steps, with this ``column``), and
+    ``config``, if with ``config.tracer_positive`` a tracer is negative somewhere, or if ``dt`` exceeds
+    ``max_stable_dt(..., safety=1)`` of the initial state (with ``config.n_acoustic`` the limit of the sub-steps, with
+    this ``column``), and
     FloatingPointError("step n: ...") if a check (at step 0 and at least every ``check_every`` steps) finds a field
     that is not finite or a layer without mass or depth; at step 0 it is the initial state that is at fault.
     """
@@ -234,7 +271,8 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     _check_shapes(state, config, column)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
-    state = _balanced(state, config, planet, column)
+    air, tracers = _split(state, config, positive=config.tracer_positive)
+    state = _balanced(air._replace(tracers=tracers), config, planet, column)
     limit = max_stable_dt(state, config, planet, safety=1., column=column)
     if dt > limit:
         given = "" if config.n_acoustic is None else ", column=column"

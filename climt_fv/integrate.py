@@ -41,7 +41,7 @@ def ws_rk3_substeps(n_substeps):
     return (1, 1.0 / 3.0), (n // 2, 1.0 / n), (n, 1.0 / n)
 
 
-def ws_rk3(state, rhs, dt, *, fast_step=None, n_substeps=None):
+def ws_rk3(state, rhs, dt, *, fast_step=None, n_substeps=None, after_stage=None):
     """Wicker–Skamarock RK3; step_flux = F(u**).
 
     With ``fast_step``, each stage is split-explicit. ``rhs(state) ->
@@ -60,23 +60,35 @@ def ws_rk3(state, rhs, dt, *, fast_step=None, n_substeps=None):
     Δτ·(slow − ∇·flux), the step changes it by Δt·(slow(u**) − ∇·step_flux) to
     round-off. Tracers moved with the step's mass flux therefore stay
     consistent with the mass only if ``flux`` is the whole mass flux, and any
-    mass tendency held in ``slow`` must be applied to the tracers too."""
+    mass tendency held in ``slow`` must be applied to the tracers too.
+
+    ``after_stage(start, stage, new, flux, length) -> new`` runs at the end of
+    each stage and may change its result ``new``, for example move tracers once
+    with all that the stage moved. ``start`` is uⁿ, ``stage`` the state at which
+    ``rhs`` was evaluated, ``flux`` that of the stage (the mean over its
+    sub-steps, or without them the flux of ``rhs``) and ``length`` its Δt/3,
+    Δt/2 or Δt. The next stage starts from what it returns."""
+    if after_stage is None:
+        def after_stage(start, stage, new, flux, length):
+            return new
+
     if fast_step is None:
         if n_substeps is not None:
             raise ValueError("n_substeps was given without fast_step; acoustic sub-steps need both")
-        L0, _ = rhs(state)
-        u1 = tree_map(lambda u, tend: u + (dt / 3.0) * tend, state, L0)
-        L1, _ = rhs(u1)
-        u2 = tree_map(lambda u, tend: u + (dt / 2.0) * tend, state, L1)
-        L2, F2 = rhs(u2)
-        new = tree_map(lambda u, tend: u + dt * tend, state, L2)
-        return new, F2
+        stage = state
+        for length in (dt / 3.0, dt / 2.0, dt):
+            tendency, flux = rhs(stage)
+            new = tree_map(lambda u, tend: u + length * tend, state, tendency)
+            stage = after_stage(state, stage, new, flux, length)
+        return stage, flux
 
     stage = state
     for count, fraction in ws_rk3_substeps(n_substeps):
         slow, aux = rhs(stage)
-        stage, total = fast_step(state, slow, aux, fraction * dt)
+        new, total = fast_step(state, slow, aux, fraction * dt)
         for _ in range(count - 1):
-            stage, flux = fast_step(stage, slow, aux, fraction * dt)
+            new, flux = fast_step(new, slow, aux, fraction * dt)
             total = tree_map(lambda a, b: a + b, total, flux)
-    return stage, tree_map(lambda a: a / count, total)
+        mean = tree_map(lambda a: a / count, total)
+        stage = after_stage(state, stage, new, mean, count * fraction * dt)
+    return stage, mean

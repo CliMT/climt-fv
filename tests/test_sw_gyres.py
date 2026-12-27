@@ -319,7 +319,7 @@ def test_energy_enstrophy_mass(nonlinear):
     g = geometry(p)
     assert g.dx != g.dy
     s = _random_state(p)
-    u, v, h = s
+    u, v, h = s.u, s.v, s.h
     da = g.dx * g.dy
     assert total_mass(s, p) == pytest.approx(h.sum() * da, rel=1e-14)
     if nonlinear:
