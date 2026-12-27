@@ -16,7 +16,7 @@ def bubble(n, spacing, n_acoustic):
     warmer. Nothing crosses the ground."""
     planet, e_ref = Planet.earth(), 3533.
     params = BoxParams(planet, e_ref, exchange=0., tau=np.inf, t_rad=0., tau_rad=np.inf, slab_heat=1., t_ground=299.,
-                       cloud=CloudParams(planet, e_ref))
+                       cloud=CloudParams())
     grid = DycoreConfig((n, 1, n), spacing, limiter=(None, "monotone"), n_acoustic=n_acoustic)
     config = box.BoxConfig(grid, kind="cloudy", surface="fixed", cloud=WITHOUT_RAIN)
     z, fine = np.linspace(n * spacing, 0., n + 1), np.linspace(0., n * spacing, 2001)

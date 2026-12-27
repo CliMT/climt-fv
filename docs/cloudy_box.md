@@ -38,8 +38,10 @@ def rates(vapour, cloud, rain, T, p, density, params):
     """(cloud that turns into rain, rain that evaporates, both kg/m3/s, fall speed of the rain, m/s)"""
     xp = namespace(vapour, cloud, rain, T, p, density)
     merging, threshold = params.cloud                                       # 1/s, and kg of cloud per kg of air
-    _, evaporating, speed = earth_rain.rates(vapour, cloud, rain, T, p, density, params)
-    return merging * xp.maximum(cloud - threshold * density, 0.), evaporating, speed
+    r_vap, e_s = params.planet.r_vap, saturation_pressure(T, "cloudy", params)
+    dry = xp.clip(1 - vapour * r_vap * T / e_s, 0., 1.)                     # 1 less the relative humidity
+    evaporating = dry * earth_rain.evaporation_rate(rain, density, T, p, e_s, r_vap)
+    return merging * xp.maximum(cloud - threshold * density, 0.), evaporating, earth_rain.fall_speed(rain, density)
 ```
 
 | | gets | returns |

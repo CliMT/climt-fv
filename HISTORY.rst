@@ -2,6 +2,33 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
+  condensation does to saturation (issue 71): in "dilute" and "full" air the
+  longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and
+  ``box.run`` refuses longer ones, which condensed too much. Runs whose step
+  sound sets do not change. ``jax.vmap`` of ``box.run`` over ``e_ref`` or
+  ``planet.latent_ref`` in such air now fails; over ``box.step`` it works.
+* **Fixed** — dew in "full" and "cloudy" air takes the wind, temperature and
+  kinetic energy of the lowest layer along; it left them behind, which sped up
+  the wind and warmed the air a little.
+* **Fixed** — in "full" air rain cannot evaporate and fall out of a layer
+  beyond what there is, and ``physics.saturated`` evaporates no cloud unasked
+  where the vapour is below 0.
+* **Fixed** — rain no longer warms a slab for lying above height 0;
+  ``physics.slab_at`` and ``slab_temperature`` take the ``height``.
+* **Fixed** — ``climt_fv.benard.max_stable_dt`` of the Boussinesq box gives
+  "upwind1", "centred4" and "centred6" the shorter steps that they need, takes
+  every parameter that JAX traces, and counts vapour below 0 at the plates as 0.
+* **Fixed** — ``box.max_stable_dt`` with a traced fall speed in a NumPy state;
+  the gradient of the cut of rain where next to none is left; and for "cloudy"
+  air the limit is that of the saturated air that ``box.run`` starts from.
+* **Changed** — the Bénard boxes refuse, by name, parameters and options out of
+  range that they took before, and ``cases.compressible_box`` gives Earth's
+  rain to Earth only: "full" air on another planet needs its ``cloud``.
+
 0.4.1
 -----
 
