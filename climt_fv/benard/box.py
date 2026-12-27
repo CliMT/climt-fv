@@ -5,6 +5,11 @@ dycore's step; the slab and the ledger go forward with the same rates. With ``Bo
 holds the entropy budget of :mod:`climt_fv.benard.entropy`. "cloudy" air is then brought to saturation, which nothing
 holds over a step. Arrays are (level, y, x), level 0 at the top, as in the
 dycore (the Boussinesq model has level 0 at the bottom).
+
+The air may carry any number of passive tracers, ``state.air.tracers``, as in the dycore, whose configuration
+``BoxConfig.dycore`` has their options. No process here brings or takes a tracer: rain leaves it behind and evaporation
+brings none, so the amount of each in the box stays the same. Where water has weight, its ratio to the mass of the air
+does not: it rises where rain leaves and falls where water arrives.
 """
 
 from dataclasses import dataclass
@@ -13,6 +18,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from climt_fv import driver, dycore
+from climt_fv import tracers as passive
 from climt_fv._xp import tree_map
 from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
 from climt_fv.benard.entropy import total as total_entropy
@@ -101,7 +107,8 @@ def _check_ledger(entropy, config):
 
 def _check(state, config):
     """Raise ValueError unless ``state`` has the waters of ``config.kind``, the shapes of ``config.dycore`` and a
-    ledger of ``config``. Reads shapes and structure only, so tracers pass."""
+    ledger of ``config``. Reads shapes and structure only, so values that JAX traces pass; the passive tracers are
+    checked by the dycore."""
     air, slab = state.air, state.slab
     _check_waters(air, config.kind)
     nz, ny, nx = config.dycore.shape
@@ -235,15 +242,18 @@ def _run_step(state, t, dt, traced, static):
 
 
 def _health(xp, state, traced, static):
-    """(whether all fields are finite and every layer has mass and depth, the largest fall speed over depth)."""
+    """(whether all fields but the passive tracers are finite and every layer has mass and depth, the largest fall speed
+    over depth, whether besides that the tracers are finite)."""
     air, (params, _), (config,) = state.air, traced, static
     healthy = xp.all(air.mass > 0) & xp.all(air.z[:-1] - air.z[1:] > 0)
     for field in (*air.wind, air.mass, air.entropy, *air.water, air.z, air.w, *state.slab):
         healthy = healthy & xp.all(xp.isfinite(field))
-    return healthy, _fall_rate(air, config.kind, config.cloud, params)
+    # Of ``healthy``, so that jax.vmap batches it as the others, also without tracers.
+    return (healthy, _fall_rate(air, config.kind, config.cloud, params),
+            xp.where(healthy, passive.finite(air.tracers), False))
 
 
-def _guard(n, dt, healthy, fall_rate):
+def _guard(n, dt, healthy, fall_rate, tracers_finite):
     if not bool(healthy):
         if n == 0:
             raise FloatingPointError("step 0: the initial state has a field that is not finite, or a layer without "
@@ -254,6 +264,9 @@ def _guard(n, dt, healthy, fall_rate):
         raise FloatingPointError(f"step {n}: the rain's fall speed crosses {_number(fall_rate * dt)} layers in a step "
                                  f"(t = {_number(n * dt)} s); reduce dt, now {_number(dt)} s, below "
                                  f"{_number(1 / fall_rate)} s.")
+    if not bool(tracers_finite):
+        raise FloatingPointError(f"step {n}: a passive tracer is not finite (t = {_number(n * dt)} s), but the other "
+                                 "fields are: check state.air.tracers of the initial state.")
 
 
 def run(state, config, params, column, dt, nsteps, *, save_every=None, check_every=200):
@@ -271,7 +284,10 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     ``planet`` those of the sound speed (gas constants, heat capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic
     run, ``g0`` and the column's ``p_top``. ``vmap`` over :func:`step` works for all of them.
 
-    Raises ValueError before stepping for a state that is not of ``config``, between plates unless ``viscosity``,
+    The tracers of ``state.air`` are first made one float64 array (n, nz, ny, nx).
+
+    Raises ValueError before stepping for a state that is not of ``config``, for a tracer that is negative with
+    ``config.dycore.tracer_positive``, between plates unless ``viscosity``,
     ``prandtl`` and ``t_lid`` are > 0, unless 0 < ``dt``, or for a ``dt`` above a limit of
     ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every ``check_every``
     steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer in a step.
@@ -281,7 +297,9 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     _check_plates(config, params)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
-    state = state._replace(air=_balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column))
+    carried = passive.prepared(state.air.tracers, config.dycore.shape, positive=config.dycore.tracer_positive)
+    air = _balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column)
+    state = state._replace(air=air._replace(tracers=carried))
     if _KINDS[config.kind].clouds:
         given, state = state, _to_saturation(state, config, params, column)
         xp = namespace(state.air.mass, state.air.entropy)

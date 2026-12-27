@@ -12,5 +12,5 @@ from .state import Column, DycoreState, per_dry_air
 
 __experimental__ = True
 __all__ = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
-           "totals", "per_dry_air", "balanced_heights", "namespace", "ahead", "behind", "energy",
-           "sources", "thermo", "cases"]
+           "totals", "per_dry_air", "balanced_heights", "namespace", "ahead", "behind", "energy", "sources", "thermo",
+           "cases"]
