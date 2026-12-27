@@ -145,8 +145,8 @@ def _check_params(config, params):
         except TypeError:
             continue
         if not valid:
-            finite = "" if name in times else "finite and "
-            raise ValueError(f"{name} must be {finite}{'>=' if name == 'exchange' else '>'} 0{where}, got "
+            finite = "" if name in times else " and finite"
+            raise ValueError(f"{name} must be {'>=' if name == 'exchange' else '>'} 0{finite}{where}, got "
                              f"{_number(value)}")
 
 
