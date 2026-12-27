@@ -2,6 +2,12 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
+
 0.4.0
 -----
 
