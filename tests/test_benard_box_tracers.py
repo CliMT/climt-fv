@@ -130,4 +130,5 @@ def test_cloudy_air_carries_tracers_that_change_nothing_else(hydrostatic):
         np.testing.assert_array_equal(np.stack(with_) if isinstance(with_, tuple) and with_ else with_,
                                       np.stack(without) if isinstance(without, tuple) and without else without)
     np.testing.assert_allclose(tagged.air.tracers.sum((1, 2, 3)), (ratio * state.air.mass).sum((1, 2, 3)), rtol=1e-12)
-    assert (box.budget(state, tagged, config, STRONG, column, 1.) == box.budget(state, plain, config, STRONG, column, 1.))
+    assert (box.budget(state, tagged, config, STRONG, column, 1.)
+            == box.budget(state, plain, config, STRONG, column, 1.))
