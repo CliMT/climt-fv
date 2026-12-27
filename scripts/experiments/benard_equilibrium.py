@@ -227,7 +227,7 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out):
         measured = measure(before, result, config, params, column, block)
         state = result.state
         line = json.dumps({"block": number, "days": number * block / 86400, "kind": kind, **measured,
-                           "dt": block / steps, "restarts": restarts, "seconds": round(time.time() - started, 1),
+                           "dt": block / steps, "restarts": restarts, "seconds": round(time.time() - started, 3),
                            "commit": commit})
         save(state_file, state, arguments, number, line)
         _append(lines_file, line)
