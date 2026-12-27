@@ -78,11 +78,12 @@ def no_more_than(room, across, down, lattice):
     out = xp.maximum(down[1:], 0) - xp.minimum(down[:-1], 0)
     for flow, shift in zip(across, lattice.shifts):
         out = out + lattice.per_area * (xp.maximum(ahead(flow, shift), 0) - xp.minimum(flow, 0))
-    short = out > xp.maximum(room, 0)
+    # a hair less than all of it, so that rounding does not leave less than nothing
+    room = (1 - 1e-14) * xp.maximum(room, 0)
+    short = out > room
     # The gradient divides by out squared, which must not underflow: from so little nothing leaves at all.
     some = short & (out > _LEAST_OUTFLOW)
-    # a hair less than all of it, so that rounding does not leave less than nothing
-    share = xp.where(some, (1 - 1e-14) * xp.maximum(room, 0) / xp.where(some, out, 1.), xp.where(short, 0., 1.))
+    share = xp.where(some, room / xp.where(some, out, 1.), xp.where(short, 0., 1.))
     across = tuple(flow * xp.where(flow > 0, behind(share, shift), share)
                    for flow, shift in zip(across, lattice.shifts))
     between = down[1:-1]
@@ -95,7 +96,7 @@ def no_more_than(room, across, down, lattice):
 def _down(lost, column):
     """The downward flux (kg/m2/s) through the nz + 1 interfaces that leaves each layer its share of the change of the
     column's mass, when the layers lose ``lost`` (kg/m2/s) by other ways."""
-    xp = namespace(lost)
+    xp = namespace(lost, column.shares)
     uneven = lost - column.shares * xp.sum(lost, axis=0)
     return with_ends(-xp.cumsum(uneven, axis=0)[:-1])
 
@@ -306,7 +307,7 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     mass*: the interface moves by flux/density, as advection by the flux has it. The two agree in the limit of thin
     layers, but with the second air at rest has growing sound waves (docs/vertical_slice.md, section 3).
     """
-    xp = namespace(state.mass, p, T, *planet)
+    xp = namespace(state.mass, state.entropy, *state.water, state.z, fluxes.down, p, T, lift, *planet)
     mass, down, depth = state.mass, fluxes.down, state.z[:-1] - state.z[1:]
     R, cp = mixture(mass, state.water, planet)
     mass_rate = -(down[1:] - down[:-1])

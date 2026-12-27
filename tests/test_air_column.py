@@ -9,6 +9,7 @@ import pytest
 from climt_fv import Mixing, SurfaceEnd, _compiled, air_column, air_response, column_diffusion, mix_column
 from tests.golden import make_air_column
 from tests.golden.make_air_column import CONSTANTS, ENDS
+from tests.test_diffusion import random_column
 from tests.test_import_hygiene import REPO_ROOT
 
 RD, G, EPS_V, CP, DT = (CONSTANTS[name] for name in ("Rd", "g", "eps_v", "cp", "dt"))
@@ -18,7 +19,7 @@ with np.load(make_air_column.FILE) as _data:
         (WANTED if _key.startswith("out.") else GOT)[_key.partition(".")[2]] = _data[_key]
 
 
-@pytest.fixture(params=["numpy", "numba", "jax"])
+@pytest.fixture(params=["numpy", "numba", pytest.param("jax", marks=pytest.mark.jax)])
 def path(request, monkeypatch):
     """Converts arrays to those of the path, and makes sure that it is the one that runs."""
     if request.param == "jax":
@@ -58,8 +59,8 @@ def same(new, old, name="", rtol=1e-12):
     np.testing.assert_allclose(new, old, rtol=0, atol=rtol * np.max(np.abs(old)), err_msg=name)
 
 
-def fields(mixed):
-    return {name: value for name, value in mixed._asdict().items()}
+def fields(result):
+    return {name: value for name, value in result._asdict().items()}
 
 
 @pytest.mark.parametrize("friction_heating", (True, False))
@@ -149,6 +150,14 @@ def test_no_tracers_and_a_list_of_them(path, tracers):
         assert mixed.tracers == ()
 
 
+@pytest.mark.parametrize("empty", ((), [], np.empty((0, 28, 80))), ids=("tuple", "list", "array"))
+def test_no_tracers_come_back_as_they_were_given(path, empty):
+    """``lax.scan`` refuses a state that leaves a step in another form."""
+    empty = path(empty) if isinstance(empty, np.ndarray) else empty
+    after = mix_column(**{**golden(convert=path), "tracers": empty}).tracers
+    assert type(after) is type(empty) and np.shape(after) == np.shape(empty)
+
+
 def test_none_is_no_nonlocal_flux(path):
     args = golden(convert=path)
     K = args["mixing"][:3]
@@ -223,6 +232,85 @@ def test_no_columns(path):
     assert mixed.T.shape == (28, 0) and mixed.sensible.shape == (29, 0) and mixed.tracers.shape == (2, 28, 0)
 
 
+WRONG = {"q": lambda x: x["q"][0], "u": lambda x: x["u"][0], "v": lambda x: 3.,
+         "heat_end": lambda x: tuple(x["heat_end"][1:]), "vapour_end": lambda x: (*x["vapour_end"], 0.),
+         "mixing": lambda x: tuple(x["mixing"][:3]), "column": lambda x: tuple(x["column"][:4]),
+         "drag": lambda x: x["mixing"].K_heat[:, 0]}
+
+
+@pytest.mark.parametrize("name", WRONG)
+def test_mixing_refuses_what_does_not_fit(path, name):
+    """The kernels once took these, and gave wrong numbers without a word."""
+    args = golden(convert=path)
+    with pytest.raises((TypeError, ValueError)):
+        mix_column(**{**args, name: WRONG[name](args)})
+
+
+@pytest.mark.parametrize("name", ("q", "p", "p_int", "ps"))
+def test_geometry_refuses_what_does_not_fit(path, name):
+    x = {key: path(GOT[key]) for key in ("T", "q", "p", "p_int", "ps")}
+    with pytest.raises((TypeError, ValueError)):
+        air_column(**{**x, name: x["T"][:, 0] if name == "ps" else x[name][0]}, Rd=RD, g=G, eps_v=EPS_V)
+
+
+def test_what_broadcasts_gives_the_same_on_every_path(path):
+    args = golden(convert=path)
+    mixed, expected = mix_column(**{**args, "drag": args["drag"][None]}), mix_column(**args)
+    for name, value in fields(mixed).items():
+        same(value, getattr(expected, name), name)
+    x = {key: path(GOT[key]) for key in ("T", "q", "p", "p_int", "ps")}
+    one_T = x["T"][:, :1]
+    column = air_column(**{**x, "T": one_T}, Rd=RD, g=G, eps_v=EPS_V)
+    everywhere = air_column(**{**x, "T": one_T + 0. * x["T"]}, Rd=RD, g=G, eps_v=EPS_V)
+    for name, value in fields(column).items():
+        same(value, getattr(everywhere, name), name)
+
+
+@pytest.mark.parametrize("ncol", (1, 80, 3001))
+def test_diffusion_with_fluxes_and_both_ends(path, ncol, monkeypatch):
+    """The kernels against the array code, new values and fluxes; the tests above leave the upper end closed."""
+    c, mass, conductance, flux, dt, first, last = random_column((9, ncol))
+    new, fluxes = column_diffusion(*map(path, (c, mass, conductance, flux)), dt, tuple(map(path, first)),
+                                   tuple(map(path, last)))
+    without_kernels(monkeypatch)
+    old, old_fluxes = column_diffusion(c, mass, conductance, flux, dt, first, last)
+    same(new, old, rtol=1e-13)
+    same(fluxes, old_fluxes)
+
+
+@pytest.mark.parametrize("end", ((5., 1., 250.), (5.,)))
+@pytest.mark.parametrize("name", ("first", "last"))
+def test_diffusion_refuses_an_end_that_is_not_a_pair(path, name, end):
+    c, mass, conductance, flux = map(path, random_column((9, 80))[:4])
+    with pytest.raises(ValueError):
+        column_diffusion(c, mass, conductance, flux, DT, **{name: end})
+
+
+def test_float32_gives_the_same_with_and_without_numba(monkeypatch):
+    x = [GOT[key].astype(np.float32) for key in ("T", "q", "p", "p_int", "ps")]
+    compiled = air_column(*x, RD, G, EPS_V)
+    without_kernels(monkeypatch)
+    for name, value in fields(air_column(*x, RD, G, EPS_V)).items():
+        assert value.dtype == float
+        same(value, getattr(compiled, name), name)
+
+
+def test_geometry_and_diffusion_in_any_memory_layout():
+    """As the next test, for the two functions that mix_column does not see."""
+    def awkward(x):
+        x = np.repeat(np.asfortranarray(x), 2, axis=-1)[..., ::2]
+        x.flags.writeable = False
+        return x
+
+    x = [GOT[key] for key in ("T", "q", "p", "p_int", "ps")]
+    for one, other in zip(air_column(*map(awkward, x), RD, G, EPS_V), air_column(*x, RD, G, EPS_V)):
+        same(one, other)
+    *x, dt, first, last = random_column((9, 80))
+    ends = tuple(map(awkward, first)), tuple(map(awkward, last))
+    for one, other in zip(column_diffusion(*map(awkward, x), dt, *ends), column_diffusion(*x, dt, first, last)):
+        same(one, other)
+
+
 def test_any_memory_layout():
     """Fortran order, a view with strides, float32 and a read-only array."""
     args = golden()
@@ -237,6 +325,7 @@ def test_any_memory_layout():
     same(mixed.q, expected.q, rtol=1e-6)
 
 
+@pytest.mark.jax
 def test_numpy_and_jax_arrays_together_give_jax():
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
@@ -245,8 +334,12 @@ def test_numpy_and_jax_arrays_together_give_jax():
     for name, value in fields(mixed).items():
         assert isinstance(value, jax.Array), name
         same(value, WANTED[f"exchange.True.{name}"], name)
+    column = air_column(jax.numpy.asarray(GOT["T"]), GOT["q"], GOT["p"], GOT["p_int"], GOT["ps"], RD, G, EPS_V)
+    for name, value in fields(column).items():
+        assert isinstance(value, jax.Array), name
 
 
+@pytest.mark.jax
 def test_jit_and_gradient():
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)

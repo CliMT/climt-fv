@@ -291,7 +291,7 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     ``state.tracers``, and counts with any limiter. ``return_heat=False`` leaves the returned heat out of the entropy:
     then energy is not conserved. It is for negative controls only."""
     _check(state, config, column)
-    xp = namespace(state.mass, state.entropy, state.v, *state.water, *planet)
+    xp = namespace(*state[:4], *state.water, *state.tracers, *column, *planet)
     rows = rows_of(config, planet)
     area, mass, v = rows.area, state.mass, state.v
     at = air(state, planet, column)
@@ -421,6 +421,8 @@ def _extra(c, flux, config):
 def step(state, config, planet, column, dt):
     """(state, report) after one Wicker-Skamarock RK3 step of ``dt`` seconds. The :class:`Report` is that of the last
     stage, so the mass changes by -dt times the divergence of its fluxes to round-off."""
+    if not tracers.none(state.tracers):
+        state = state._replace(tracers=tracers.prepared(state.tracers, config.shape))
     # every stage starts from here and goes no further than dt
     room = tuple(water / dt for water in state.water)
     tracer_room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
@@ -446,7 +448,9 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
 
         1 / dt = (largest wind + waves) / sqrt(3) + max(|mass sinking per second| / mass of the lighter layer beside)
 
-    with |u|/dx + |v|/dy for the wind and 2 c sqrt(1/dx^2 + 1/dy^2) for waves at the speed of sound c. The thickness of
+    with |u|/dx + |v|/dy for the wind and, for waves at the speed of sound c on a planet that turns with Omega,
+    sqrt((2 Omega)^2 + 4 c^2 (1/dx^2 + 1/dy^2)). Entropy, water and tracers feel the wind alone, but their scheme may
+    allow less than sqrt(3) (``latlon_transport.COURANT``); the first term is at least that. The thickness of
     the layers does not matter to the waves; the last term counts where air rushes through a thin layer. The polar
     filter holds the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole
     pass: a wind W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from
@@ -467,8 +471,9 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
     else:
         # a wave of n cells moves at u sin(2 pi / n) / dx, and the filter leaves no more than 2 / dx_cut of sin / dx
         wind = abs(u) * xp.minimum(1 / rows.dx, 2 / dx_cut)
-    wind = wind + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :])
-    along = (xp.max(wind) + 2 * sound * xp.sqrt(1 / dx_cut**2 + 1 / rows.dy**2)) / 3**.5
+    wind = xp.max(wind + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :]))
+    waves = 2 * xp.sqrt(planet.omega**2 + sound**2 * (1 / dx_cut**2 + 1 / rows.dy**2))
+    along = xp.maximum((wind + waves) / 3**.5, wind / latlon.COURANT[config.scalar_scheme])
     down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column)[1][1:-1]
     return safety / (along + xp.max(abs(down) / xp.minimum(state.mass[1:], state.mass[:-1])))
 
@@ -486,16 +491,19 @@ def _step(state, t, dt, traced, static):
 
 
 def _health(xp, state):
+    """One number, since one per field can break ``jax.vmap`` (see ``driver.run``): 0 if all fields are finite and every
+    layer has mass, 1 if only a tracer is not finite, else 2."""
     healthy = xp.all(state.mass > 0)
     for field in (*state[:4], *state.water):
         healthy = healthy & xp.all(xp.isfinite(field))
-    return healthy, tracers.finite(state.tracers)
+    return (xp.where(healthy, xp.where(tracers.finite(state.tracers), 0, 1), 2),)
 
 
-def _guard(n, dt, healthy, tracers_finite):
-    if bool(healthy) and bool(tracers_finite):
+def _guard(n, dt, wrong):
+    wrong = int(wrong)
+    if wrong == 0:
         return
-    if bool(healthy):
+    if wrong == 1:
         raise FloatingPointError(f"step {n}: a tracer is not finite, but the air is (t = {n * dt:.6g} s); correct "
                                  "the initial tracers or what the forcing does to them")
     if n == 0:
@@ -557,7 +565,7 @@ def totals(state, config, planet, column):
     """The :class:`Totals` of ``state``. Without forcing the mass, the waters and the tracers stay to round-off, and
     over flat ground so does the sum of the two angular momenta; the energy, ``kinetic + rest``, changes by the error of
     the time scheme."""
-    xp = namespace(state.mass, state.entropy, state.v, *state.water, *planet)
+    xp = namespace(*state[:4], *state.water, *state.tracers, *column, *planet)
     rows, at = rows_of(config, planet), air(state, planet, column)
     u, m_u, m_v = winds(state, config, planet)[0], am.u_mass(state.mass) * rows.area, am.v_mass(state.mass * rows.area)
     gas = mixture(state.mass, state.water, planet)[0]

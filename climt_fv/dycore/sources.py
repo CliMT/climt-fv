@@ -187,7 +187,7 @@ def source_rates(sources, state, slopes, config):
     _check_fields(sources, np.shape(state.mass))
     _check_tracers(state.tracers, sources.tracers, "the state", "sources.tracers")
     xp = namespace(state.mass, *state.wind, state.w, sources.mass, *sources.water, *sources.momentum,
-                   sources.energy, sources.force_w)
+                   sources.energy, sources.force_w, *sources.tracers)
     forces = [momentum - brought for momentum, brought in zip(
         sources.momentum, with_local_wind(sources.mass, state, config), strict=True)]
     wind_rate = [force / face_mean(state.mass, shift)
@@ -209,7 +209,7 @@ def _tracer_rate(given, state):
     if isinstance(given, (tuple, list)):
         fields = [_per_layer(one, state) for one in given]
         return namespace(*fields).stack(fields)
-    return given if np.ndim(given) == 4 else given[:, None, None, None] + 0 * state.tracers
+    return given if np.ndim(given) == 4 else given[:, None, None, None] + 0 * state.mass[None]
 
 
 def _spreads(c, levels, state):
@@ -299,7 +299,7 @@ def _rain(out, state, config, planet):
     it crosses. The vertical wind is not carried, though its kinetic energy is in K: mass that arrives takes the w it
     finds, and the difference in kinetic energy goes to heat, of either sign.
     """
-    xp = namespace(out, state.mass, *state.wind)
+    xp = namespace(out, state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, *planet)
     carried = _enthalpy_and_kinetic(state, config, planet)
     zero = xp.zeros_like(out[:1])
 

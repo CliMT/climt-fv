@@ -21,7 +21,7 @@ evaporating", and it can set the sign of the first.
 from typing import Any, NamedTuple
 
 from climt_fv import dycore
-from climt_fv.benard.physics import (_KINDS, _balanced, _check_waters, physics, saturation_pressure,
+from climt_fv.benard.physics import (_KINDS, _balanced, _check_waters, _layers, physics, saturation_pressure,
                                      slab_temperature)
 from climt_fv.dycore import namespace
 
@@ -112,16 +112,22 @@ def _from_sources(air, slab, out, ground, config, params, column):
         exchange["sensible heat"] = (xp.mean(-ground.energy) / params.t_ground
                                      + xp.mean(ground.lid_heat) / params.t_lid)
     else:
-        T_s = slab_temperature(slab, config.kind, params) if config.surface == "slab" else params.t_ground
+        T_s = slab_temperature(slab, config.kind, params, air.z[-1]) if config.surface == "slab" else params.t_ground
         exchange["sensible heat"] = mean(out["sensible heat"].energy / T_s)
     if _KINDS[config.kind].rains:
         # Rain leaves with the temperature of the lowest layer.
         exchange["falling rain"] = -xp.mean(ground.rain * planet.cp_cond * xp.log(T[-1] / planet.t_ref))
     if _KINDS[config.kind].waters:
-        # Vapour arrives at the ground's temperature, saturated there.
-        e_ground = saturation_pressure(T_s, config.kind, params)
-        brought = (planet.cp_vap * xp.log(T_s / planet.t_ref) - planet.r_vap * xp.log(e_ground / params.e_ref)
-                   + planet.latent_ref / planet.t_ref)
+        def of_vapour(T, e):
+            return (planet.cp_vap * xp.log(T / planet.t_ref) - planet.r_vap * xp.log(e / params.e_ref)
+                    + planet.latent_ref / planet.t_ref)
+
+        # Vapour arrives at the ground's temperature, saturated there. Dew leaves as it was in the lowest layer, where
+        # its pressure is then above that at the ground, so never 0.
+        dew = ground.evaporation < 0
+        e = xp.where(dew, _layers(air, config.kind, params).e[-1], params.e_ref)
+        brought = xp.where(dew, of_vapour(T[-1], e),
+                           of_vapour(T_s, saturation_pressure(T_s, config.kind, params)))
         exchange["evaporation"] = xp.mean(ground.evaporation * brought)
 
     production = {"condensation": 0.} if _KINDS[config.kind].clouds else {}

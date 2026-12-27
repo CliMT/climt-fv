@@ -166,3 +166,33 @@ def test_a_cell_that_runs_dry_stops_the_run():
     dt = max_stable_dt(state, config, PLANET)
     with pytest.raises(FloatingPointError, match=r"step \d+: .*ran dry"):
         run(state, config, PLANET, dt, 400, check_every=5)
+
+
+def test_longest_step_without_a_polar_filter():
+    """The filter starts at the pole, so nothing is filtered and the row next to the pole sets the step."""
+    open_, narrow = SphereConfig(16, lat_cut=np.pi / 2), np.cos(SphereConfig(16).latitudes.max())
+    state = cases.steady_flow(16).state
+    steps = [max_stable_dt(state, config, PLANET) for config in (open_, SphereConfig(16, lat_cut=np.arccos(narrow)))]
+    np.testing.assert_allclose(steps[0], steps[1], rtol=1e-12)
+
+
+@pytest.mark.parametrize("depth, g0", [(500., 9.81), (500., .02)])
+def test_longest_step_where_rotation_is_faster_than_gravity_waves(depth, g0):
+    """On few rows, or with little gravity, the inertial oscillation sets the step."""
+    config, planet = SphereConfig(8), PLANET._replace(g0=g0)
+    rest = from_winds(np.full((8, 16), depth), np.zeros((8, 16)), np.zeros((7, 16)), config, planet)
+    dt = max_stable_dt(rest, config, planet)
+    random = np.random.default_rng(0)
+    state = from_winds(rest.h, 1e-6 * random.standard_normal((8, 16)), 1e-6 * random.standard_normal((7, 16)), config,
+                       planet)
+    size = []
+    for _ in range(60):
+        state, _ = step(state, config, planet, dt)
+        size.append(sum((q**2).sum() for q in winds(state, config, planet))**.5)
+    assert size[-1] < 1.01 * size[29]
+
+
+@pytest.mark.parametrize("rows", [4, 5, 8])
+def test_short_waves_on_few_rows(rows):
+    u = np.random.default_rng(0).standard_normal((rows, 2 * rows))
+    assert 0 < cases.short_waves(u) < 1

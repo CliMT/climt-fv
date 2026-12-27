@@ -142,3 +142,17 @@ def test_colella_sekora_is_third_order_at_a_peak():
 
     order = np.log2([error(32) / error(64), error(64) / error(128)])
     assert np.all(order > 2.8)                                   # measured 3.12, 3.06
+
+
+def test_positive_for_the_smallest_values():
+    """The square of 2.6e-200 underflows, so the parabola's fall below 0 would go unseen; such a cell becomes flat."""
+    qbar, edge = np.array([0.2e-200, 1e-140]), np.array([1.5e-200, 7.5e-140])
+    qL, qR = L.positive_parabola(qbar, edge, edge)
+    assert qL[0] == qR[0] == qbar[0] and qL[1] == qR[1] > qbar[1]
+    assert (R.parabola_minimum_ref(qbar, qL, qR) >= -1e-15 * qbar).all()
+
+
+def test_no_tracers_with_a_limiter_each():
+    q = np.zeros((0, 4 + 2 * HALO))
+    edges = np.zeros((0, 4))
+    assert [e.shape for e in L.apply_limiter(q, edges, edges, ())] == [(0, 4), (0, 4)]

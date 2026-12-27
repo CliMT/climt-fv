@@ -129,7 +129,7 @@ The numbers are from the [prototype](https://github.com/CliMT/climt-fv/tree/desi
 
 ## How long a step may be
 
-`max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. The spacing, the speed of sound and the wind over the poles set it: for air at rest at 280 K it gives 745 s at 32 rows, 373 s at 64 and 132 s at 180. The thickness of the layers matters only where
+`max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. The spacing, the speed of sound and the wind over the poles set it: for air at rest at 280 K it gives 744 s at 32 rows, 373 s at 64 and 133 s at 180. On a planet that turns so fast that 2Ω is more than the frequency of the shortest sound waves, its turning sets it. The thickness of the layers matters only where
 air rushes through a thin one, because no more than the mass of the lighter layer beside may pass an interface in a step. In the wave and the cyclone at 32 rows this takes off less than 2 %. **A wind W over a pole alone allows only √3 a Δφ Δλ/(2W),** which falls as the
 square of the spacing, unless `polar_filter="fluxes"`. So a climate run takes its step from the winds to come. `run` refuses a step beyond the estimate for its first state, also when a long run is restarted. For wind over a pole the estimate is cautious: the prototype's climate at 64 rows stayed stable at 306 s where it fell to 236 s. For air at rest it is not: at 1.2 times the limit the run blows up.
 

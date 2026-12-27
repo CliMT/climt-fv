@@ -74,7 +74,7 @@ def _leaves(tree):
 def _stack(xp, states, like):
     if states:
         return tree_map(lambda *xs: xp.stack(xs), *states)
-    return tree_map(lambda x: xp.zeros((0,) + x.shape, dtype=x.dtype), like)
+    return tree_map(lambda x: xp.zeros((0,) + np.shape(x), dtype=xp.asarray(x).dtype), like)
 
 
 def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_every=None, check_every=200,
@@ -83,10 +83,11 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
     ``health``, ``guard``, ``traced`` and ``static``. ``health_takes_inputs`` is for a check that needs the last
     two.
 
-    A NumPy state runs a Python loop. A state with a JAX array in it runs a jitted ``lax.scan`` in chunks of at most
-    ``check_every`` steps, with the state, ``dt`` and ``traced`` converted to float64; runs that differ only in their
-    values share one compiled chunk. Snapshots are the states after steps save_every, 2·save_every, … ≤ nsteps,
-    each passed through ``snapshot(state) -> pytree`` on the host (default: the whole state) and stacked.
+    With NumPy inputs a Python loop runs. A JAX array in the state, ``dt`` or ``traced`` makes it a jitted ``lax.scan``
+    in chunks of at most ``check_every`` steps, with all three converted to float64 (a JAX array of less precision
+    raises JaxPrecisionError); runs that differ only in their values share one compiled chunk. Snapshots are the states
+    after steps save_every, 2·save_every, … ≤ nsteps, each passed through ``snapshot(state) -> pytree`` on the host
+    (default: the whole state) and stacked.
 
     ``guard`` is called at step 0 and at every stop point (``stop_points``), so a failure is reported at most
     ``check_every`` steps late, and one that recovers between two checks goes unseen. After a chunk it is skipped if
@@ -103,7 +104,7 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
     check_schedule(nsteps, save_every, check_every)
     if snapshot is None:
         snapshot = _identity
-    leaves = _leaves(state)
+    leaves = _leaves((state, dt, traced))
     xp = namespace(*leaves)
     inputs = (traced, static) if health_takes_inputs else ()
     guard(0, dt, *health(xp, state, *inputs))
@@ -130,8 +131,8 @@ def _jax_chunk():
     """The jitted chunk function (built on first use; jax imported here).
 
     A ``lax.scan`` of ``length`` steps of which the first ``n_active`` (at
-    least 1) are kept: later iterations still compute a step but ``jnp.where``
-    discards it. Masking with ``where`` rather than ``lax.cond`` keeps the loop
+    least 1) are kept: later iterations still compute a step, at the time of
+    the last one kept, but ``jnp.where`` discards it. Masking with ``where`` rather than ``lax.cond`` keeps the loop
     as fast as an unmasked scan (``cond`` made the linear shallow-water model
     2.3× slower on CPU) and, unlike a ``fori_loop`` with a traced trip count,
     stays reverse-mode differentiable. The returned flux is that of the last
@@ -145,7 +146,7 @@ def _jax_chunk():
             return step(state, t, dt, traced, static)
 
         def body(carry, i):
-            new = advance(carry[0], i)
+            new = advance(carry[0], jnp.minimum(i, n_active - 1))
             keep = i < n_active
             return tree_map(lambda a, b: jnp.where(keep, a, b), new, carry), None
 

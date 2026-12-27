@@ -145,8 +145,10 @@ def test_friction_states_no_energy(kind, lattice, surface):
 @pytest.mark.parametrize("kind", MOIST)
 def test_vapour_leaves_the_ground_at_rest_at_its_temperature(kind):
     state, _, config = make(kind)
+    state = state._replace(water=(.1 * state.water[0], *state.water[1:]))       # so dry that there is no dew
     slab = rough_slab(state, kind)
     out, ground = physics(state, slab, 1., kind, "slab", config, PARAMS)
+    assert np.all(ground.evaporation > 0)
     one = out["evaporation"]
     if kind == "full":
         expected = sources.from_ground(ground.evaporation, slab_temperature(slab, kind, PARAMS), state, config,

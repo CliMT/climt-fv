@@ -382,6 +382,44 @@ def test_the_limit_of_air_at_rest_is_the_longest_stable_step(polar_filter):
     assert not np.isfinite(state.mass).all()
 
 
+def test_a_planet_that_turns_fast_shortens_the_step():
+    """Where the planet turns faster than sound crosses two cells, air swings around in circles 2 Omega times a second
+    near the poles. No filter holds that back: it is the same all along a row."""
+    config, still, column, state = cases.held_suarez(8, 4)
+    still = still._replace(omega=0.)
+    planet, zero = still._replace(omega=2e-3), np.zeros(config.shape)
+
+    def air_with(v, planet):
+        return from_winds(state.mass, zero, v, zero + 280., (), config, planet, column)
+
+    slow, limit = (max_stable_dt(air_with(zero[:, 1:], p), config, p, column, safety=1.) for p in (still, planet))
+    assert limit == pytest.approx((slow**-2 + (2 * planet.omega)**2 / 3)**-.5, rel=1e-9) and limit < .3 * slow
+    start = air_with(np.random.default_rng(0).uniform(-1, 1, (4, 7, 16)), planet)
+    limit = max_stable_dt(start, config, planet, column, safety=1.)
+    end = run(start, config, planet, column, limit, 200).state
+    assert abs(end.v).max() < 5
+    with np.errstate(all="ignore"):
+        for _ in range(200):
+            start, _ = step(start, config, planet, column, 1.6 * limit)
+    assert not abs(start.v).max() < 1e3
+
+
+def test_the_scheme_of_entropy_and_water_can_shorten_the_step():
+    """RK3 allows centred6 a Courant number of 1.09, less than the sqrt(3) of the winds; where sound sets the step, the
+    scheme does not matter."""
+    def limits(wind):
+        found = []
+        for scheme in ("centred2", "upwind5", "centred6"):
+            config, state, column = random_state(scalar_scheme=scheme, limiter=None, wind=wind)
+            found.append(max_stable_dt(state, config, PLANET, column))
+        return found
+
+    sound = limits(1.)
+    assert sound[0] == sound[1] == sound[2]
+    second, fifth, sixth = limits(5e4)
+    assert second > fifth > sixth > .6 * second
+
+
 def test_a_filter_that_starts_at_the_pole_allows_the_step_of_the_narrowest_row():
     limits = []
     for lat_cut in (np.radians(80), np.pi / 2):
@@ -405,3 +443,13 @@ def test_forcing_acts_after_every_step_and_snapshots_are_taken():
     assert not out.snapshots[0].any() and out.snapshots[1].shape == (2, *config.shape)
     np.testing.assert_array_equal(out.snapshots[1][-1], out.state.mass)
     assert out.flux.heat.shape == config.shape
+
+
+def test_a_step_takes_a_list_of_tracers():
+    for positive in (False, True):
+        config, state, column = random_state(tracer_positive=positive)
+        fields = [state.mass, 2 * state.mass]
+        got = step(state._replace(tracers=fields), config, PLANET, column, 60.)[0].tracers
+        np.testing.assert_array_equal(got, step(state._replace(tracers=np.stack(fields)), config, PLANET, column,
+                                                60.)[0].tracers)
+        assert step(state._replace(tracers=[]), config, PLANET, column, 60.)[0].tracers == []

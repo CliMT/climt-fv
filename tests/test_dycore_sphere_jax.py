@@ -133,6 +133,20 @@ def test_gradients_at_rest_by_every_input(polar_filter):
         assert getattr(slopes[1], name) != 0
 
 
+def test_gradient_of_the_physics_in_calm_air():
+    """Drag and evaporation grow with the speed, a square root that has no finite slope at 0."""
+    config, planet, column, state = cases.tropical_cyclone(8, 4)
+    zero, physics = np.zeros(config.shape), simple_physics.forcing()
+
+    def total(u, v):
+        calm = from_winds(state.mass, u, v, zero + 280., state.water, config, planet, column)
+        after = physics(calm, 600., config, planet, column)
+        return jnp.sum(after.v) + jnp.sum(after.angular_momentum) + jnp.sum(after.water[0])
+
+    slopes = jax.jit(jax.grad(total, argnums=(0, 1)))(jnp.asarray(zero), jnp.asarray(zero[:, 1:]))
+    assert all(np.isfinite(slope).all() and (slope != 0).any() for slope in slopes)
+
+
 def test_float32_is_refused():
     config, state, column = random_state()
     with pytest.raises(JaxPrecisionError):
