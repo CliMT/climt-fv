@@ -417,6 +417,16 @@ def test_every_field_of_the_state_must_have_its_shape(name, hydrostatic):
             call()
 
 
+@pytest.mark.parametrize("shape", [(5,), (4, 1, 1)])
+def test_the_pressure_at_the_lid_must_be_scalar(shape):
+    config = DycoreConfig((4, 6, 5), 2e3)
+    state, column = rough_state(config, PLANET, 2)
+    bad = column._replace(p_top=np.full(shape, column.p_top))
+    for call in calls(state, config, bad):
+        with pytest.raises(ValueError, match=r"column\.p_top.*" + re.escape(str(shape)) + ".*scalar"):
+            call()
+
+
 def test_shares_and_waters_the_dycore_cannot_use_are_refused():
     config = DycoreConfig((5, 6, 5), 2e3)
     state, column = rough_state(config, PLANET, 2)

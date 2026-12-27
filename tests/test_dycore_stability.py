@@ -129,13 +129,13 @@ def test_no_mode_grows_at_rest_in_extremely_uneven_layers():
 
 def test_a_deep_top_layer_grows_with_the_plain_mean_of_the_entropy(monkeypatch):
     """Negative control: the entropy between two layers as their mean, whatever their depths."""
-    monkeypatch.setattr(M, "_by_height", lambda levels, c, depth, limiter: levels)
+    monkeypatch.setattr(M, "by_height", lambda levels, c, depth, limiter: levels)
     assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3) * 3600 > .1
 
 
 def test_a_split_top_layer_grows_with_the_heat_of_the_exchange_halved(monkeypatch):
     """Negative control: half of the heat to each of the two layers, whatever their masses."""
-    monkeypatch.setattr(M, "_by_mass", lambda heat, mass: M.layer_mean(M.with_ends(heat)))
+    monkeypatch.setattr(M, "by_mass", lambda heat, mass: M.layer_mean(M.with_ends(heat)))
     assert growth(("mass", 10, 1e3), False, whole_motion, p_top=1e3, split_top=4) * 3600 > .05
 
 

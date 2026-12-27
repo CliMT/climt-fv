@@ -1,0 +1,37 @@
+sphere 10
+10 levels; the lowest layer changed by 0.0335
+  None                                  lowest 0.0203 (mean -0.0189)  next 0.0074  top 0.0001  all 0.0071
+  extrapolated                          lowest 0.0205 (mean -0.0190)  next 0.0080  top 0.0001  all 0.0072
+  tapered 1                             lowest 0.0375 (mean -0.0342)  next 0.0198  top 0.0001  all 0.0136
+  tapered 2                             lowest 0.0213 (mean -0.0196)  next 0.0086  top 0.0001  all 0.0075
+  constant                              lowest 0.0599 (mean -0.0543)  next 0.0373  top 0.0001  all 0.0226
+
+rough slice, squares, hexagons; smooth; sphere 20
+slice     cut False ends extrapolated: min  -2.9e-01  max-1  2.9e-01  tag+rest-1  1.8e-15
+slice     cut False ends tapered 1   : min  -2.4e-02  max-1  2.4e-02  tag+rest-1  2.2e-15
+slice     cut False ends tapered 2   : min  -2.4e-02  max-1  2.4e-02  tag+rest-1  2.4e-15
+slice     cut False ends constant    : min  -6.2e-05  max-1  6.2e-05  tag+rest-1  2.7e-15
+squares   cut False ends extrapolated: min  -2.8e-01  max-1  2.8e-01  tag+rest-1  2.2e-15
+squares   cut False ends tapered 1   : min  -9.6e-02  max-1  9.6e-02  tag+rest-1  2.4e-15
+squares   cut False ends tapered 2   : min  -1.5e-01  max-1  1.5e-01  tag+rest-1  2.3e-15
+squares   cut False ends constant    : min  -1.5e-03  max-1  1.5e-03  tag+rest-1  2.4e-15
+hexagons  cut False ends extrapolated: min  -2.3e-01  max-1  2.3e-01  tag+rest-1  2.2e-15
+hexagons  cut False ends tapered 1   : min  -5.2e-02  max-1  5.2e-02  tag+rest-1  2.2e-15
+hexagons  cut False ends tapered 2   : min  -8.9e-02  max-1  8.9e-02  tag+rest-1  2.4e-15
+hexagons  cut False ends constant    : min  -1.6e-03  max-1  7.1e-04  tag+rest-1  2.0e-15
+exp(-3 depth) from the ground  limiter None      ends extrapolated: rms error all 2.77e-02, lowest layer 6.13e-02, top 4.41e-02; range of the field 0.93
+wave in x and z                limiter None      ends extrapolated: rms error all 3.35e-02, lowest layer 5.61e-02, top 3.19e-02; range of the field 0.71
+exp(-3 depth) from the ground  limiter monotone  ends extrapolated: rms error all 3.22e-02, lowest layer 7.72e-02, top 5.98e-02; range of the field 0.93
+wave in x and z                limiter monotone  ends extrapolated: rms error all 4.10e-02, lowest layer 7.56e-02, top 4.57e-02; range of the field 0.71
+exp(-3 depth) from the ground  limiter monotone  ends tapered 1   : rms error all 4.11e-02, lowest layer 9.49e-02, top 8.66e-02; range of the field 0.93
+wave in x and z                limiter monotone  ends tapered 1   : rms error all 4.47e-02, lowest layer 9.19e-02, top 5.07e-02; range of the field 0.71
+exp(-3 depth) from the ground  limiter monotone  ends tapered 2   : rms error all 3.77e-02, lowest layer 8.75e-02, top 8.07e-02; range of the field 0.93
+wave in x and z                limiter monotone  ends tapered 2   : rms error all 4.37e-02, lowest layer 8.82e-02, top 4.95e-02; range of the field 0.71
+exp(-3 depth) from the ground  limiter monotone  ends constant    : rms error all 4.93e-02, lowest layer 1.10e-01, top 1.01e-01; range of the field 0.93
+wave in x and z                limiter monotone  ends constant    : rms error all 4.76e-02, lowest layer 1.01e-01, top 5.30e-02; range of the field 0.71
+20 levels; the lowest layer changed by 0.0255
+  None                                  lowest 0.0069 (mean -0.0063)  next 0.0020  top 0.0000  all 0.0017
+  extrapolated                          lowest 0.0071 (mean -0.0064)  next 0.0035  top 0.0000  all 0.0022
+  tapered 1                             lowest 0.0143 (mean -0.0129)  next 0.0076  top 0.0000  all 0.0039
+  tapered 2                             lowest 0.0071 (mean -0.0064)  next 0.0035  top 0.0000  all 0.0022
+  constant                              lowest 0.0352 (mean -0.0315)  next 0.0231  top 0.0001  all 0.0097

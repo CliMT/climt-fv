@@ -78,7 +78,7 @@ def _mass_fluxes(state, mass_source, lattice, column):
     return _Fluxes(face_mass, across, down), -lost - (down[1:] - down[:-1])
 
 
-def _by_height(levels, c, depth, limiter):
+def by_height(levels, c, depth, limiter):
     """The values ``levels`` of c between layers, which take the layers as evenly spaced, moved to where the interfaces
     are between layers of any ``depth``.
 
@@ -97,7 +97,7 @@ def _by_height(levels, c, depth, limiter):
     return xp.minimum(xp.maximum(moved, least), most)
 
 
-def _by_mass(heat, mass):
+def by_mass(heat, mass):
     """The ``heat`` of the interfaces between layers, W/m2, given to the two layers beside each by their ``mass``."""
     per_mass = with_ends(heat / (mass[1:] + mass[:-1]))
     return (per_mass[1:] + per_mass[:-1]) * mass
@@ -114,7 +114,7 @@ def _transport(total, mass, fluxes, config, limiter, depth=None, *, positive_end
     faces = tuple(face_value(c, f, shift, scheme, limiter) for f, shift in zip(fluxes.across, lattice.shifts))
     levels = level_value(c, fluxes.down[1:-1], scheme, limiter, positive_ends=positive_ends)
     if depth is not None:
-        levels = _by_height(levels, c, depth, limiter)
+        levels = by_height(levels, c, depth, limiter)
     down = fluxes.down * with_ends(levels)
     exchange = -(down[1:] - down[:-1])
     across = tuple(f * v for f, v in zip(fluxes.across, faces))
@@ -330,7 +330,7 @@ def motion_and_parts(state, slopes, mass_source, config, planet, column, *, retu
     for flux, short, shift in zip(fluxes.across, unpaid_along, lattice.shifts):
         unpaid = lattice.per_area * flux * short
         heat = heat - .5 * (unpaid + ahead(unpaid, shift))
-    heat = heat - _by_mass(fluxes.down[1:-1] * between, state.mass)
+    heat = heat - by_mass(fluxes.down[1:-1] * between, state.mass)
 
     wind_rate = tuple(advection / mass - force / lattice.distance
                       for advection, mass, force in zip(forces, fluxes.face_mass, pressure_force))

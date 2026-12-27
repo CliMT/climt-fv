@@ -17,6 +17,7 @@ from ..reconstruct import HALO, SCHEMES, edge_pairs
 _LATTICES = ("squares", "hexagons")
 _SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")  # weno5js needs an eps, which the configuration lacks
 _LIMITERS = (None, "monotone", "colella_sekora")  # "positive" would not suit the entropy, which has either sign
+_LEAST_STEP = 1e-150    # between layers; the square of a smaller one, in the gradient of a ratio, underflows
 
 
 class Lattice(NamedTuple):
@@ -159,13 +160,26 @@ def face_value(c, flux, shift, scheme, limiter=None):
     return _upwind(behind(qR[..., 0], shift), qL[..., 0], flux)
 
 
-def level_value(c, flux, scheme, limiter=None, *, positive_ends=False):
+def _kept_slope(step, next_step):
+    """min(1, max(0, 2 next_step / step)): how much of its extrapolated slope an end layer keeps. ``step`` is the change
+    of c from the neighbour to the end layer, ``next_step`` that to the neighbour from the layer beyond it.
+
+    The ratio is taken only where it is below 1 and its gradient cannot overflow; a smaller ``step`` counts as 0."""
+    xp = namespace(step, next_step)
+    goes_on = xp.sign(step) * xp.sign(next_step) > 0
+    full = goes_on & (xp.abs(step) <= 2 * xp.abs(next_step))
+    part = goes_on & ~full & (xp.abs(step) > _LEAST_STEP)
+    return xp.where(part, 2 * next_step / xp.where(part, step, 1.), xp.where(full, 1., 0.))
+
+
+def level_value(c, flux, scheme, limiter=None, *, positive_ends=False, tapered_ends=False):
     """c on the n - 1 interior interfaces of its n >= 3 levels, upwinded by ``flux``, positive downward.
 
     Three layers beyond each end are extrapolated linearly, which keeps the values next to the lid and the
     ground second order. The limiter does not see a minimum or maximum in the end layers then. ``positive_ends``
     is for a c that must not become negative: in the two end layers it also shrinks the parabola of the layer
-    until it is nowhere below 0 (``limiters.positive_parabola``)."""
+    until it is nowhere below 0 (``limiters.positive_parabola``). ``tapered_ends`` shrinks the parabola of each end
+    layer by ``_kept_slope``: whole in a smooth profile, constant where the profile turns or is flat beside it."""
     xp = namespace(c, flux)
     q = xp.moveaxis(c, 0, -1)
     top, bottom = q[..., :1], q[..., -1:]
@@ -173,11 +187,24 @@ def level_value(c, flux, scheme, limiter=None, *, positive_ends=False):
     padded = xp.concatenate([top + m * top_step for m in range(HALO, 0, -1)] + [q]
                             + [bottom + m * bottom_step for m in range(1, HALO + 1)], axis=-1)
     qL, qR = _edges(padded, scheme, limiter)
+    n = q.shape[-1]
+    end = (xp.arange(n) == 0) | (xp.arange(n) == n - 1)
     if positive_ends:
-        n = q.shape[-1]
-        end = (xp.arange(n) == 0) | (xp.arange(n) == n - 1)
         qL, qR = (xp.where(end, positive, edge) for positive, edge in zip(positive_parabola(q, qL, qR), (qL, qR)))
+    if tapered_ends:
+        kept = xp.concatenate([_kept_slope(top_step, q[..., 1:2] - q[..., 2:3]), xp.ones_like(q[..., 1:-1]),
+                               _kept_slope(bottom_step, q[..., -2:-1] - q[..., -3:-2])], axis=-1)
+        qL, qR = (xp.where(end, q + kept * (edge - q), edge) for edge in (qL, qR))
     return _upwind(xp.moveaxis(qR[..., :-1], -1, 0), xp.moveaxis(qL[..., 1:], -1, 0), flux)
+
+
+def tracer_levels(c, flux, scheme, limiter=None):
+    """``level_value`` for the mixing ratio c of a passive tracer: with tapered ends under the limiter "monotone".
+
+    Nothing beside the lid or the ground tells whether an end layer is an extreme. Tapered ends keep second order where
+    the profile is smooth, and a tracer and its complement add up. The price: beside a sharp edge a tracer can leave its
+    range there, by up to about 0.15 of it, half of what extrapolated ends allow."""
+    return level_value(c, flux, scheme, limiter, tapered_ends=limiter == "monotone")
 
 
 def with_ends(c):

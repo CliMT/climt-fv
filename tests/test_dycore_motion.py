@@ -383,7 +383,7 @@ def test_the_entropy_between_uneven_layers_is_that_at_its_height():
     """For an entropy linear in height, whichever way the flux points and for layers of any depth."""
     z = np.array([4e4, 2e4, 1.2e4, 9e3, 8.5e3, 3e3, 0.])[:, None, None]
     c, depth = 7e3 + .01 * .5 * (z[1:] + z[:-1]), z[:-1] - z[1:]
-    got = motion_module._by_height(.5 * (c[1:] + c[:-1]), c, depth, None)
+    got = motion_module.by_height(.5 * (c[1:] + c[:-1]), c, depth, None)
     np.testing.assert_allclose(got, 7e3 + .01 * z[1:-1], rtol=1e-14)
 
 
@@ -392,13 +392,13 @@ def test_the_entropy_between_layers_keeps_the_bounds_of_its_limiter():
     c = np.array([0., 1., 1., 5.])[:, None, None]
     depth = np.array([100., 1., 100., 1.])[:, None, None]
     limited = np.array([.9, 1., 5.2])[:, None, None]
-    got = motion_module._by_height(limited, c, depth, "monotone")
+    got = motion_module.by_height(limited, c, depth, "monotone")
     np.testing.assert_allclose(got.ravel(), [1., 1., 5.2], rtol=1e-14)
 
 
 def test_the_heat_of_the_exchange_warms_each_kilogram_alike():
     mass, heat = np.array([1., 3., 2.])[:, None, None], np.array([4., 10.])[:, None, None]
-    got = motion_module._by_mass(heat, mass)
+    got = motion_module.by_mass(heat, mass)
     np.testing.assert_allclose(got.ravel(), [1., 3. + 6., 4.], rtol=1e-14)
     np.testing.assert_allclose(got.sum(), heat.sum(), rtol=1e-14)
 

@@ -4,7 +4,16 @@ import numpy as np
 import pytest
 
 from climt_fv import CartesianGrid, face_value as library_face_value
-from climt_fv.dycore.config import DycoreConfig, ahead, behind, face_value, level_value, with_ends
+from climt_fv.dycore.config import (
+    DycoreConfig,
+    _kept_slope,
+    ahead,
+    behind,
+    face_value,
+    level_value,
+    tracer_levels,
+    with_ends,
+)
 from tests.dycore_helpers import rotated, rotated_faces
 
 SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
@@ -96,11 +105,11 @@ def test_level_values_upwind_from_above_for_a_downward_flux(limiter):
     np.testing.assert_allclose(level_value(c, -np.ones(4), "upwind1", limiter), c[1:], rtol=1e-15)
 
 
-def interface_errors(nz, scheme, sign):
+def interface_errors(nz, scheme, sign, levels=level_value, limiter=None):
     """Errors at the interior interfaces of layer means of sin(z), level 0 at the top."""
     z = np.linspace(2.3, .3, nz + 1)
     means = (np.cos(z[1:]) - np.cos(z[:-1])) / (z[:-1] - z[1:])
-    return np.abs(level_value(means, sign * np.ones(nz - 1), scheme) - np.sin(z[1:-1]))
+    return np.abs(levels(means, sign * np.ones(nz - 1), scheme, limiter) - np.sin(z[1:-1]))
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
@@ -124,6 +133,45 @@ def test_positive_ends_change_only_the_end_layers_where_they_would_be_negative(l
     line = 3. + np.arange(9.)[:, None, None] * np.ones((1, 4, 5))
     np.testing.assert_array_equal(level_value(line, flux, "upwind3", limiter, positive_ends=True),
                                   level_value(line, flux, "upwind3", limiter))
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("limiter", LIMITERS)
+@pytest.mark.parametrize("sign", (1, -1))
+def test_tapered_ends_keep_the_slope_of_an_end_layer_as_far_as_the_profile_goes_on(scheme, limiter, sign):
+    rng = np.random.default_rng(3)
+    c, flux = rng.standard_normal((9, 4, 5)), sign * np.ones((8, 4, 5))
+    plain = level_value(c, flux, scheme, limiter)
+    tapered = level_value(c, flux, scheme, limiter, tapered_ends=True)
+    end, near, far = (0, 1, 2) if sign > 0 else (-1, -2, -3)    # the end layer whose own value leaves it
+    np.testing.assert_array_equal(np.delete(tapered, end, 0), np.delete(plain, end, 0))
+    kept = np.clip(2 * (c[near] - c[far]) / (c[end] - c[near]), 0, 1)
+    assert np.any(kept == 0) and np.any(kept == 1) and np.any((kept > 0) & (kept < 1))
+    np.testing.assert_allclose(tapered[end], c[end] + kept * (plain[end] - c[end]), rtol=1e-13, atol=1e-13)
+    np.testing.assert_array_equal(level_value(-c, flux, scheme, limiter, tapered_ends=True), -tapered)
+
+
+@pytest.mark.parametrize("sign", (1, -1))
+@pytest.mark.parametrize("step, next_step, kept", (
+    (1., 2., 1.), (2., 1., 1.), (4., 1., .5), (1., 0., 0.), (1., -1., 0.), (0., 1., 0.), (0., 0., 0.),
+    (1e-160, 1e-160, 1.), (1e-160, 1e-161, 0.)))
+def test_what_an_end_layer_keeps_of_its_slope(step, next_step, kept, sign):
+    assert _kept_slope(sign * np.array([step]), sign * np.array([next_step]))[0] == kept
+
+
+@pytest.mark.parametrize("limiter", LIMITERS)
+def test_tracers_have_tapered_ends_under_the_monotone_limiter_only(limiter):
+    rng = np.random.default_rng(3)
+    c, flux = rng.random((9, 4, 5)), rng.standard_normal((8, 4, 5))
+    np.testing.assert_array_equal(tracer_levels(c, flux, "upwind3", limiter),
+                                  level_value(c, flux, "upwind3", limiter, tapered_ends=limiter == "monotone"))
+
+
+@pytest.mark.parametrize("sign", (1, -1))
+def test_tracers_in_a_smooth_profile_are_second_order_next_to_the_lid_and_the_ground(sign):
+    coarse, fine = (interface_errors(nz, "upwind3", sign, tracer_levels, "monotone") for nz in (20, 40))
+    for k in (0, -1):
+        assert coarse[k] / fine[k] > 3.5
 
 
 def test_ends_are_zero():

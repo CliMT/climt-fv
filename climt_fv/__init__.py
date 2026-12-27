@@ -3,7 +3,7 @@
 Importing this package loads NumPy only; it never imports jax, scipy or numba.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from climt_fv._xp import JaxPrecisionError
 from climt_fv.diffusion import column_diffusion

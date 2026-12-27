@@ -1,0 +1,99 @@
+# The hydrostatic model on the sphere
+
+`climt_fv.dycore.sphere` (experimental) solves the equations of a shallow, hydrostatic atmosphere, dry or moist, on a rotating sphere with ground, on NumPy or JAX. The choices are in the
+[design](superpowers/specs/2026-12-25-hydrostatic-sphere-design.md), the scheme along the ground in [`shallow_water_sphere.md`](shallow_water_sphere.md), the thermodynamics in [`dycore_box.md`](dycore_box.md).
+
+**The idea.** The model is one layer of shallow water per level, coupled by pressure and by the exchange of mass between layers. Two things are carried so that they cannot drift. The eastward wind is carried as angular momentum,
+which changes only when it moves from cell to cell or when the ground pushes. And whatever kinetic energy the numerics take out of the winds goes back to the same air as heat. This can be formalised as
+
+    ∂m/∂t       = −∇·(m u⃗) − δṁ
+    ∂(m A)/∂t   = −∇·(m A u⃗) − δ(ṁ A) − m α ∂p/∂λ − m g ∂z/∂λ,      A = a cos φ (u + Ω a cos φ)
+    ∂v/∂t       = −u⃗·∇v − (ṁ/m) δv − (u² tan φ)/a − 2Ω u sin φ − (α ∂p/∂φ + g ∂z/∂φ)/a
+    ∂(m σ)/∂t   = −∇·(m σ u⃗) − δ(ṁ σ) + heat/T
+
+m is the mass of a layer per unit area, a the planet's radius, σ = c_p ln(T/T₀) − R ln(p/p₀), ṁ the mass that sinks through the interfaces and δ the difference between the lower and the upper interface of a layer. Waters move like σ, without the heat.
+To put it another way, u changes only by what is carried and by what pushes, and after all layers are summed the only push left is that of the ground. Pressure, temperature and height follow from m, σ and the waters without iteration.
+
+## A run
+
+A case returns `(config, planet, column, state)`: shapes and schemes (static), the constants, what the layers lie in, and the state. Here Held and Suarez's forcing starts to act on air at rest, on a coarse 15° grid:
+
+```python
+import numpy as np
+
+from climt_fv.dycore.cases import sphere as cases
+from climt_fv.dycore.sphere import air, from_winds, max_stable_dt, rows_of, run, tendency, totals, winds
+
+config, planet, column, state = cases.held_suarez(12, 10)
+dt = max_stable_dt(state, config, planet, column)
+end = run(state, config, planet, column, dt, 20, forcing=cases.held_suarez_forcing).state
+u, v = winds(end, config, planet)                       # on the west faces, and on the row edges between the poles
+T = air(end, planet, column).T                          # with p, the pressure of the interfaces and their heights
+assert T[-1, 6].mean() > T[-1, 0].mean() + 2            # the tropics are warmer near the ground
+```
+
+- **On JAX,** give `run` a state of JAX arrays: `jax.tree.map(jnp.asarray, state)`.
+- **Your own state** comes from `from_winds(mass, u, v, T, water, config, planet, column)`. Arrays are (level, row, column), level 0 at the top and row 0 in the south. All is at `latitudes` × `longitudes`, but u is half a cell further west and v
+  on the `latitude_edges`. `water` is `()`, `(vapour,)` or `(vapour, condensate)`, in kg/m².
+- **`SphereColumn`** holds the pressure at the lid, each layer's share of a change of the column's mass (δB of hybrid levels) and the height of the ground.
+- **A forcing** is a function `(state, dt, config, planet, column) → state` that acts after each step. Processes that bring rates of mass and energy, the box's `Sources`, are not connected to the sphere yet.
+- **The other cases** are `baroclinic_wave`, `mountain` and `tropical_cyclone`; the last one runs with `climt_fv.dycore.cases.simple_physics.forcing()`.
+
+## What is conserved, and what is not
+
+In space all of it closes to round-off, with the polar filter and any limiter on and over any ground:
+
+```python
+config, planet, column, state = cases.tropical_cyclone(12, 10)
+rates, report = tendency(state, config, planet, column)
+area = rows_of(config, planet).area
+for rate in (rates.mass, *rates.water):
+    assert abs((rate * area).sum()) < 1e-13 * abs(rate * area).sum()
+turn = rates.angular_momentum * area
+assert abs(turn.sum() - report.torque) < 1e-13 * abs(turn).sum()        # all but the push of the ground
+
+new = run(state, config, planet, column, 600., 3).state
+before, after = totals(state, config, planet, column), totals(new, config, planet, column)
+assert abs(after.mass / before.mass - 1) < 1e-13 and abs(after.water[0] / before.water[0] - 1) < 1e-13
+assert abs(after.kinetic + after.rest - before.kinetic - before.rest) < 1e-11 * before.rest
+```
+
+- **Mass, water and angular momentum** also keep over a time step.
+- **Energy** changes over a step by the error of RK3: over a fixed time, half the step leaves about a seventh. `Report.heat` says how much heat was returned, and `Report.removed` which part of it the upwind faces took from the winds.
+- **Water never becomes negative** with a limiter for it, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step.
+- **Not conserved:** potential vorticity, entropy, and what the two test forcings do. Held and Suarez's drag loses its energy, and the simple physics keeps the mass of a layer when vapour leaves it, both as published.
+
+## How long a step may be
+
+`max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. The spacing, the speed of sound and the wind over the poles set it: for air at rest at 280 K it gives 745 s at 32 rows, 373 s at 64 and 132 s at 180. The thickness of the layers matters only where
+air rushes through a thin one, because no more than the mass of the lighter layer beside may pass an interface in a step. In the wave and the cyclone at 32 rows this takes off less than 2 %. **A wind W over a pole alone allows only √3 a Δφ Δλ/(2W),** which falls as the
+square of the spacing. So a climate run takes its step from the winds to come. `run` refuses a step beyond the estimate for its first state, also when a long run is restarted. For wind over a pole the estimate is cautious: the prototype's climate at 64 rows stayed stable at 306 s where it fell to 236 s. For air at rest it is not: at 1.2 times the limit the run blows up.
+
+## Scores
+
+From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" marks bars set from runs of the prototype, so they only guard against getting worse. "Prototype" means that the numbers are those of the
+[prototype's runs](superpowers/specs/evidence/2026-12-25-hydrostatic-sphere/), whose rates the library reproduces to 10⁻¹², and that the library has not repeated the run.
+
+| Case | Rows | Result | Bar | Run by |
+|---|---|---|---|---|
+| Balanced jets, 5 days: rms error of surface pressure | 32 | 0.30 hPa | 0.5 (Jablonowski and Williamson 2006) | library |
+| Air at rest over a mountain of 2000 m, 2 days: largest wind | 32 | 0.46 m/s | 0.6 † | library |
+| Baroclinic wave: rms of surface pressure against a spectral core, days 7 and 9 | 32 | 0.83, 3.00 hPa | | library |
+| the same | 48 | 0.63, 2.55 | falls | prototype |
+| the same | 64 | 0.46, 1.94 | 0.55, 2.2 † | prototype |
+| the same, energy over 10 days | 64 | −5×10⁻⁷ W/m² | 0.01 | prototype |
+| Held and Suarez, 20 levels, mean of days 120 to 240: jets, against the core's 46° S and 43° N | 64 | 44° S, 44° N | 3° | prototype |
+| the same, rms of the zonal-mean wind by mass | 64 | 1.8 m/s | 3 † | prototype |
+| Cyclone with simple physics, 2 days: lowest vapour | 64 | 10⁻⁸ g/kg | ≥ 0 | library |
+
+The core is climt's spectral GFS core, one run each and not shown to be converged. The wave is late and too weak at these grids, and both errors shrink as the grid gets finer. The cyclone tests the code and not the storm: at 2.8° the vortex is as wide as a cell.
+The climate gate takes hours and runs only with `CLIMT_FV_LONG_RUNS=1`.
+
+## Limits
+
+- **32 rows are too coarse for a climate.** The storms are too weak there, and the jets stay at 31° instead of 44°.
+- **Over a mountain the levels set the error, not the rows.** The false push on air at rest is 7×10⁻⁵ m/s² on 26 levels for 32 rows and for 128. On 52 levels it is 2×10⁻⁵ at 32 rows.
+- **Not run yet:** the wave at 1°, the cyclone at 0.5°.
+- Steps are explicit, so fine grids are slow. There is no vertical wind w, and the planet turns about the axis of the grid.
+- Rows have equal width, and columns are even in number, because beyond a pole a row goes on half way around the globe. **Flow over a pole is less accurate:** transport there is of order 1.5, not 2. In balanced jets that blow over the
+  poles the false accelerations fall by 1.8 to 2.4 when the spacing is halved from 32 to 64 rows, and by 4 in jets that do not.

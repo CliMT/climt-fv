@@ -122,7 +122,7 @@ def moved_by(f, wind, config, planet, column):
     balanced, _ = M._exchange_of_heights(s, fluxes, carried, f.p, f.T, f.lift, planet)
     across = [interface_mass(a) for a in fluxes.across]
     z = M._advect_centred(s.z[:-1], across, lattice) / interface_mass(s.mass) + balanced
-    heat = -M._by_mass(fluxes.down[1:-1] * f.unpaid_down, s.mass)
+    heat = -M.by_mass(fluxes.down[1:-1] * f.unpaid_down, s.mass)
     for flux, work, shift in zip(fluxes.across, f.unpaid_along, lattice.shifts):
         lost = lattice.per_area * flux * work
         heat = heat - .5 * (lost + ahead(lost, shift))
