@@ -29,7 +29,7 @@ for level in (3, 4, 5):
         normal /= np.linalg.norm(normal, axis=1)[:, None]
         F = winds[1] * (np.cross(axis, g.crossing) * normal).sum(1) * g.length
         out = np.bincount(g.c1, np.maximum(F, 0), g.n_cells) + np.bincount(g.c2, np.maximum(-F, 0), g.n_cells)
-        flowing = max(flowing, 2 * (out / g.area).max())        # 2 x upwind outflow: the largest rate of centred faces
+        flowing = max(flowing, (out / g.area).max())        # what leaves a cell: a bound on the rate of centred faces
     wind = root / flowing
     print(f"  {g.n_cells:6d} {g.n_edges:6d}  {g.d.min()/1e3:.0f}/{g.d.mean()/1e3:.0f}/{g.d.max()/1e3:.0f}  "
           f"{g.length.min()/g.length.mean():.2f}  {waves:.0f}  {wind:.0f}  {1/(1/waves + 1/wind):.0f}")

@@ -2,6 +2,8 @@
 
 The tests of [the design for hexagons](../../2026-12-26-hexagonal-sphere-design.md), section 6. Prototypes, not library code. Run on 27 December 2026.
 
+**They need the library as it was at commit `a42edd0`,** from which this branch starts. Later versions moved the face values and the bound on water out of `dycore/sphere.py`, and `repair.py` stops there with an `AttributeError`. The library's own form of the repair is `SphereConfig(polar_filter="fluxes")` (pull request 138).
+
 **Verdict.** The repaired latitude–longitude filter passes all of its marks: at 96 rows, with 60 m/s over the pole, its longest step is 344 s where today's filter allows 115 s. On hexagons, noise grows on air that should rest, and faster on the finer grid: about 1 per day at 10 242 cells without a filter and 0.4 to 0.5 with one of 6 h. So latitude–longitude is the cheaper way to 1.4°, and hexagons can wait.
 
 | Command (`PYTHONPATH=<this repository> python …`) | Result |
@@ -30,6 +32,8 @@ The tests of [the design for hexagons](../../2026-12-26-hexagonal-sphere-design.
 
 **The limiter had to change too.** It keeps water positive by letting no cell give more than it holds. In a narrow cell several cells' worth of air passes in one step, so it cut fluxes that were right, and a steady flow drifted by up to 18 m/s in 6 h at 96 rows and 300 s. In the filtered rows the rule now holds for the row as a whole, and a flux along the row mends any cell that would become negative. The drift is then 0.3 m/s.
 
+**One fault of `repair.py`, kept because the results were made with it:** where the rule holds for the row, the flux along the row is still multiplied by the share that the cell to its east may give away. That share is below 1 only where the flows to the north, south and below ask for more water than the cell has. The library does not do this. Rates without the bound, among them those in the library's test, are not affected.
+
 ## Hexagons
 
 Rigid rotation of stratified air is a steady state, so the exact growth is 0. 28 levels of climt, 40 m/s, centred faces. Growth per day of a small disturbance, at the end of the run:
@@ -41,4 +45,5 @@ Rigid rotation of stratified air is a steady state, so the exact growth is 0. 28
 
 - **It doubles when the spacing halves,** as the test with a single vertical mode said. 0.45 per day is a doubling in a day and a half.
 - **It sits near the ground:** half of the disturbance's wind energy lies below 900 hPa at 10 242 cells.
-- **Not tested:** filters faster than 6 h at 10 242 cells, what they do to the baroclinic wave, third-order faces, and whether storms and a boundary layer hold the growth in check.
+- **Left out, though the design has them on by default:** potential vorticity taken upstream, third-order faces of entropy (`hexagons.py` has them, but no run here used them), and the heat of the filter. Whether upstream vorticity slows the growth is open.
+- **Not tested either:** filters faster than 6 h at 10 242 cells, what they do to the baroclinic wave, and whether storms and a boundary layer hold the growth in check.

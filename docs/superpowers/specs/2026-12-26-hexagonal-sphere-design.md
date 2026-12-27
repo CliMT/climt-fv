@@ -2,7 +2,7 @@
 
 **Status: second draft of 2026-12-26, not approved.** The first was reviewed by an independent agent on the same day; section 8 says what that changed. It concerns phase 9 of [`2026-12-23-compressible-dycore-design.md`](2026-12-23-compressible-dycore-design.md) (§4.2), the quasi-uniform grid. Scripts and output: [`evidence/2026-12-26-hexagonal-sphere/`](evidence/2026-12-26-hexagonal-sphere/).
 
-**Recommendation (27 December, after the two tests of stage 0): don't build it now.** Hexagons gain nothing at 2.8° and about a factor of two in the time step at 1.4°. The repaired latitude–longitude core gives the longer step too, passed every mark, and keeps angular momentum exact. On hexagons, noise in a whole column grows at 0.4 to 0.5 per day at 10 242 cells with the usual filter. Results: [`evidence/2026-12-27-which-grid/`](evidence/2026-12-27-which-grid/README.md).
+**Recommendation (27 December, after the two tests of stage 0): don't build it now.** Hexagons allow about 1.6 times today's step at 2.8° and twice at 1.4°. The repaired latitude–longitude core gives the longer step too (2 steps per 600 s at 2.8° and 4 at 1.4°, as many as hexagons), passed every mark, and keeps angular momentum exact. On hexagons, noise in a whole column grows at 0.4 to 0.5 per day at 10 242 cells with the usual filter. Results: [`evidence/2026-12-27-which-grid/`](evidence/2026-12-27-which-grid/README.md).
 
 ## 1. Why, and what for
 
@@ -11,11 +11,11 @@
 | Longest explicit RK3 step (`limits.py`, estimates) | Cells | Spacing | Waves alone | With wind |
 |---|---|---|---|---|
 | Latitude–longitude, 64 rows | 8 192 | 313 km, 7.7 km at the poles | 460 s | 247 s with 25 m/s over a pole |
-| Hexagons, level 5 | 10 242 | 199 to 255 km | 435 s | 354 s with 70 m/s anywhere |
+| Hexagons, level 5 | 10 242 | 199 to 255 km | 435 s | 390 s with 70 m/s anywhere |
 | Latitude–longitude, 128 rows | 32 768 | 156 km, 1.9 km at the poles | 230 s | 84 s with 25 m/s over a pole |
-| Hexagons, level 6 | 40 962 | about 120 km | 218 s | 177 s (half of level 5, not computed) |
+| Hexagons, level 6 | 40 962 | about 120 km | 218 s | 195 s (half of level 5, not computed) |
 
-- **At 2.8° there is no gain.** With climt's physics every 600 s and the safety factor of 0.8 both grids take 3 steps between physics calls, and hexagons have 25 % more columns. The latitude–longitude estimate is also cautious: 64 rows once stayed stable at 306 s where it said 236 s.
+- **At 2.8° the gain is small.** With climt's physics every 600 s and the safety factor of 0.8 hexagons take 2 steps between physics calls and latitude–longitude 4, but hexagons have 25 % more columns. With the repair of section 2 latitude–longitude takes 2 as well. Its estimate with today's filter is also cautious: 64 rows once stayed stable at 306 s where it said 236 s.
 - **At 1.4° the step is about twice as long,** and the factor doubles with each halving.
 - **The first AMIP year did not fail because of the grid alone.** Narrow cells made it possible, but the cause was that physics was added after the dynamics instead of before (climt-research, `fv-amip/FINDINGS.md`).
 
@@ -100,7 +100,7 @@ Symbols: m is the mass of a layer per unit area, F the mass flux through an edge
 - *Hexagons:* section 3 as a whole column, rigid rotation of stratified air on 28 levels at 2 562 and 10 242 cells. **Bar:** no faster growth than DYNAMICO's choices give in the same test (plain kinetic energy, filter of 6 h at level 5), and with the filter chosen the baroclinic wave's first mode keeps its growth to 5 %.
 - *Latitude–longitude:* way 0 with third-order faces and vapour. **Bar:** at 96 rows with 60 m/s over the pole a step above 300 s, both budgets at round-off, and 10 days of the baroclinic wave without failure.
 
-**Result, 27 December** ([`evidence/2026-12-27-which-grid/`](evidence/2026-12-27-which-grid/README.md)). *Way 0 passes all three marks:* 344 s, both budgets at round-off, 10 days of the wave with vapour and dry. *Hexagons* were run only with DYNAMICO's choices, which are this design's: 0.4 to 0.5 per day at 10 242 cells. A faster filter, and what it does to the wave, were not tested, so their mark is open.
+**Result, 27 December** ([`evidence/2026-12-27-which-grid/`](evidence/2026-12-27-which-grid/README.md)). *Way 0 passes all three marks:* 344 s, both budgets at round-off, 10 days of the wave with vapour and dry. *Hexagons* were run with DYNAMICO's plain kinetic energy and filter of 6 h: 0.4 to 0.5 per day at 10 242 cells. Three defaults of section 4 were left out: potential vorticity taken upstream, third-order faces, and the filter's heat. These, a faster filter, and what it does to the wave were not tested, so their mark is open.
 
 If way 0 passes, it is the cheaper way to 1.4° and hexagons wait. If it fails and hexagons pass, go on:
 
@@ -121,7 +121,7 @@ If way 0 passes, it is the cheaper way to 1.4° and hexagons wait. If it fails a
 
 - **The stability test was wrong.** The first draft ran a nonlinear layer 0.4 m deep. The scheme's own small imbalance emptied it, so its "blow-ups" were not the instability. It also used the form in which the mode is the mass of a layer, which is not this model's. Both are replaced, and the reviewer's rates were reproduced with separate code and a second noise seed.
 - **The modified kinetic energy is gone.** It helped in the wrong form only.
-- **The step's advantage at 2.8° is gone,** and way 0 is in.
+- **The step's advantage at 2.8° is small,** and way 0 is in. (Corrected on 27 December: `limits.py` counted the wind on hexagons twice, which gave 354 s for 390 s and no advantage at all. Found by the code review of that day.)
 - **Prior work:** ICON-IAP, Peixoto et al. and Weller et al. were missing, and the claims of novelty were too strong.
 
 ## References

@@ -1,5 +1,5 @@
 """Does noise grow on air that rests in a turning frame, in a whole column of the hexagonal model? The scheme of
-docs/superpowers/specs/2026-12-26-hexagonal-sphere-design.md, section 4, dry, on climt's 28 levels.
+docs/superpowers/specs/2026-12-26-hexagonal-sphere-design.md, section 4, dry, on climt's 28 levels, but with centred potential vorticity and without the heat of the filter.
 
     nice python hexagons.py LEVEL WIND HOURS DAYS [FACES [SEED]]
 
@@ -217,7 +217,7 @@ if __name__ == "__main__":
         return jax.lax.scan(one, x, None, length=steps)[0]
 
     def parts(x):
-        """Energy-like sizes of the winds, the temperature and the surface pressure, J."""
+        """Energy-like sizes of the winds and of the temperature, J; that of the surface pressure is left out."""
         m, U, S = x
         wind = .5 * jnp.sum(model.mean(m0) * model.ratio * U**2, 1)
         s = (S - S0 / m0 * m) / m0
