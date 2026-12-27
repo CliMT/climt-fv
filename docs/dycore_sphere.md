@@ -34,7 +34,7 @@ assert T[-1, 6].mean() > T[-1, 0].mean() + 2            # the tropics are warmer
 
 - **On JAX,** give `run` a state of JAX arrays: `jax.tree.map(jnp.asarray, state)`.
 - **Your own state** comes from `from_winds(mass, u, v, T, water, config, planet, column)`. Arrays are (level, row, column), level 0 at the top and row 0 in the south. All is at `latitudes` × `longitudes`, but u is half a cell further west and v
-  on the `latitude_edges`. `water` is `()`, `(vapour,)` or `(vapour, condensate)`, in kg/m².
+  on the `latitude_edges`. `water` is `()`, `(vapour,)` or `(vapour, *condensates)`, in kg/m².
 - **`SphereColumn`** holds the pressure at the lid, each layer's share of a change of the column's mass (δB of hybrid levels) and the height of the ground.
 - **A forcing** is a function `(state, dt, config, planet, column) → state` that acts after each step. Processes that bring rates of mass and energy, the box's `Sources`, are not connected to the sphere yet.
 - **The other cases** are `baroclinic_wave`, `mountain` and `tropical_cyclone`; the last one runs with `climt_fv.dycore.cases.simple_physics.forcing()`.
@@ -62,6 +62,29 @@ assert abs(after.kinetic + after.rest - before.kinetic - before.rest) < 1e-11 * 
 - **Energy** changes over a step by the error of RK3: over a fixed time, half the step leaves about a seventh. `Report.heat` says how much heat was returned, and `Report.removed` which part of it the upwind faces took from the winds.
 - **Water never becomes negative** with a limiter for it, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step.
 - **Not conserved:** potential vorticity, entropy, and what the two test forcings do. Held and Suarez's drag loses its energy, and the simple physics keeps the mass of a layer when vapour leaves it, both as published.
+
+## Tracers
+
+A state carries any number of passive tracers in `state.tracers`, one array (tracer, level, row, column) in kg/m², mixing ratio × mass of the layer. The air's own mass fluxes carry them in each stage of a step, so a uniform ratio stays uniform. They act on nothing.
+
+```python
+ratio = np.zeros((2, *state.mass.shape))
+ratio[0] = 1.                                           # uniform
+ratio[1, :, 6:] = 1.                                    # a tag of the northern half
+marked = state._replace(tracers=ratio * state.mass)
+end = run(marked, config, planet, column, 600., 3).state
+assert abs(end.tracers[0] / end.mass - 1).max() < 1e-12
+assert np.allclose(totals(end, config, planet, column).tracers, totals(marked, config, planet, column).tracers, rtol=1e-13)
+```
+
+- **`tracer_limiter`**, "monotone" by default, "colella_sekora" or None, is the same for all tracers. Reconstruction is that of `scalar_scheme`.
+- **`tracer_positive=True`** takes no more out of a cell in a step than was there, so that no tracer falls below 0. `run` then refuses a negative one.
+- **In the end layers a limiter must guess,** because nothing beyond the lid or the ground shows whether a layer is an extreme. With "monotone" these layers keep the slope of a smooth profile and lose it where the profile turns or is flat. In a
+  smooth overturning flow, with a tracer that decays upwards, the error of the lowest layer after a day is then nearly that without a limiter: 0.021 against 0.020 on 10 levels, 0.007 on 20
+  ([script](superpowers/specs/evidence/2026-12-26-tracers/sphere_ends.py)). The price is paid at sharp edges: next to the lid and the ground a random pattern of 0 and 1 left its range by up to 0.13.
+- **Tags that must add up:** a tag and the rest do so with "monotone", but three or more tags need `tracer_limiter=None`, because a limiter treats each tracer by itself. So does the cut of `tracer_positive`: with it a tag and the rest were off by up
+  to 0.07 in the same test.
+- **Compiling** one step under JAX took 38 s without tracers, 67 s with one and 73 s with 50, on a busy laptop.
 
 ## How long a step may be
 

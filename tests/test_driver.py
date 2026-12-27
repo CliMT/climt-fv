@@ -39,6 +39,27 @@ def above_floor(xp, state):
     return (xp.all(state.a > 0.45),)
 
 
+def above_share(xp, state, traced, static):
+    """Whether y is above a share of 1, ``static``, that shrinks with the rate ``traced``; and that floor."""
+    floor = static[0] / (1.0 + traced)
+    return xp.all(state.a > floor), floor + 0.0 * state.a[0]
+
+
+def share_guard(n, dt, ok, floor):
+    if not bool(ok):
+        raise FloatingPointError(f"step {n}: y fell below {float(floor):.3f}")
+
+
+def check_health_with_inputs(state):
+    """y falls from 1 as 0.9^n with k = 1: below 0.9 / 2 at step 8."""
+    kw = dict(health=above_share, guard=share_guard, traced=1.0, static=(0.9,), check_every=1, health_takes_inputs=True)
+    run(decay_step, state, 0.1, 7, **kw)
+    with pytest.raises(FloatingPointError, match="step 8: y fell below 0.450"):
+        run(decay_step, state, 0.1, 9, **kw)
+    with pytest.raises(FloatingPointError, match="step 0: y fell below 1.500"):
+        run(decay_step, state, 0.1, 0, **{**kw, "static": (3.0,)})
+
+
 def initial(m=4):
     return Pair(np.linspace(1.0, 2.0, m), np.linspace(-3.0, 5.0, 2 * m).reshape(2, m))
 
@@ -95,6 +116,10 @@ def check_ramp(state, nsteps):
 @pytest.mark.parametrize("nsteps", [0, 1, 7])
 def test_time_dependent_step_with_flux(nsteps):
     check_ramp(initial(), nsteps)
+
+
+def test_health_with_inputs():
+    check_health_with_inputs(initial())
 
 
 def test_guard_names_step():

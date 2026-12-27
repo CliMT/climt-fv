@@ -1,0 +1,2 @@
+4 sub-steps                dt 1.50: gain +0.389, predicted +0.426 W/m2; per step r 0.998, slope 1.10; C at the end +266, sum of its jumps by condensation +1084 W/m2; w 26
+4, off-centring 0          dt 1.50: gain +0.493, predicted +0.440 W/m2; per step r 0.998, slope 1.01; C at the end +238, sum of its jumps by condensation +1082 W/m2; w 26

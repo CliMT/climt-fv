@@ -1,0 +1,55 @@
+"""Tracers on the sphere under JAX: the promises again, parity with NumPy, gradients and compiled runs."""
+
+import functools
+
+import numpy as np
+import pytest
+
+jax = pytest.importorskip("jax")
+pytestmark = pytest.mark.jax
+jax.config.update("jax_enable_x64", True)
+
+from tests import tracer_promises as promise  # noqa: E402
+from tests.sphere_tracer_models import MODELS  # noqa: E402
+
+
+@functools.lru_cache
+def compiled(name):
+    """(the model in NumPy with a compiled step, its run); once per model, since compiling takes most of the time."""
+    model, run = MODELS[name]()
+    return model._replace(step=jax.jit(model.step, static_argnums=(1, 2))), run
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_numpy_is_jax(name):
+    model, quick = MODELS[name]()[0], compiled(name)[0].step
+
+    def step(state, limiter, positive):
+        return (quick if promise.is_jax_array(state[0]) else model.step)(state, limiter, positive)
+
+    promise.numpy_is_jax(model._replace(step=step))
+
+
+@pytest.mark.parametrize("name", MODELS)
+@pytest.mark.parametrize("check", (promise.air_unchanged, promise.alone), ids=lambda check: check.__name__)
+def test_promise(check, name):
+    check(promise.in_jax(compiled(name)[0]))
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_gradient(name):
+    promise.gradient(compiled(name)[0])
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_a_compiled_run(name):
+    """With tracers, with none in either form, and with a value that is not finite."""
+    model, run = compiled(name)
+    model = promise.in_jax(model)
+    start = promise.with_tracers(model, promise.ratios(model))
+    end = run(start, 2).state
+    np.testing.assert_allclose((end.tracers * model.area).sum(axis=tuple(range(1, end.tracers.ndim))),
+                               (start.tracers * model.area).sum(axis=tuple(range(1, end.tracers.ndim))), rtol=1e-12)
+    for nothing in ((), jax.numpy.zeros(0)):
+        assert run(model.state._replace(tracers=nothing), 2).state.tracers == ()
+    promise.bad_value(model, run)

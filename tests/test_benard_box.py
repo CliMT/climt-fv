@@ -5,11 +5,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from climt_fv.benard import BoxParams, box
-from climt_fv.benard.physics import air_planet, fall_speed, physics
+from climt_fv.benard import BoxParams, Cloud, box, earth_rain
+from climt_fv.benard import physics as box_physics
+from climt_fv.benard.earth_rain import fall_speed
+from climt_fv.benard.physics import _KINDS, _fall_rate, _Kind, _layers, _rates, air_planet
 from climt_fv.dycore import DycoreConfig, balanced_heights, max_stable_dt, sources, totals
 from climt_fv.dycore import step as dycore_step
-from tests.benard_box_helpers import KINDS, PARAMS, start
+from tests.benard_box_helpers import KINDS, PARAMS, cloud_of, physics, start
 
 # Processes strong enough for every term of the budgets to be large within a short run.
 STRONG = PARAMS._replace(exchange=.05, t_rad=200., tau_rad=86400.)
@@ -37,7 +39,7 @@ def test_the_package_exports_the_box():
     import climt_fv.benard as benard
 
     assert benard.box is box and benard.BoxParams is BoxParams
-    assert {"box", "BoxParams"} <= set(benard.__all__)
+    assert {"box", "BoxParams", "Cloud", "earth_rain"} <= set(benard.__all__)
     assert not {"BoxConfig", "BoxState", "Ledger"} & set(benard.__all__)
 
 
@@ -50,12 +52,76 @@ def test_the_config_is_hashable_and_refuses_unknown_names():
         box.BoxConfig(dycore, surface="sea")
     for kind in ("dilute", "full"):
         with pytest.raises(ValueError, match="surface.*plates"):
-            box.BoxConfig(dycore, kind=kind, surface="plates")
+            box.BoxConfig(dycore, kind=kind, surface="plates", cloud=cloud_of(kind))
     box.BoxConfig(dycore, surface="plates")
     for kind in ("dry", "full"):
-        box.BoxConfig(dycore, kind=kind, entropy=True)
+        box.BoxConfig(dycore, kind=kind, entropy=True, cloud=cloud_of(kind))
     with pytest.raises(ValueError, match="dilute"):
         box.BoxConfig(dycore, kind="dilute", entropy=True)
+
+
+def test_only_air_with_rain_takes_a_cloud_and_it_must():
+    dycore = DycoreConfig((6, 4, 4), 1000.)
+    for wrong in (None, Cloud(None, None)):
+        with pytest.raises(ValueError, match="needs cloud.*earth_rain"):
+            box.BoxConfig(dycore, kind="full", cloud=wrong)
+    for kind in ("dry", "dilute"):
+        with pytest.raises(ValueError, match="no rain.*cloud=None"):
+            box.BoxConfig(dycore, kind=kind, cloud=earth_rain.EARTH)
+    config, column, state = start("full")
+    for call in (lambda: box_physics.in_air(state.air, "full", config.dycore, PARAMS),
+                 lambda: box_physics.physics(state.air, state.slab, 1., "full", "slab", config.dycore, PARAMS)):
+        with pytest.raises(ValueError, match="needs cloud"):
+            call()
+
+
+def random_rain(vapour, cloud, rain, T, p, density, params):
+    """Amounts and speeds that no physics would give, of either sign; ``params.cloud`` is their size."""
+    odd = np.sin(1e4 * T)
+    return 0 * T, params.cloud * 1e-6 * odd, params.cloud * (1 + np.cos(1e4 * T))
+
+
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_no_budget_notices_what_the_cloud_physics_returns(hydrostatic):
+    config, column, state = start("full", params=STRONG, wind=5., rain=2e-3, humidity=1., hydrostatic=hydrostatic)
+    config = replace(config, cloud=Cloud(None, random_rain))
+    params = STRONG._replace(cloud=3.)
+    gaps = []
+    for n in (50, 100):
+        after = box.run(state, config, params, column, 25. / n, n).state
+        gaps.append(box.budget(state, after, config, params, column, 25.))
+        assert abs(gaps[-1]["mass"]) < 1e-9 and abs(gaps[-1]["water"]) < 1e-11
+    assert abs(gaps[1]["energy"]) < .6 * abs(gaps[0]["energy"])         # the error of the time step
+    other = box.run(state, config, params._replace(cloud=0.), column, .5, 50).state
+    assert np.max(np.abs(other.air.water[1] - after.air.water[1])) > 1e-3 * np.max(after.air.water[1])
+
+
+def test_the_cloud_physics_sees_each_water_under_its_name(monkeypatch):
+    """Also in air with cloud, where rain is not the second water: rain falls, cloud does not."""
+    monkeypatch.setitem(_KINDS, "three", _Kind(("vapour", "cloud", "rain"), True, False))
+    _, _, state = start("full", rain=2e-3)
+    vapour, rain = state.air.water
+    seen = {}
+
+    def rates(*args):
+        seen.update(zip(("vapour", "cloud", "rain", "T", "p", "density", "params"), args))
+        return 0., 0., 7. + 0 * args[0]
+
+    cloud = Cloud(None, rates)
+    depth = state.air.z[:-1] - state.air.z[1:]
+    layers = _layers(state.air, "full", PARAMS)
+    _rates(state.air, "full", cloud, PARAMS, layers)
+    assert np.all(seen["cloud"] == 0.) and np.array_equal(seen["rain"], rain / depth)
+    np.testing.assert_allclose(seen["density"], state.air.mass / depth, rtol=1e-15)
+    np.testing.assert_allclose(seen["p"], layers.p, rtol=1e-15)
+    assert seen["params"] is PARAMS
+    three = state.air._replace(water=(vapour, 2 * vapour, rain))
+    _rates(three, "three", cloud, PARAMS, layers)
+    for name, water in zip(("vapour", "cloud", "rain"), three.water):
+        np.testing.assert_array_equal(seen[name], water / depth)
+    monkeypatch.setattr(box_physics, "_layers", lambda *_: layers)      # the dycore takes two waters today
+    assert _fall_rate(three, "three", cloud, PARAMS) == pytest.approx(7. / depth.min(), rel=1e-15)
+    assert _fall_rate(three._replace(water=(vapour, vapour, 0 * rain)), "three", cloud, PARAMS) == 0.
 
 
 def test_plates_refuse_acoustic_sub_steps():
@@ -166,7 +232,7 @@ def test_a_step_refuses_a_state_that_is_not_of_the_kind(kind, other):
 
 def test_dry_air_in_the_moist_model_is_the_dry_model():
     dry, column, state = start("dry", wind=5.)
-    full = box.BoxConfig(dry.dycore, kind="full")
+    full = box.BoxConfig(dry.dycore, kind="full", cloud=earth_rain.EARTH)
     zero = 0 * state.air.mass
     none = state._replace(air=state.air._replace(water=(zero, zero)))
     ends = [box.run(s, c, STRONG, column, .5, 20).state for s, c in ((state, dry), (none, full))]
@@ -288,10 +354,13 @@ def test_acoustic_sub_steps_allow_longer_steps_and_keep_the_budgets(kind):
     limit = max_stable_dt(state.air, split.dycore, air_planet(kind, STRONG.planet), safety=1., column=column)
     assert box.max_stable_dt(state, split, STRONG, column, safety=1.) == pytest.approx(limit, rel=1e-14)
     assert limit > 2 * box.max_stable_dt(state, config, STRONG, column, safety=1.)
-    gaps = []
-    for n in (10, 20, 40):
-        after = box.run(state, split, STRONG, column, 8 * limit / n, n).state
-        gap = box.budget(state, after, split, STRONG, column, 8 * limit)
-        assert abs(gap["mass"]) < 1e-9 and abs(gap["water"]) < 1e-9
-        gaps.append(abs(gap["energy"]))
-    assert gaps[1] < .6 * gaps[0] and gaps[2] < .6 * gaps[1]
+    for off_centring, steps in ((.1, (10,)), (0., (10, 20, 40))):
+        split = replace(config, dycore=replace(config.dycore, n_acoustic=4, off_centring=off_centring))
+        gaps = []
+        for n in steps:
+            after = box.run(state, split, STRONG, column, 8 * limit / n, n).state
+            gap = box.budget(state, after, split, STRONG, column, 8 * limit)
+            assert abs(gap["mass"]) < 1e-9 and abs(gap["water"]) < 1e-9
+            gaps.append(abs(gap["energy"]))
+        assert gaps[0] < 10 * 8 * limit      # W/m2 x s
+        assert all(half < .35 * whole for whole, half in zip(gaps, gaps[1:]))

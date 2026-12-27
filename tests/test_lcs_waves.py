@@ -88,7 +88,7 @@ def _err(domain, build):
     p = domain.params(MODE)
     s0 = build(domain, 0.0)
     sp, sm = build(domain, 1.0), build(domain, -1.0)
-    dt_ex = SWState(*[(a - b) / 2.0 for a, b in zip(sp, sm)])
+    dt_ex = SWState(*[(a - b) / 2.0 for a, b in zip(sp[:3], sm[:3])])
     d, _ = tendency(s0, p, phys=MODE.phys(0.0))
     num = np.concatenate([d.u.ravel(), d.v.ravel(), (d.h * MODE.gprime).ravel()])
     ex = np.concatenate([dt_ex.u.ravel(), dt_ex.v.ravel(), (dt_ex.h * MODE.gprime).ravel()])

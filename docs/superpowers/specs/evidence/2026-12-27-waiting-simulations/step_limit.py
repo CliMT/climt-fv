@@ -41,7 +41,8 @@ def setting(wind="20,20", bottom=None, scheme="upwind3", momentum=None, limiter=
     top = [float(u) for u in wind.split(",")]
     low = [float(u) for u in bottom.split(",")] if bottom else top
     down = np.linspace(0, 1, NZ)[:, None, None]
-    winds = [zero + a + (b - a) * down for a, b in zip(top, low)] + [zero] * (len(config.geometry.shifts) - 2)
+    along_x, along_y = (zero + a + (b - a) * down for a, b in zip(top, low))
+    winds = [a * along_x + b * along_y for a, b in config.geometry.normals]         # on hexagons three directions share it
     state = DycoreState(tuple(winds), mass, entropy, water, z, zero)
     limit = float(max_stable_dt(state, config, PLANET, safety=1., column=column))
     return config, state, column, limit, int(steps)

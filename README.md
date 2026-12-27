@@ -17,12 +17,14 @@ Imports point down only: apps use models and core, models use core.
 - **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
   latitude-longitude grids; `climt_fv.angular_momentum`, advection on the sphere with exact angular momentum;
   `climt_fv.filters`, the polar Fourier filter.
-- **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it.
+- **Apps**: `climt_fv.shallow_water`, rotating shallow water with any number of passive tracers, and `climt_fv.lcs`,
+  built on it.
   `climt_fv.shallow_water.sphere` is shallow water on the whole sphere ([its page](docs/shallow_water_sphere.md)).
   `climt_fv.benard` is
   Boussinesq convection between two plates and, in its module `box`, compressible convection over a slab, whose vapour and
   rain may have weight. Both run dry or with rain, hydrostatic or not, with closed budgets of water and energy;
-  [its page](docs/benard_hierarchy.md) reports what each face scheme dissipates and how to run the box. `climt_fv.dycore`
+  [its page](docs/benard_hierarchy.md) reports what each face scheme dissipates and how to run the box, and
+  [another](docs/cloudy_box.md) how to run it with clouds, for which you give the cloud physics. `climt_fv.dycore`
   (experimental)
   solves the compressible equations for moist air in a box without rotation, hydrostatic or not, with explicit steps or
   with acoustic sub-steps; [its page](docs/dycore_box.md) says how to use it. `climt_fv.dycore.sphere` is a hydrostatic
@@ -37,13 +39,13 @@ Imports point down only: apps use models and core, models use core.
 From GitHub, pinned to a release tag (valid once the repository is public):
 
 ```bash
-pip install "git+https://github.com/CliMT/climt-fv@v0.3.0"
+pip install "git+https://github.com/CliMT/climt-fv@v0.4.0"
 ```
 
 Or from a clone (a PyPI release comes later):
 
 ```bash
-pip install -e ".[jax]"   # or: pip install -e .   for NumPy only
+pip install -e ".[jax]"   # or: pip install -e .   for NumPy only; the extra "numba" compiles the mixing of columns
 ```
 
 ## Usage

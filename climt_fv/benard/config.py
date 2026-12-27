@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from climt_fv import tracers
 from climt_fv.reconstruct import SCHEMES
 
 _LIMITERS = (None, "monotone", "positive")
@@ -27,7 +28,11 @@ class BoussinesqConfig:
     extrapolated beyond them (``walls="extrapolate"`` of ``climt_fv.face_value``). The others drop to first order where
     an upwind-biased scheme carries air out of the cell at a plate. For b that gives the air an excess of buoyancy which
     can keep up a weak flow below the onset of convection; ("b",) removes it. For q the limiter then no longer keeps
-    the face values within bounds next to the plates."""
+    the face values within bounds next to the plates.
+
+    ``tracer_limiter``, one of the same limiters, acts on the passive tracers, whose face values are those of
+    ``scalar_scheme`` and always drop to first order at a plate. With ``tracer_positive`` no tracer falls below 0; leave
+    it off for a tracer that may be negative."""
 
     shape: tuple
     size: tuple = (1.0, 1.0)
@@ -39,6 +44,8 @@ class BoussinesqConfig:
     lower: str = "plate"
     slip: tuple = (False, False)
     extrapolate: tuple = ()
+    tracer_limiter: str | None = "monotone"
+    tracer_positive: bool = False
 
     def __post_init__(self):
         for name in ("shape", "size", "slip", "extrapolate"):
@@ -61,6 +68,7 @@ class BoussinesqConfig:
                               ("lower", _LOWER)):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name} must be one of {allowed}, got {getattr(self, name)!r}")
+        tracers.check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
         for name in ("scalar_scheme", "momentum_scheme"):
             if getattr(self, name) == "weno5js":
                 raise ValueError(f"{name} cannot be 'weno5js': it needs an eps in the units of the field squared, "

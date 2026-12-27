@@ -1,7 +1,7 @@
 """The dycore's state and its column.
 
 Arrays are (level, y, x), level 0 at the top. Per layer and unit area: the mass of everything (kg/m2), the entropy
-mass * sigma (J/K/m2) and the masses of water (kg/m2).
+mass * sigma (J/K/m2), the masses of water (kg/m2) and the amounts of the passive tracers.
 """
 
 from typing import NamedTuple
@@ -19,9 +19,10 @@ class DycoreState(NamedTuple):
     wind: tuple     # one array per lattice direction: on the face behind the cell, positive ahead, m/s
     mass: object
     entropy: object
-    water: tuple    # () dry, (vapour,) or (vapour, condensate)
+    water: tuple    # () dry, (vapour,) or (vapour, *condensates), such as (vapour, cloud, rain)
     z: object       # heights of the nz + 1 interfaces, the last one the ground, m
     w: object       # on interfaces 0 ... nz - 1, positive up, m/s; 0 at the ground
+    tracers: object = ()    # mass x mixing ratio of n passive tracers, (n, nz, ny, nx); () without
 
 
 class Column(NamedTuple):

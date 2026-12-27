@@ -19,12 +19,15 @@ Fluxes are positive ahead and downward. "Interfaces" are the nz + 1 of the colum
 
 from typing import NamedTuple
 
+from .. import tracers
 from .._xp import namespace
-from .config import (ahead, behind, face_mean, face_value, layer_mean, level_value, to_layers, with_ends,
-                     with_ground)
+from .config import (ahead, behind, face_mean, face_value, layer_mean, level_value, to_layers, tracer_levels,
+                     with_ends, with_ground)
 from .energy import kinetic
 from .state import DycoreState, interface_mass
-from .thermo import mixture, pressure_temperature
+from .thermo import _more_than_dry, mixture, pressure_temperature
+
+_LEAST_OUTFLOW = 1e-150     # amount/m2/s; see no_more_than
 
 
 class _Fluxes(NamedTuple):
@@ -64,17 +67,45 @@ def divergence(across, lattice):
     return lattice.per_area * sum(ahead(f, shift) - f for f, shift in zip(across, lattice.shifts))
 
 
+def no_more_than(room, across, down, lattice):
+    """(across, down): the flows of a tracer, cut so that no cell loses more than ``room`` (amount/m2/s).
+
+    ``across`` holds the flows across the faces of each direction (amount/m/s) and ``down`` those through the nz + 1
+    interfaces (amount/m2/s), 0 at the lid and the ground. All flows out of a cell shrink by one factor (Skamarock
+    2006), so what leaves one cell still enters another. Where ``room`` is negative nothing leaves.
+    """
+    xp = namespace(room, down, *across)
+    out = xp.maximum(down[1:], 0) - xp.minimum(down[:-1], 0)
+    for flow, shift in zip(across, lattice.shifts):
+        out = out + lattice.per_area * (xp.maximum(ahead(flow, shift), 0) - xp.minimum(flow, 0))
+    short = out > xp.maximum(room, 0)
+    # The gradient divides by out squared, which must not underflow: from so little nothing leaves at all.
+    some = short & (out > _LEAST_OUTFLOW)
+    # a hair less than all of it, so that rounding does not leave less than nothing
+    share = xp.where(some, (1 - 1e-14) * xp.maximum(room, 0) / xp.where(some, out, 1.), xp.where(short, 0., 1.))
+    across = tuple(flow * xp.where(flow > 0, behind(share, shift), share)
+                   for flow, shift in zip(across, lattice.shifts))
+    between = down[1:-1]
+    return across, with_ends(between * xp.where(between > 0, share[:-1], share[1:]))
+
+
 # ------------------------------------------------------------------ mass, entropy and water
+
+
+def _down(lost, column):
+    """The downward flux (kg/m2/s) through the nz + 1 interfaces that leaves each layer its share of the change of the
+    column's mass, when the layers lose ``lost`` (kg/m2/s) by other ways."""
+    xp = namespace(lost)
+    uneven = lost - column.shares * xp.sum(lost, axis=0)
+    return with_ends(-xp.cumsum(uneven, axis=0)[:-1])
 
 
 def _mass_fluxes(state, mass_source, lattice, column):
     """(fluxes, rate of mass): continuity, with the downward flux that leaves each layer its share of the change."""
-    xp = namespace(state.mass, *state.wind)
     face_mass = tuple(face_mean(state.mass, shift) for shift in lattice.shifts)
     across = tuple(m * u for m, u in zip(face_mass, state.wind))
     lost = divergence(across, lattice) - mass_source
-    uneven = lost - column.shares * xp.sum(lost, axis=0)
-    down = with_ends(-xp.cumsum(uneven, axis=0)[:-1])
+    down = _down(lost, column)
     return _Fluxes(face_mass, across, down), -lost - (down[1:] - down[:-1])
 
 
@@ -119,6 +150,28 @@ def _transport(total, mass, fluxes, config, limiter, depth=None, *, positive_end
     exchange = -(down[1:] - down[:-1])
     across = tuple(f * v for f, v in zip(fluxes.across, faces))
     return _Carried(faces, levels, exchange, exchange - divergence(across, lattice))
+
+
+def tracer_rates(amounts, mass, across, mass_source, brought, config, column, room=None):
+    """Rates of change of the tracers ``amounts`` (n, nz, ny, nx), per area, in layers of ``mass`` (kg/m2).
+
+    They move with ``across``, the mass fluxes across the faces (kg/m/s) that move the air, and with the flux between
+    the layers that these and ``mass_source`` (kg/m2/s) leave, each with the mixing ratio on its face. So a tracer in
+    proportion to the mass stays so. ``brought`` is what their sources bring, per area and second, (n, nz, ny, nx).
+    With ``room`` of the same shape no cell loses more than that by the flows (:func:`no_more_than`).
+    """
+    lattice, scheme, limiter = config.geometry, config.scalar_scheme, config.tracer_limiter
+    down = _down(divergence(across, lattice) - mass_source, column)
+
+    def rate(amount, source, *room):
+        c = amount / mass
+        flowing = tuple(f * face_value(c, f, shift, scheme, limiter) for f, shift in zip(across, lattice.shifts))
+        sinking = down * with_ends(tracer_levels(c, down[1:-1], scheme, limiter))
+        if room:
+            flowing, sinking = no_more_than(*room, flowing, sinking, lattice)
+        return -(sinking[1:] - sinking[:-1]) - divergence(flowing, lattice) + source
+
+    return tracers.each(rate, amounts, brought, *(() if room is None else (room,)))
 
 
 # ------------------------------------------------------------------ advection of the winds
@@ -196,7 +249,7 @@ def _workless_force(state, slopes, carried, config):
     static = slopes.mass - kinetic(state, config)
     along = [static - behind(static, shift) for shift in shifts]
     between = static[1:] - static[:-1]
-    for moved, slope in zip(carried, (slopes.entropy, *slopes.water)):
+    for moved, slope in zip(carried, (slopes.entropy, *slopes.water), strict=True):
         along = [f + c * (slope - behind(slope, shift)) for f, c, shift in zip(along, moved.faces, shifts)]
         between = between + moved.levels * (slope[1:] - slope[:-1])
     return along, between
@@ -260,12 +313,10 @@ def _exchange_of_heights(state, fluxes, carried, p, T, lift, planet):
     # no lift at the ground, where w stays 0; the flux vanishes there too
     p_rate = -(planet.g0 - layer_mean(with_ground(lift))) * layer_mean(down)
     sigma_rate, *q_rates = [(moved.exchange - total / mass * mass_rate) / mass
-                            for total, moved in zip((state.entropy, *state.water), carried)]
-    # what vapour and condensate have more than the dry air they replace
-    R_more = planet.r_vap - planet.r_dry, -planet.r_dry
-    cp_more = planet.cp_vap - planet.cp_dry, planet.cp_cond - planet.cp_dry
-    R_rate = sum(more * rate for more, rate in zip(R_more, q_rates))
-    cp_rate = sum(more * rate for more, rate in zip(cp_more, q_rates))
+                            for total, moved in zip((state.entropy, *state.water), carried, strict=True)]
+    R_more, cp_more = _more_than_dry(state.water, planet)
+    R_rate = sum(more * rate for more, rate in zip(R_more, q_rates, strict=True))
+    cp_rate = sum(more * rate for more, rate in zip(cp_more, q_rates, strict=True))
     log_T_rate = (sigma_rate + R_rate * xp.log(p / planet.p_ref) - cp_rate * xp.log(T / planet.t_ref)) / cp
     depth_rate = depth * (mass_rate / mass + R_rate / R + log_T_rate - (cp - R) / cp * p_rate / p)
     balanced = xp.cumsum(depth_rate[::-1], axis=0)[::-1]
@@ -283,6 +334,7 @@ def motion(state, slopes, mass_source, config, planet, column, *, return_heat=Tr
     arrives in the layers: it enters continuity and the rate of mass; the entropy, water and momentum that come with
     it are the caller's. In a hydrostatic run z is taken as given, balanced by the caller, and the rates of z and w
     are 0. The rates of wind and w are accelerations.
+    Tracers are left out, and the rates have none: :func:`tracer_rates` moves them.
 
     ``heat`` (W/m2 per layer) is the work that the discrete transport and forces fail to account for; it is in the
     rate of entropy already, as heat/T. Mass, water and momentum are exact in space, and so is energy with the heat.

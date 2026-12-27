@@ -39,7 +39,7 @@ jobs:
       - run: pip install -e ".[test]"
       - run: pytest -q -m "not slow"
 
-  test-jax:
+  test-jax:                 # and numba, which test-numpy does without
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,9 +47,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "setuptools>=77"
-      - run: pip install -e ".[test,jax]"
-      # A broken JAX must fail here: the JAX tests skip themselves when the import fails.
-      - run: python -c "import jax"
+      - run: pip install -e ".[test,jax,numba]"
+      # A broken JAX or numba must fail here: their tests skip themselves when the import fails.
+      - run: python -c "import jax, numba"
       - run: pytest -q -m "not slow"
 
   slow:
@@ -62,7 +62,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "setuptools>=77"
-      - run: pip install -e ".[test,jax]"
-      # A broken JAX must fail here: the JAX tests skip themselves when the import fails.
-      - run: python -c "import jax"
+      - run: pip install -e ".[test,jax,numba]"
+      # A broken JAX or numba must fail here: their tests skip themselves when the import fails.
+      - run: python -c "import jax, numba"
       - run: pytest -q -m slow

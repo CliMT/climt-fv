@@ -10,7 +10,7 @@ yet; the rule says where the code goes when it is. The climt adapter follows
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
-core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   tridiagonal   diffusion   tracers
+core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   tracers
 ```
 
 - Imports point down only: core never imports a models module or an app; a models module never imports an app.
@@ -26,17 +26,31 @@ core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   
 | Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` |
 | C-grid operators, taking metric arrays from the grid | `climt_fv.cgrid` |
 | Advection of mass and momentum on the sphere with exact angular momentum | `climt_fv.angular_momentum` |
+| Faces of a scalar across the poles, and the bound on what leaves a cell there | `climt_fv.latlon_transport` |
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |
 | Implicit mixing of a column, with the fluxes that did it | `climt_fv.diffusion` |
+| Mixing of a column of air: its geometry, heat variable, surface exchange and friction heat | `climt_fv.air_column` |
+| Finding the numba kernels, and what they accept | `climt_fv._compiled` |
 | Passive tracers: the stacked array, its checks, one function over all of them | `climt_fv.tracers` |
 | What a model with tracers promises, as tests | `tests/tracer_promises.py` |
 | Planet constants, passed in, never imported as literals | `climt_fv.planet` |
 | The hydrostatic column on the sphere: exchange between layers, heat that closes the energy | `climt_fv.dycore.sphere` |
 | The dycore's energy; its pressure force, balance and budgets are taken from it | `climt_fv.dycore.energy` |
 | The rule from what a process brings to rates of change | `climt_fv.dycore.sources.source_rates` |
+| Cloud and rain physics, tunable or for one condensible | not here: an argument that returns amounts and speeds (`climt_fv.benard.physics.Cloud`); climt is to provide it |
+| What condensing does to temperature and entropy, whatever the amount | `climt_fv.dycore.sources.condensed` |
 | Each test case (initial state, parameters, reference values) | the app's `cases` module |
 | Equation set | one tendency and one fast step (`climt_fv.dycore.acoustic`), with switches |
+
+## Compiled kernels
+
+- An operator is defined by its array code, one source for NumPy and JAX. It may also have a numba kernel, here and not
+  in climt, for the same arithmetic on NumPy arrays. Callers cannot tell which ran, and everything works without numba.
+- `import climt_fv` does not load numba; the first call that can use it does.
+- A test runs every kernel against the array code, on 1 column and on more than the threads start from.
+- All the work on a block of columns is in one plain `@njit` function that a serial and a parallel driver call, under
+  different names. Never assign to a slice inside `prange` (`climt_fv/_air_column_numba.py` says why).
 
 ## Configuration, parameters and state
 

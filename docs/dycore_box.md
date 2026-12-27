@@ -132,6 +132,54 @@ What the process stated and what reached the ground are equal and opposite (iden
 the air *rises* when it rains because the enthalpy of condensate is negative with this zero: c_pv T for vapour, less the latent heat for condensate, so the latent heat stays
 behind in the air. Mass is exact. The energy remainder is the error of the time step (next section).
 
+## Passive tracers
+
+A state can carry any number of tracers that the air takes along and that do not act back on it: smoke, an age, a tag for the air of the boundary layer. They are one array,
+`state.tracers`, of shape (n, nz, ny, nx), and hold the **amount per area**, mass × mixing ratio. Without tracers it is `()`, the default.
+
+```python
+from dataclasses import replace
+
+from climt_fv.dycore import per_dry_air
+
+config, planet, column, state = cases.bubble(500., humidity=.008)
+low = np.zeros(config.shape)
+low[-2:] = 1.                                               # a tag for the air of the two lowest layers
+state = state._replace(tracers=np.stack([state.mass * low, state.mass * (1 - low)]))
+tagged = replace(config, tracer_positive=True)              # nothing below 0; tracer_limiter="monotone" is the default
+dt = 120. / np.ceil(120. / max_stable_dt(state, tagged, planet))
+end = run(state, tagged, planet, column, dt, round(120. / dt)).state
+before, after = totals(state, tagged, planet, column), totals(end, tagged, planet, column)
+print(f"tagged air: {before.tracers[0]:.6f} kg/m2 before, {after.tracers[0]:.6f} after 120 s; "
+      f"largest share above the two layers {per_dry_air(end)[0, :-2].max():.3f}")
+assert abs(after.tracers[0] / before.tracers[0] - 1) < 1e-12 and end.tracers.min() >= 0
+```
+
+**How they move.** At the end of each stage of a step, once, with the mass that this stage moved across the faces (the mean over its sub-steps, if there are any) times the mixing ratio there, by `scalar_scheme`. If the ratio is 1 everywhere this is the equation of the mass,
+so a uniform tracer stays uniform to round-off. The total of each tracer is kept, and the air is the same with and without them (`tests/test_dycore_tracers.py`).
+
+**The mixing ratio is per total mass,** water included, because that is what the fluxes move. Rain and evaporation change it a little, not the amount. `per_dry_air(state)` gives the ratio that rain leaves alone.
+
+**Sources.** `Sources.tracers` holds what arrives, in amount per area and second: an array of the tracers' shape, or a tuple with one entry per tracer, each a scalar or of shape (nz, ny, nx). `()`, the default, means that nothing arrives, however many tracers there are, so a process that knows nothing of tracers needs no change.
+
+**Two options act on all tracers of a run.** *Measured* from random fields of 0 and 1, the roughest there are ([the design](superpowers/specs/2026-12-26-tracers-design.md), with sub-steps):
+
+| `tracer_limiter` | `tracer_positive` | sharp edges | a tag + the rest = 1 | a tag = the sum of its parts |
+|---|---|---|---|---|
+| "monotone" (default) | False (default) | false extremes of about 0.002; next to the lid and the ground up to 0.12 | to round-off | no: off by 0.12 |
+| None | False | false extremes of 0.5 | to round-off | to round-off |
+| "monotone" | True | the same, nothing below 0 | off by up to 0.12 next to the lid and the ground | no: off by 0.12 |
+| None | True | nothing below 0, 0.5 above 1 | no: off by 0.5 | no: off by 0.24 |
+
+- **If you add up more than two tags,** as in a budget of entrainment, take `tracer_limiter=None` without `tracer_positive` and accept the false extremes.
+- **`tracer_positive`** scales the flows out of a cell down where together they would take more than the cell held at the start of the step. `run` then refuses a tracer that starts below 0. Sources are never cut: a sink that takes more than there was makes the tracer negative,
+  and one that takes exactly all of it leaves 0 to round-off, never less. A cell that loses more than its whole mass in a step is cut even if the tracer is uniform. `tendency` has no step, so its rates are not cut.
+- **With "monotone" the layers next to the lid and the ground keep their slope only where the profile goes on beside them.** Nothing beyond them tells the limiter whether such a layer is an extreme. In a smooth profile the slope stays whole; where the profile turns or is flat it is 0.
+  So a tracer can leave its range there beside a sharp edge, by up to 0.12 of it from random fields of 0 and 1, and by about 0.002 two or more layers inside. The error of the lowest layer in a smooth overturning flow on 20 layers was 0.088, against 0.077 with the whole slope, 0.110 with none and 0.061 without a limiter.
+  Check that a result about air from the ground does not change with thinner lowest layers or with `tracer_limiter=None`.
+
+**Many tracers cost little to compile.** *Measured* under JAX for one step with 4 sub-steps (one run each, on a busy laptop): 2.5 s without tracers, 2.6 s with 1 and 3.7 s with 50.
+
 ## What is not conserved
 
 **Energy in time.** Energy is exact in space, so without sources what changes it is the time step alone. *Measured* for the dry bubble over 120 s, the error falls six- to
@@ -144,12 +192,14 @@ anything stating it, with 4 sub-steps:
 
 | case | step | change | as a rate | explicit step |
 |---|---|---|---|---|
-| density current, 400 m, 900 s | 2.4 s | −315 J/m² | −0.35 W/m² | −0.013 W/m² |
-| density current, 200 m, 900 s | 1.2 s | −179 J/m² | −0.20 W/m² | −0.003 W/m² |
-| bubble with prescribed rain, 250 m, 600 s | 1.5 s | −137 J/m² | −0.23 W/m² | −0.003 W/m² |
-| climt's 28 layers, noise of 1 m/s in the wind, cells of 10 km, one day | 60 s | −356 J/m² | −0.004 W/m², mean over the day | not run |
+| density current, 400 m, 900 s | 2.4 s | −311 J/m² | −0.35 W/m² | −0.013 W/m² |
+| density current, 200 m, 900 s | 1.2 s | −175 J/m² | −0.19 W/m² | −0.003 W/m² |
+| bubble with prescribed rain, 250 m, 600 s | 1.5 s | −41 J/m² | −0.07 W/m² | −0.003 W/m² |
+| bubble in which a cloud forms, 400 m, 10 min | 1.5 s | −83 J/m² | −0.14 W/m² | −0.02 W/m² |
+| climt's 28 layers, noise of 1 m/s in the wind, cells of 10 km, one day | 60 s | −150 J/m² | −0.002 W/m², mean over the day | not run |
 
-In the dry density current nearly all of it is off-centring: the prototype lost 1.4 J/m² without it, at 400 m. With rain more than half (81 of 137 J/m² in the prototype) stays without off-centring, probably because the sources are held over a longer step; that is a conjecture. The loss with rain halves at half the step.
+Nearly all of it is off-centring: without it the energy changes by +13 J/m² in the density current at 400 m and by +5 J/m² with rain. The loss with rain nearly halves at half the step. (Until the sub-steps pushed the winds half before and half after, a cloud that formed *gained* energy, 3.1 W/m² in the fourth row, and rain lost three times as much;
+[section 1](acoustic_substeps.md#1-the-step) of the page on the sub-steps says why.)
 **Whether to accept this loss or to return it as heat is not decided.** Mass and water stay exact. The pressure that drives the sub-steps pushes no net momentum over flat ground, but momentum is not exact over a time step, with the sub-steps or without (see **Momentum** below).
 
 **Entropy.** The motion returns to each layer, as heat, the work that the discrete transport and forces fail to account for, and the face values mix σ. So the
@@ -174,18 +224,18 @@ The change of mass × σ does not depend on the step and falls about fourfold wh
 changes the wind, and the sub-steps move mass with this change of the wind. The advection of momentum is computed once per stage and held, so the mass moved in the sub-steps does not take its momentum along.
 This is a property of the scheme. Holding the advection is usual in models that step sound apart; one that steps mass × wind keeps its sum even so, but this one steps the wind.
 
-In a uniform wind the change is 0, because what one cell gains in mass others lose. It needs differences in the wind *and* in the mass moved, so for weak disturbances it falls with their square. In one step it is of second order in the length of the step, and that of the explicit step of third.
+In a uniform wind the change is 0, because what one cell gains in mass others lose. It needs differences in the wind *and* in the mass moved, so for weak disturbances it falls with their square. In one step it is of third order in the length of the step, like that of the explicit step, but larger.
 *Measured* over flat ground, the change of the box's mean wind (momentum over mass) in m/s, with 4 sub-steps; the longest step is that of `max_stable_dt`:
 
 | flow | time | longest split step | half of it | explicit step |
 |---|---|---|---|---|
-| bubble, 250 m, in a wind of 10 m/s | 12 min | 5×10⁻⁶ | 3×10⁻⁶ | 5×10⁻⁸ |
-| density current, 400 m, in a wind of 10 m/s | 10 min | 3×10⁻⁵ | 2×10⁻⁵ | 1×10⁻⁷ |
-| random differences between cells of 10 km in every field, up to about 8 m/s in the wind; mean wind 5 m/s | 1.5 h | 0.06 | 0.03 | 1×10⁻⁵ |
-| the same, a tenth as strong | 1.7 h | 6×10⁻⁴ | 4×10⁻⁴ | 2×10⁻⁷ |
+| bubble, 250 m, in a wind of 10 m/s | 12 min | 3×10⁻⁷ | 4×10⁻⁸ | 5×10⁻⁸ |
+| density current, 400 m, in a wind of 10 m/s | 10 min | 1×10⁻⁶ | 3×10⁻⁷ | 1×10⁻⁷ |
+| random differences between cells of 10 km in every field, up to about 8 m/s in the wind; mean wind 5 m/s | 1.5 h | 1×10⁻⁴ | 4×10⁻⁵ | 1×10⁻⁶ |
+| the same, a tenth as strong along each layer | 1.5 h | 7×10⁻⁵ | 1×10⁻⁵ | 2×10⁻⁸ |
 
-So in smooth flows it does not matter over such times. **In long, vigorous runs at the longest step, watch the mean wind:** `totals(...)` gives momentum and mass. Longer runs were not measured. A shorter step helped in all four flows, but not always: from random differences on hexagons of 2 km half the step
-gave a smaller change at first (9 s), but the same one after 15 min, 1.5×10⁻³ of the sum of mass × |wind|. Nor does the change always grow with time.
+So in smooth flows it does not matter over such times. **In long, vigorous runs at the longest step, watch the mean wind:** `totals(...)` gives momentum and mass. Longer runs were not measured. A shorter step helped in all four flows. (`compare.py momentum` in
+`docs/superpowers/specs/evidence/2026-12-26-symmetric-substep/` measures the table. Before the winds were pushed half before and half after, the longest step gave 8 to 75 times as much.)
 
 Over hills the momentum also changes by the pressure on the ground times the slope of the
 ground, which is physical. That pressure is the derivative of the energy with the ground's height. At the first instant, for a state off balance over a 1000 m hill (identity):
@@ -251,7 +301,7 @@ So a step can be about 6 s per km of cell width in a slice and 4.4 s per km in t
 
 **When to use them.** When the layers are much thinner than the cells are wide. A split step costs 1.5 to 3 explicit ones, and in a slice on climt's layers it is 70 times longer with cells of 1 km and 700 times with cells of 10 km.
 Where layers are as deep as the cells are wide there is less to gain. *Measured* for the density current at 200 m under JAX: 750 split steps took 17.0 s and 3283 explicit ones 25.3 s, so a split step cost 2.9 explicit ones and the run was 1.5 times faster. (Each is the fastest of three
-runs with nothing else of ours running. The ratio varies with the machine's load: in three earlier pairs a split step cost 1.5 to 2.3 explicit ones, and the run was 1.9 to 2.8 times faster.) In return the split step loses more energy ([above](#what-is-not-conserved)).
+runs with nothing else of ours running. The ratio varies with the machine's load: in three earlier pairs a split step cost 1.5 to 2.3 explicit ones, and the run was 1.9 to 2.8 times faster. These times are from before the second push of the winds, which adds 0 to 3 % in a slice.) In return the split step loses more energy ([above](#what-is-not-conserved)).
 
 **Wind with shear needs half the step.** With cells narrower than about 4 km and a wind that changes by 40 m/s or more over the depth, sound grows at the default step until the run blows up. Use `max_stable_dt(..., safety=.5)` there. [The page on the sub-steps](acoustic_substeps.md#3-the-longest-step) has the measurements.
 
@@ -262,7 +312,7 @@ runs with nothing else of ours running. The ratio varies with the machine's load
     1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n, 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
 
 The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
-along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.2 times the limit all three blow up. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
+along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.2 times the limit it grows in all three. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
 
 **More than 4 sub-steps gain nothing.** They shorten only the steps of sound. The advection is still held over a whole stage, and in a wind the longest step is then 2.8 in the units above, however many the sub-steps (*measured* in a model of one layer, [section 3](acoustic_substeps.md#3-the-longest-step) of the page on the
 sub-steps). *Conjecture* for the reason: near this step the shortest wave of sound goes round once per step, so the held advection pushes it in step with itself.
@@ -273,8 +323,8 @@ hour in a wind of 60 m/s. But it makes the error first order in time. When cells
 | step | T′ | u | w |
 |---|---|---|---|
 | explicit, 0.37 s | 0.0072 | 0.0134 | 0.0380 |
-| 4 sub-steps, 1.5 s | 0.0081 | 0.0148 | 0.0441 |
-| 4 sub-steps, 0.75 s | 0.0071 | 0.0137 | 0.0371 |
+| 4 sub-steps, 1.5 s | 0.0090 | 0.0149 | 0.0453 |
+| 4 sub-steps, 0.75 s | 0.0077 | 0.0137 | 0.0383 |
 
 With 10 and 20 layers the split step has no larger errors than the explicit one, at four times its length. **The margin with 40 layers is thin, and this is not settled:** the test asks for an error of u below 0.01375, and the split step gives 0.01374 at 0.75 s.
 
@@ -301,14 +351,14 @@ Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test
 
 | case | score | explicit | 4 sub-steps |
 |---|---|---|---|
-| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.084, 0.122, 0.258 (6 s) |
-| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.024, 0.047, 0.123 (3 s) |
-| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0071, 0.0137, 0.0371 (0.75 s) |
+| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.088, 0.122, 0.264 (6 s) |
+| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.026, 0.047, 0.127 (3 s) |
+| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0077, 0.0137, 0.0383 (0.75 s) |
 | air at rest over a 1000 m hill, 10 layers | largest false wind after 1 and 3 hours | 0.50, 0.54 m/s (1.3 s) | 0.50, 0.53 m/s (6 s) |
-| density current, 400 m | front after 900 s | 15 406 m (0.55 s) | 15 420 m (2.4 s) |
-| density current, 200 m | | 15 474 m (0.27 s) | 15 475 m (1.2 s) |
-| warm bubble, 250 m | largest w after 300 s | 8.738 m/s (0.35 s) | 8.743 m/s (1.5 s) |
-| bubble with prescribed rain, 250 m | largest w after 600 s | 21.82 m/s (0.35 s) | 21.81 m/s (1.5 s) |
+| density current, 400 m | front after 900 s | 15 406 m (0.55 s) | 15 408 m (2.4 s) |
+| density current, 200 m | | 15 474 m (0.27 s) | 15 474 m (1.2 s) |
+| warm bubble, 250 m | largest w after 300 s | 8.738 m/s (0.35 s) | 8.741 m/s (1.5 s) |
+| bubble with prescribed rain, 250 m | largest w after 600 s | 21.82 m/s (0.35 s) | 21.82 m/s (1.5 s) |
 
 - **Waves** under the lid are scored against a linear solution. With the explicit step the error of T′ falls 3.4 to 4.0 times per halving of the grid. Most of it with 10 layers is that the waves travel too slowly, by about (m Δz)²/12 for a vertical wavenumber m.
 - **Air at rest over the hill** moves more in the hydrostatic model: 0.82 and 0.65 m/s after 1 and 3 hours.

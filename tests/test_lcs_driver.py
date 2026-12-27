@@ -49,6 +49,14 @@ def test_two_modes_match_separate_runs():
             np.testing.assert_allclose(got_f, want_f, rtol=1e-13, atol=1e-13 * m.H)
 
 
+def test_tracers_are_refused():
+    """A mode's wind is only a part of the wind that carries a tracer."""
+    d = _domain()
+    s = _bump(d, MODE1)
+    with pytest.raises(ValueError, match="tracers"):
+        run_modes(d, [MODE1], [s._replace(tracers=s.h[None])], frame_interval=DAY, n_frames=1, backend="numpy")
+
+
 def test_frames_align():
     d = _domain()
     modes = [MODE1, MODE2]

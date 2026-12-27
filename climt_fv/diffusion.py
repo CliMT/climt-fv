@@ -1,6 +1,9 @@
 """Implicit mixing between the layers of a column, along axis 0, returning the fluxes that did it."""
 
+import numpy as np
+
 from climt_fv import tridiagonal
+from climt_fv._compiled import kernels, numpy_only, ready, single
 from climt_fv._xp import namespace
 
 
@@ -33,8 +36,11 @@ def column_diffusion(c, mass, conductance, flux, dt, first=(0., 0.), last=(0., 0
     layer beyond the centre, give that half layer's conductance as ``exchange``.
 
     ``mass`` must be positive and ``conductance`` and ``exchange`` not negative. NumPy and JAX arrays are accepted,
-    and the inputs are not changed.
+    and the inputs are not changed. With NumPy arrays of one or two dimensions and numba installed, a compiled kernel
+    does the same.
     """
+    if _fits(c, mass, conductance, flux, dt, *first, *last) and kernels() is not None:
+        return _compiled_step(c, mass, conductance, flux, dt, *first, *last)
     xp = namespace(c, mass, conductance, flux, dt, *first, *last)
     (first_exchange, first_target), (last_exchange, last_target) = first, last
     # one in the end layer, to add each end's terms there; with a single layer both ends are that layer
@@ -54,3 +60,32 @@ def column_diffusion(c, mass, conductance, flux, dt, first=(0., 0.), last=(0., 0
                              flux[1:-1] - conductance * (new[1:] - new[:-1]),
                              flux[-1:] - last_exchange * (last_target - new[-1:])])
     return new, fluxes
+
+
+def _fits(c, mass, conductance, flux, dt, *ends):
+    """Whether the kernel can take these arguments; the array code broadcasts the rest, or refuses it."""
+    if not numpy_only(c, mass, conductance, flux, dt, *ends) or np.ndim(c) not in (1, 2) or not single(dt):
+        return False
+    n, columns = c.shape[0], c.shape[1:]
+    if not (c.shape == np.shape(mass) and np.shape(conductance) == (n - 1, *columns)
+            and np.shape(flux) == (n + 1, *columns)):
+        return False
+    for end in ends:
+        if type(end) is not float and np.shape(end) not in ((), columns):
+            return False
+    return True
+
+
+def _compiled_step(c, mass, conductance, flux, dt, *ends):
+    shape, columns = c.shape, c.shape[1:]
+    if c.ndim == 1:
+        c, mass, conductance, flux = c[:, None], mass[:, None], conductance[:, None], flux[:, None]
+    n, ncol = c.shape
+    by_column = np.empty((4, ncol))
+    for row, end in zip(by_column, ends):
+        row[:] = end
+    new, fluxes = np.empty((n, ncol)), np.empty((n + 1, ncol))
+    kernels().diffuse(ncol)(
+        ready(c, (n, ncol)), ready(mass, (n, ncol)), ready(conductance, (n - 1, ncol)), ready(flux, (n + 1, ncol)),
+        float(dt), by_column, new, fluxes)
+    return new.reshape(shape), fluxes.reshape((n + 1, *columns))

@@ -6,7 +6,7 @@ jax.config.update("jax_enable_x64", True)
 sys.path.insert(0, "docs/superpowers/specs/evidence/2026-12-23-horizontal-grids")
 import measure
 from climt_fv.planet import Planet
-from climt_fv.shallow_water.sphere import SphereConfig, SphereState, energy, from_winds, max_stable_dt, step, winds
+from climt_fv.shallow_water.sphere import SphereConfig, energy, from_winds, max_stable_dt, step, winds
 n, seed, upwind = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])
 days = float(sys.argv[4]) if len(sys.argv) > 4 else 10.
 name = measure.PLANETS["HD 209458b"]; a, omega, c = name[:3]
@@ -19,7 +19,7 @@ xu, east, _ = measure.points(lat, lon - np.pi / config.columns)
 xv, _, north = measure.points(edges, lon)
 h = H * measure.thickness(x, name, seed, .02, True)
 state = from_winds(h, (measure.wind(xu, name, seed) * east).sum(-1), (measure.wind(xv, name, seed) * north).sum(-1), config, planet)
-state = SphereState(*(jnp.asarray(q) for q in state))
+state = jax.tree.map(jnp.asarray, state)
 dt = float(max_stable_dt(state, config, planet, safety=.35)); steps = int(np.ceil(6 * 3600 / dt)); dt = 6 * 3600 / steps
 
 @jax.jit

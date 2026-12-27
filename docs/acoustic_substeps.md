@@ -32,14 +32,15 @@ L holds, for the departures from y* (written with ″):
 The advection of the wind and of w is not in this list: it is held over the stage. So the mass that the fluxes of item 2 move does not take its momentum along, and over flat ground the momentum of the box changes a little over a step, although no net force acts. This is a property of the scheme;
 [the page on the box](dycore_box.md#what-is-not-conserved) says how large the change is.
 
-One sub-step takes the wind forward with the old pressure, then 2 to 4 with the new wind, then w and z together. With the share s = (1 + off-centring)/2 for the new values, w solves one symmetric tridiagonal system per column:
+One sub-step takes the wind forward by half its push with the old pressure, then 2 to 4 with that wind, then w and z together, and then the wind by the other half with the new pressure. The prototype pushed the wind once, at the start, with the old pressure; every
+number of the prototype below is for that order. The next paragraph but one says why the package changed it. With the share s = (1 + off-centring)/2 for the new values, w solves one symmetric tridiagonal system per column:
 
     m_k w_k + (s Δτ)² [ P_(k−1) (w_k − w_(k−1)) + P_k (w_k − w_(k+1)) ] = known,     P = (c_p/c_v) p/depth > 0
 
 Its diagonal always dominates, so it can be solved for any step and any layers.
 
 **The heat must be in the sub-steps.** In air at rest no term is slow, so a step must equal its sub-steps. In the first version it did not: sound grew by 2 to 4 e-foldings per hour (10 equal layers, cells of 1 km, step 6 s). The heat of the exchange between
-layers is linear in the wind even at rest, and it had been left in F(y*). With item 3 the step and its sub-steps agree, and the growth is gone. `check.py` tests this, and so does this block (the prototype needs JAX):
+layers is linear in the wind even at rest, and it had been left in F(y*). With item 3 the step and its sub-steps agree, and the growth is gone. (In the package, with half of the wind's push after, sound does not grow without the heat either, but a step at rest then differs from its sub-steps by 3×10⁻², against 2×10⁻⁹ with it.) `check.py` tests this, and so does this block (the prototype needs JAX):
 
 ```python
 import sys
@@ -58,6 +59,31 @@ four = np.linalg.matrix_power(sub_step, 4)
 assert np.abs(whole - four).max() < 1e-5 * np.abs(four).max()
 assert amplify.largest(whole, 6., 6)[0] < 1e-5               # e-foldings per hour
 ```
+
+**Why half before and half after.** Let E be the energy of the fast motion and C the rate at which the pressure works on the horizontal winds. A sub-step of length Δτ that pushes the winds once, with the old pressure, does not keep E but
+
+    E + (Δτ/2) C
+
+(for the linear terms, up to second order in Δτ). In dry flow that does no harm: C goes up and down with the waves, so E does too, and no trend is left. Condensation between two steps keeps E but warms the air, so C jumps and the sum with it. The sub-steps
+then keep the new sum. As C decays, its share (Δτ/2)·(jump of C) stays behind in E: a cloud that forms gains energy that nothing brings, in proportion to Δτ. *Measured* for a cloudy bubble at 200 m, this expression predicts +1.058 W/m² and the run gave +1.062 (at 400 m +0.426 and +0.389).
+
+Half the push before and half after makes the sub-step symmetric: without off-centring the same sub-step with −Δτ undoes it (`tests/test_dycore_acoustic.py`). The term of first order in Δτ is then gone, and with it the gain. *Measured* with `compare.py` in `docs/superpowers/specs/evidence/2026-12-26-symmetric-substep/`, old order against new:
+
+| | winds pushed once | half before, half after |
+|---|---|---|
+| cloudy bubble, 400 m, 6 min | +0.39 W/m² | −0.07 W/m² |
+| cloudy bubble, 200 m, 8 min | +1.06 W/m² | −0.02 W/m² |
+| bubble with prescribed rain, 250 m, 10 min, without off-centring | −0.14 W/m² | +0.01 W/m² |
+| the same with off-centring 0.1 | −0.23 W/m² | −0.07 W/m² |
+| change of the mean wind over flat ground, at the longest step ([table](dycore_box.md#what-is-not-conserved)) | 5×10⁻⁶ to 10⁻² m/s | 8 to 75 times smaller |
+| error of one step against explicit steps, when the step is halved, without off-centring | a quarter | an eighth |
+
+What is left of the energy error is mostly off-centring (section 5). With it, z and w keep the old order of accuracy.
+
+*What it costs.* The second push needs the pressure once more. *Measured* as processor time of a whole step, old and new taking turns on a busy laptop: 0 to 3 % more in a slice and 12 % on hexagons under JAX, 8 to 10 % in NumPy; a quarter of the pairs on hexagons cost 25 % or more.
+
+*What it does not improve.* The errors of the waves of section 4 rise by up to 8 % (T′) and 3 % (w): with 40 layers and steps of 0.75 s from 0.0071, 0.0137 and 0.0371 to 0.0077, 0.0137 and 0.0383, where the explicit step has 0.0072, 0.0134 and 0.0380. Probably the old error in time had cancelled a part of the error in space, since the old sub-steps scored better than the
+explicit step, to which both should tend; not tested. In the dry density current at 400 m without off-centring the energy changes by +13 J/m² in 900 s, where it was −1.4.
 
 ## 2. Does anything grow?
 
@@ -94,7 +120,7 @@ The columns are (off-centring, damping). At 100 km only damping without off-cent
 - *Centred advection.* With `centred2` in wind (10 equal layers, 1 km), gravity waves grow by 0.02 per hour at 20 m/s and 0.1 at 60 m/s with off-centring 0.1, and by 0.6 with 0.3. More off-centring is worse there. `upwind3`, the default, damps them.
 - *The extremely uneven grid* still fails, by 0.3 per hour at 250 m whatever the choice. The sub-steps do not cure it.
 
-**In the package** the same scan of whole steps gives the prototype's growth to three digits, at 0, 20 and 60 m/s (`tests/test_dycore_acoustic_stability.py`): at most 1.6×10⁻⁵ per hour on climt's layers, and nothing above round-off on 10 equal layers or with the top or the lowest of them split into 4.
+**In the package** the same scan of whole steps gave the prototype's growth to three digits while the package pushed the winds once, at 0, 20 and 60 m/s (`tests/test_dycore_acoustic_stability.py`): at most 1.6×10⁻⁵ per hour on climt's layers, and 0.9×10⁻⁵ with half before and half after, and nothing above round-off on 10 equal layers or with the top or the lowest of them split into 4.
 On the extremely uneven grid, at rest and with cells of 1 km, a whole step of 6 s grows by 0.10 per hour. The 0.19 of the first table is for sub-steps alone, at other lengths.
 
 ## 3. The longest step
@@ -118,19 +144,20 @@ c Δt/Δx at which no wave grows, for winds of 5, 20 and 60 m/s:
 The vertical is missing here, and the prototype ran no more than slices.
 
 **In the package** the limit has been tried in the full model and in three dimensions (`tests/test_dycore_acoustic_jax.py`). The air has 10 layers of equal mass at 288 K under a lid at 10 hPa, cells of 1 km, a wind of 20 m/s along x and, outside the slice, along y (on hexagons along two of the three directions), and noise of 10⁻⁶ m/s in it. The limit is
-(c + wind) Δt √(Σ 1/Δx²) = 2.8. *Measured,* the noise at the end over that at the start:
+(c + wind) Δt √(Σ 1/Δx²) = 2.8. *Measured,* the noise at the end over that at the start, with the winds pushed once → half before and half after:
 
 | step | steps | slice | squares | hexagons |
 |---|---|---|---|---|
-| the limit | 400 | 0.38 | 0.32 | 0.35 |
-| the limit | 2400 | 0.30 | 0.12 | 0.18 |
-| 1.1 × the limit | 1000 | 9.7 | 28 | 0.38 |
-| 1.2 × the limit | 1000 | blows up | blows up | blows up |
-| 1.5 × the limit | 50 | 430 | 3.1×10⁴ | 2.0×10³ |
+| the limit | 400 | 0.38 → 0.37 | 0.32 → 0.32 | 0.35 → 0.36 |
+| the limit | 2400 | 0.30 → 0.31 | 0.12 → 0.12 | 0.18 → 0.19 |
+| 1.1 × the limit | 1000 | 9.7 → 0.59 | 28 → 0.35 | 0.38 → 0.37 |
+| 1.2 × the limit | 1000 | blows up → 2.0×10³ | blows up → 8.3×10⁴ | blows up → 130 |
+| 1.5 × the limit | 50 | 430 → 1.0 | 3.1×10⁴ → 1.9 | 2.0×10³ → 1.4 |
+| 1.5 × the limit | 200 | blows up → 23 | blows up → 1.3×10³ | blows up → 34 |
 
-So the bound from one layer holds in the full model, with less than a tenth to spare: at 1.1 times the limit the noise already grows in the slice and on squares. The rows with 400 and 50 steps are tests; the others were run once. `max_stable_dt` takes 0.8 of the limit and adds a term for the exchange of mass between layers, which is 0 here.
+So the bound from one layer holds in the full model, now with a tenth to spare but not a fifth. Beyond it noise grows much more slowly than before, but it grows, and at 1.75 times the limit a run blows up within 50 steps, so the limit stays. The rows with 400 steps and with 200 are tests; the others were run once. `max_stable_dt` takes 0.8 of the limit and adds a term for the exchange of mass between layers, which is 0 here.
 
-*Other winds and numbers of sub-steps*, each run once. In the slice with the same 10 layers, no Fourier mode grows at the limit by more than 2×10⁻¹⁰ per step, with winds of 0, 20, 60 and 100 m/s and 2, 4, 8 and 12 sub-steps. In three dimensions, at 20 m/s and with 2 and 8 sub-steps, the noise falls
+*Other winds and numbers of sub-steps*, each run once, with the winds pushed once. In the slice with the same 10 layers, no Fourier mode grows at the limit by more than 2×10⁻¹⁰ per step, with winds of 0, 20, 60 and 100 m/s and 2, 4, 8 and 12 sub-steps. In three dimensions, at 20 m/s and with 2 and 8 sub-steps, the noise falls
 in 400 steps at the limit to 0.29 to 0.41 of what it was, on squares and on hexagons.
 
 **In wind with shear the limit is lower, and the package's default step is too long.** *Measured* with the same 10 layers, cells of 1 km, `upwind3`, 4 sub-steps, and a wind that changes evenly from 60 m/s in the top layer to −20 m/s in the lowest. The air itself is stable (the lowest Richardson number is 3.6),
@@ -174,11 +201,11 @@ show it. Do not take them as steps to use. "Energy lost" is not accounted for by
 
 Mass changes by round-off where there is no rain. A split step with 4 sub-steps costs 1.3 to 1.6 times an explicit one in the larger cases (hill, density current at 200 m).
 
-**In the package** the rows with 4 sub-steps come out the same, to one unit of the last digit shown (`tests/test_dycore_acoustic_gates.py`). The cost is less certain. For the density current at 200 m a split step cost 2.9 explicit ones (23 against 7.7 ms, the fastest of three runs of each with nothing else of ours running), and 1.5, 1.9 and 2.3 in three
+**In the package** the rows with 4 sub-steps came out the same, to one unit of the last digit shown, while it pushed the winds once. With half before and half after, [the page on the box](dycore_box.md#scores) has the scores (`tests/test_dycore_acoustic_gates.py`); the largest changes are a T′ error of 0.088 for 0.084 in the waves with 10 layers and a front 12 m further back at 400 m. The cost is less certain. For the density current at 200 m a split step cost 2.9 explicit ones (23 against 7.7 ms, the fastest of three runs of each with nothing else of ours running), and 1.5, 1.9 and 2.3 in three
 earlier pairs of runs. The whole run was 1.5 times faster in the first case and 1.9 to 2.8 times in the others. The ratio varies this much with the machine's load, so these times do not show whether a split step costs more in the package than in the prototype. The gain is large only where layers are much thinner than the cells are wide.
 
-**In the package, waves with 40 layers** and cells of 250 m, which the prototype's table lacks, show the price of a long step. At 1.5 s the errors of T′, u and w are 0.0081, 0.0148 and 0.0441, against 0.0072, 0.0134 and 0.0380 with the explicit step, and T′ falls by only 2.9 from 20 layers. Off-centring makes the error first order in time.
-When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0064, 0.0136 and 0.0373, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0071, 0.0137 and 0.0371. The test uses this step. Its bar for u is 0.01375 and the error 0.01374, so it passes with no margin, and this is not settled.
+**In the package, waves with 40 layers** and cells of 250 m, which the prototype's table lacks, show the price of a long step. At 1.5 s the errors of T′, u and w are 0.0090, 0.0149 and 0.0453, against 0.0072, 0.0134 and 0.0380 with the explicit step, and T′ falls by only 2.9 from 20 layers. Off-centring makes the error first order in time.
+When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0077, 0.0136 and 0.0408, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0077, 0.0137 and 0.0383. The test uses this step. Its bar for u is 0.01375 and the error 0.01374, so it passes with no margin, and this is not settled.
 
 **climt's 28 layers,** 16 cells, `upwind3`, from random noise in the wind:
 
@@ -201,11 +228,11 @@ The split step loses more energy than the explicit one. In the density current a
 so nearly all of it is the off-centring, and it falls with the step (178 J/m² at 1.2 s). It is motion that the implicit solve damps, and the model does not return it as heat, as it does for the advection's losses. In this violent case it is 0.35 W/m²; on climt's layers with
 noise of 1 m/s, 0.26 W/m² at 1 km (mean over 12 hours) and 8×10⁻⁴ W/m² at 10 km (mean over 5 days).
 
-With rain 81 of the 137 J/m² are lost without any off-centring. Probably the sources, held over a longer step, are the cause (`vertical_slice.md`); not tested.
+With rain 81 of the 137 J/m² were lost without any off-centring. That was the order of the sub-step (section 1) and not the sources held over a longer step, as this page once supposed: with half of the push before and half after, the same run changes by +5 J/m².
 
 Returning the loss as heat looks possible: the trapezoidal rule conserves the quadratic energy of the linear system, so the loss of a sub-step is a sum of squares per layer. Not tried.
 
-**In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. On climt's layers with cells of 10 km the loss is 356 J/m² in the first day, a mean of 0.004 W/m² over that day. That is about what the prototype lost in 5 days, which suggests that nearly all of it goes in the first day; the package was not run for longer. The package does not return the loss as heat, and whether it should is not decided.
+**In the package** the losses were the same while it pushed the winds once. With half before and half after they are 311 J/m² at 400 m (+13 J/m² without off-centring) and 175 J/m² at 200 m in the density current, and 41 J/m² with rain, 22 at half the step. On climt's layers with cells of 10 km the loss is 150 J/m² in the first day, a mean of 0.002 W/m², where it was 356; the package was not run for longer. The package does not return the loss as heat, and whether it should is not decided.
 
 **The violent start with nearly pure vapour** (`test_nearly_pure_vapour`, 600 s) has an energy error that was suspected to be sound. It is not: it comes from the condensation, which is held over a step. *Measured* over a ground at 305 K, the energy that the budget does not account for, W/m²:
 
@@ -228,7 +255,7 @@ Script: `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/violent.
   fraction was 0, against −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground without a limiter.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
 
-**An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 18 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a
+**An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). Its numbers are from before the winds were pushed half before and half after, which cuts the same change 8 to 75 times by itself. One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 18 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a
 slice with random differences between cells of 10 km, from 2.5×10⁻³ to 1.4×10⁻⁴ with cells of 2 km, from 1.5×10⁻³ to 7×10⁻⁵ on hexagons, and from 4.1×10⁻⁶ to 7×10⁻⁸ in the density current at 800 m. Whether it stays stable in wind with shear, what it does to the benchmarks and whether w needs the same term was not looked at.
 
 ## 7. For the package
@@ -253,4 +280,4 @@ From the root of the repository, with it and the folder of the code on `PYTHONPA
 | `box.py` | the benchmarks of section 4 |
 | `long.py` | the runs on climt's layers |
 
-`acoustic.py` is the step itself, `amplify.py` the matrices of the scans.
+`acoustic.py` is the step itself, `amplify.py` the matrices of the scans. The comparison of the two orders is `compare.py` in `docs/superpowers/specs/evidence/2026-12-26-symmetric-substep/`; its first lines list what it can measure.

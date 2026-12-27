@@ -70,9 +70,10 @@ def test_no_vapour_matches_dry_bit_for_bit(species):
                                   balanced_temperature(M, entropy, (), PRESSURE, PLANET))
 
 
-def test_more_than_two_water_species_are_refused():
-    with pytest.raises(ValueError, match="3 waters.*vapour, condensate"):
-        mixture(M, (M * Q, M * R_C, M * R_C), PLANET)
+def test_only_the_sum_of_the_condensates_counts():
+    parts = M * Q, .25 * M * R_C, .75 * M * R_C
+    for got, want in zip(mixture(M, parts, PLANET), mixture(M, (M * Q, M * R_C), PLANET)):
+        np.testing.assert_allclose(got, want, rtol=1e-15)
 
 
 def test_latent_heat_is_the_difference_of_enthalpies():

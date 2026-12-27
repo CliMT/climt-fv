@@ -14,7 +14,7 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv.shallow_water import cases  # noqa: E402
 from climt_fv.shallow_water.sphere import (  # noqa: E402
-    SphereState, energy, from_winds, max_stable_dt, run, total_angular_momentum, vorticity, winds)
+    energy, from_winds, max_stable_dt, run, total_angular_momentum, vorticity, winds)
 
 
 def _run(case, days):
@@ -23,9 +23,9 @@ def _run(case, days):
     # The winds of these cases grow by less than a fifth over the run.
     dt = max_stable_dt(case.state, *model, safety=.7)
     steps = int(np.ceil(days * cases.DAY / dt))
-    end = run(SphereState(*(jnp.asarray(q) for q in case.state)), *model, days * cases.DAY / steps, steps,
+    end = run(jax.tree.map(jnp.asarray, case.state), *model, days * cases.DAY / steps, steps,
               ground=case.ground).state
-    end = SphereState(*(np.asarray(q) for q in end))
+    end = jax.tree.map(np.asarray, end)
     (kinetic, potential), after = energy(case.state, *model, case.ground), energy(end, *model, case.ground)
     before, turning = (sum(total_angular_momentum(q, *model)) for q in (case.state, end))
     u, v = winds(case.state, *model)
@@ -79,6 +79,7 @@ def test_mountain_converges():
     print(first, second)
     assert first[1] < 1.1e-2
     assert second[1] < 3.7e-3 and second[2] < first[2]
+    assert first[1] / second[1] > 2.5                               # measured, 3.0
 
 
 def test_jet_stays_balanced():

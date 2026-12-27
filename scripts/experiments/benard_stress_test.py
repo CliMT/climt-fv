@@ -176,7 +176,7 @@ def stress(rung, scheme, limiter=None, hydrostatic=False, cells=24, start=0, qui
             if restarts == RESTARTS:
                 line["failed"] = str(error)
             steps *= 2
-    return {**line, "seconds": round(time.time() - started, 1), "commit": _commit()}
+    return {**line, "seconds": round(time.time() - started, 3), "commit": _commit()}
 
 
 def _commit():
@@ -256,7 +256,7 @@ def spin_up(rung, hydrostatic, quick, folder):
     arguments = json.loads(json.dumps({
         "rung": rung, "hydrostatic": hydrostatic, "cells": config.dycore.shape, "spacing": config.dycore.spacing,
         "scheme": "upwind3", "limiter": None, "entropy": False, "seconds": times.unit * times.spin_up,
-        "params": {name: float(value) for name, value in params._asdict().items() if name != "planet"}}))
+        "params": jax.tree.map(float, {**params._asdict(), "planet": None})}))
     paths, structure = jax.tree_util.tree_flatten_with_path(state)
     names = [jax.tree_util.keystr(path) for path, _ in paths]
     file = spin_up_path(rung, hydrostatic, quick, folder)
@@ -278,7 +278,7 @@ def spin_up(rung, hydrostatic, quick, folder):
         raise FloatingPointError(f"spin-up of {rung} failed after {restarts} restarts: {error}")
     spun = spun._replace(ledger=box.zero_ledger(config))
     about = {"commit": _commit(), "dt": times.unit / steps, "restarts": restarts,
-             "seconds": round(time.time() - started, 1)}
+             "seconds": round(time.time() - started, 3)}
     folder.mkdir(parents=True, exist_ok=True)
     half_written = file.with_name(f"{file.stem}.{os.getpid()}.tmp.npz")
     np.savez(half_written, arguments=json.dumps(arguments), about=json.dumps(about),
@@ -360,7 +360,7 @@ def box_stress(rung, scheme, limiter, hydrostatic, quick, folder):
     line = {"rung": rung, "scheme": scheme, "limiter": limiter, "hydrostatic": hydrostatic,
             "cells": list(config.dycore.shape), "quick": quick, "dt": times.unit / steps, "restarts": restarts,
             **({"failed": str(error)} if error else result)}
-    return {**line, "seconds": round(time.time() - started, 1), "commit": _commit(),
+    return {**line, "seconds": round(time.time() - started, 3), "commit": _commit(),
             "spin_up_seconds": about["seconds"], "spin_up_commit": about["commit"],
             "spin_up_restarts": about["restarts"], "spin_up_dt": about["dt"]}
 

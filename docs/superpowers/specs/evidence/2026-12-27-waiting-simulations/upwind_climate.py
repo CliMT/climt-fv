@@ -10,14 +10,14 @@ import time
 import numpy as np, jax, jax.numpy as jnp
 jax.config.update("jax_enable_x64", True)
 from climt_fv.shallow_water import cases
-from climt_fv.shallow_water.sphere import SphereState, energy, max_stable_dt, step, winds
+from climt_fv.shallow_water.sphere import energy, max_stable_dt, step, winds
 
 rows, upwind, days, out = int(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 tau = (float(sys.argv[5]) if len(sys.argv) > 5 else 10.) * cases.DAY
 SPIN = 100
 config, planet, _, state = cases.jet(rows, upwind=upwind)
-goal = SphereState(*(jnp.asarray(q) for q in cases.jet(rows, bump=0.).state))
-state = SphereState(*(jnp.asarray(q) for q in state))
+goal = jax.tree.map(jnp.asarray, cases.jet(rows, bump=0.).state)
+state = jax.tree.map(jnp.asarray, state)
 steps = int(np.ceil(cases.DAY / (.8 * max_stable_dt(state, config, planet)))); dt = cases.DAY / steps
 lat = config.latitudes
 area = jnp.asarray(planet.radius**2 * np.cos(lat)[:, None] * np.pi / rows * 2 * np.pi / config.columns)
@@ -44,7 +44,7 @@ def rough(q):
 def day(s):
     def one(s, _):
         new, flux = step(s, config, planet, dt)
-        pulled = SphereState(*(q + dt / tau * (g - q) for q, g in zip(new, goal)))
+        pulled = jax.tree.map(lambda q, g: q + dt / tau * (g - q), new, goal)
         return pulled, (flux.removed.sum(), s.h.min())
     s, (lost, low) = jax.lax.scan(one, s, None, length=steps)
     u, v = winds(s, config, planet)

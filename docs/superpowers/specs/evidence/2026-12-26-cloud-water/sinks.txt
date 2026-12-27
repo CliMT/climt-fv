@@ -1,0 +1,3 @@
+half   lowest cloud -6.9e-11 g/kg; taken 2.70, left 0.03 kg/m2
+none   lowest cloud -2.1e-08 g/kg; taken 0.00, left 2.35 kg/m2
+rates  lowest cloud -2.3e-08 g/kg; taken 2.23, left 0.42 kg/m2

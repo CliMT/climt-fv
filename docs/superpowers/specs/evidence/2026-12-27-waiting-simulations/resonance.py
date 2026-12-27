@@ -6,8 +6,9 @@ From the root of the repository. The setting of shear.py (words top, bottom, row
 and share=0.4,0.5,...: the steps to try, as shares of the limit of max_stable_dt (safety 1). The step is differentiated about the wind, one cell
 and field at a time; the flow is the same in every column, so a Fourier transform splits the result into one small matrix per wave. Its largest
 eigenvalue is the growth per step. Prints, per step, the fastest growth per hour in e-foldings, its wave (waves along x, along y in the box) and
-the angle through which that eigenvalue and the wave's sound, 2 c sqrt(sin2 / dx2 + sin2 / dy2) dt, turn per step, in units of pi.
-With the explicit step (n=0) ignore rates of a few per hour near an angle of 0: they jump with the step, and runs from noise (shear.py) do not grow."""
+the angle through which that eigenvalue and the wave's sound on the lattice (on squares 2 c sqrt(sin2 / dx2 + sin2 / dy2) dt) turn per step, in units of pi.
+cross (m/s) is a uniform wind along y. With cross=0 nothing flows through the faces along y; there the upwinded face value has no derivative, and
+jax.jvp takes that of the mean of both sides, without damping. So check a slow growth with cross=1: runs from noise (shear.py) may not grow."""
 import sys
 import jax
 jax.config.update("jax_enable_x64", True)
@@ -23,7 +24,7 @@ from climt_fv.planet import Planet
 PLANET = Planet.earth()
 
 
-def scan(top="60", bottom="-20", rows="24", columns="24", nz="10", lattice="squares", scheme="upwind3", dx="1000", n="4", off=".1",
+def scan(top="60", bottom="-20", rows="24", columns="24", nz="10", lattice="squares", scheme="upwind3", dx="1000", n="4", off=".1", cross="0",
          share=".3,.4,.5,.6,.7,.8,.9,1"):
     shape = (int(nz), int(rows), int(columns))
     config = DycoreConfig(shape, float(dx), lattice, n_acoustic=int(n) or None, off_centring=float(off), scalar_scheme=scheme, momentum_scheme=scheme)
@@ -34,8 +35,8 @@ def scan(top="60", bottom="-20", rows="24", columns="24", nz="10", lattice="squa
     entropy = mass * sigma(288., middle, mass, (), PLANET)
     z = balanced_heights(mass, entropy, (), 0., PLANET, column)
     u = zero + np.linspace(float(top), float(bottom), shape[0])[:, None, None]
-    winds = (u, zero, zero) if lattice == "squares" else (u, .5 * u, -.5 * u)
-    base = jax.tree.map(jnp.asarray, DycoreState(winds[:len(config.geometry.shifts)], mass, entropy, (), z, zero))
+    winds = tuple(a * u + b * float(cross) for a, b in config.geometry.normals)
+    base = jax.tree.map(jnp.asarray, DycoreState(winds, mass, entropy, (), z, zero))
     limit = float(max_stable_dt(base, config, PLANET, safety=1., column=column))
     # Scales that make the fields alike: wind, share of mass, share of entropy, height in units of c / g, w.
     layers, directions = shape[0], len(base.wind)
@@ -66,7 +67,9 @@ def scan(top="60", bottom="-20", rows="24", columns="24", nz="10", lattice="squa
         size = abs(values).max(-1)
         ky, kx = np.unravel_index(size.argmax(), size.shape)
         value = values[ky, kx][abs(values[ky, kx]).argmax()]
-        turn = 2 * 340.2 * np.sqrt(np.sin(np.pi * kx / shape[2])**2 + np.sin(np.pi * ky / shape[1])**2) / float(dx) * dt / np.pi
+        cells = config.geometry
+        waves = sum(np.sin(np.pi * (kx * along / shape[2] + ky * up / shape[1]))**2 for up, along in cells.shifts)
+        turn = 2 * 340.2 * np.sqrt(waves * cells.per_area / cells.distance) * dt / np.pi
         grows = np.log(size.max()) / dt * 3600
         many = int((np.log(size) / dt * 3600 > .1).sum())
         print(f"  {part:>4s} x limit, {dt:6.3f} s: {grows:+9.4f} per hour; wave ({kx}, {ky if ky <= shape[1] // 2 else ky - shape[1]}), turns {np.angle(value) / np.pi:+.2f} pi, "
