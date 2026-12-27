@@ -10,7 +10,7 @@ yet; the rule says where the code goes when it is. The climt adapter follows
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
-core:     _xp   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   tridiagonal   diffusion   air_column   tracers
+core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   tridiagonal   diffusion   air_column   tracers
 ```
 
 - Imports point down only: core never imports a models module or an app; a models module never imports an app.
