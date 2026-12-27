@@ -72,6 +72,15 @@ def each(function, tracers, *more):
     return namespace(*out).stack(out)
 
 
+def without_rounding(after, before):
+    """``after`` with 0 where it is below 0 by no more than 1e-14 of ``before``, what the cell held before the step.
+
+    A sink that takes all of a tracer leaves rounding of either sign, and a run that keeps its tracers at or above 0
+    must be able to start from what is left. A sink that took more than there was still shows."""
+    xp = namespace(after, before)
+    return xp.where((after < 0) & (after >= -1e-14 * xp.abs(before)), 0., after)
+
+
 def finite(tracers):
     """Whether every value of every tracer is finite."""
     if none(tracers):
