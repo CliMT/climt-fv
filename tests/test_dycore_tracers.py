@@ -195,13 +195,24 @@ def test_the_totals_change_by_what_arrives(name):
 
 @pytest.mark.parametrize("name", ("slice", "hexagons-sub-steps"))
 def test_a_sink_may_take_all_that_a_cell_held(name):
-    model, config, column, dt = box(name)
-    dt = 2.**np.floor(np.log2(dt))          # so that dt x (amount / dt) is the amount, without rounding
+    """dt x (amount / dt) is the amount but for rounding, of either sign; a run must go on from what is left."""
+    model, config, column, longest = box(name)
+    config = replace(config, tracer_positive=True)
     state = promises.with_tracers(model, promises.ratios(model))
-    sink = S.Sources.zero(state)._replace(tracers=-state.tracers / dt)
+    for dt in longest * np.linspace(.5, 1, 10):
+        sink = S.Sources.zero(state)._replace(tracers=-state.tracers / dt)
+        end, _ = step(state, config, PLANET, column, dt, sink)
+        assert end.tracers.min() >= 0
+        np.testing.assert_allclose(end.tracers.sum(axis=(1, 2, 3)), 0, atol=1e-12 * state.tracers.sum())
+    run(end, config, PLANET, column, dt, 1)
+
+
+def test_a_sink_that_takes_more_than_there_was_is_seen():
+    model, config, column, dt = box("slice")
+    state = promises.with_tracers(model, promises.ratios(model))
+    sink = S.Sources.zero(state)._replace(tracers=-(1 + 1e-9) * state.tracers / dt)
     end, _ = step(state, replace(config, tracer_positive=True), PLANET, column, dt, sink)
-    assert end.tracers.min() >= 0
-    np.testing.assert_allclose(end.tracers.sum(axis=(1, 2, 3)), 0, atol=1e-12 * state.tracers.sum())
+    assert end.tracers.min() < 0
 
 
 @every_box

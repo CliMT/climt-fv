@@ -141,7 +141,8 @@ def step(state, config, planet, column, dt, sources=None):
         if config.tracer_positive and len(tracers):
             room = tracers / length + namespace(brought).minimum(brought, 0)
         rates = tracer_rates(stage[1], stage[0].mass, moved.across, mass_source, brought, config, column, room)
-        return new[0], passive.each(lambda amount, rate: amount + length * rate, tracers, rates)
+        after = passive.each(lambda amount, rate: amount + length * rate, tracers, rates)
+        return new[0], after if room is None else passive.without_rounding(after, tracers)
 
     split = {} if config.n_acoustic is None else {"fast_step": fast_step, "n_substeps": config.n_acoustic}
     (air, tracers_after), moved = ws_rk3((air, tracers), rhs, dt, after_stage=move_tracers, **split)
