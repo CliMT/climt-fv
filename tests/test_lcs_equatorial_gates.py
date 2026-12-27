@@ -84,6 +84,7 @@ def ekman_errors(t, F, lat_v, v, lat_max=25.0, start_days=0.0, mode=MODE1):
     return np.array(out)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_x_uniform_equatorial_jet():
