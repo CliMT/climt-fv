@@ -65,20 +65,22 @@ def potential_vorticity(state, p, g, phys=None):
 
     h_q is ``h_at_q`` (mean of the existing cells around a corner) and ζ is
     ``corner_vorticity`` with the wall rule of ``p.walls``."""
-    xp = namespace(state.u, state.v, state.h)
+    H = resolve_phys(p, phys).H
+    xp = namespace(state.u, state.v, state.h, H)
     if p.nonlinear:
         zeta = corner_vorticity(state.u, state.v, p, g)
         return (xp.asarray(g.f_q) + zeta) / h_at_q(state.h, p)
     nyv, nxu = state.v.shape[-2], state.u.shape[-1]
-    return xp.broadcast_to(xp.asarray(g.f_q) / resolve_phys(p, phys).H, (nyv, nxu))
+    return xp.broadcast_to(xp.asarray(g.f_q) / H, (nyv, nxu))
 
 
 def bernoulli(state, p, phys=None):
     """B at centres: g′h + ½(avg_x(u²) + avg_y(v²)) nonlinear, g′h linear.
 
     Sadourny's (1975, p. 682) H = P + ½(avg_x(u²) + avg_y(v²)), P = g′h."""
-    namespace(state.u, state.v, state.h)  # the float64 check, on the linear path too
-    B = resolve_phys(p, phys).gprime * state.h
+    gprime = resolve_phys(p, phys).gprime
+    namespace(state.u, state.v, state.h, gprime)  # the float64 check, on the linear path too
+    B = gprime * state.h
     if not p.nonlinear:
         return B
     return B + cgrid.kinetic_energy(state.u, state.v, _cgrid_metrics(p))

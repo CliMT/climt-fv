@@ -108,3 +108,11 @@ def test_snapshot_hook_no_saves():
     s = _random_state(p)
     res = run(s, p, max_stable_dt(p), 3, save_every=5, snapshot=lambda st: st.h[:, 0])
     assert res.snapshots.shape == (0, p.ny)
+
+
+@pytest.mark.parametrize("name, value", [("H", -5.0), ("gprime", 0.0), ("r", -1e-6), ("A", -1.0), ("gamma_h", -1e-9),
+                                         ("H", float("nan")), ("r", float("nan"))])
+def test_run_refuses_what_the_params_refuse(name, value):
+    p = SWParams(nx=8, ny=8)
+    with pytest.raises(ValueError, match=f"phys.{name}"):
+        run(_random_state(p), p, 100.0, 2, phys=p.phys()._replace(**{name: value}))

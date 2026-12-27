@@ -180,3 +180,23 @@ def test_book_sponge_west_warning():
     assert east.regime_warnings(MODE1) == []
     smooth = Domain(40.0, 100.0, -10.0, 20.0, 0.25, "equatorial", open_west=True, sponge="smooth")
     assert smooth.regime_warnings(MODE1) == []
+
+
+def test_a_basin_without_open_sides_needs_no_sponge_width():
+    """L_d (20°) must be a whole number of cells only where there is a sponge."""
+    d = Domain(0.0, 30.0, 0.0, 9.0, 3.0, "beta")
+    assert (d.nx, d.ny) == (10, 3) and d.crop_c == (slice(0, 3), slice(0, 10))
+    with pytest.raises(ValueError, match="sponge width"):
+        Domain(0.0, 30.0, 0.0, 9.0, 3.0, "beta", open_east=True)
+
+
+def test_a_patch_across_the_seam_of_a_cyclic_basin():
+    """It blows on both sides of the seam, and does not lie outside, wherever its longitude is counted from."""
+    d = Domain(0.0, 360.0, -10.0, 10.0, 1.0, "equatorial", periodic_x=True)
+    east, west = (geometry(d.params(MODE1, winds=(d.wind("x", lon_m=lon, dlon=20.0),))).tau_terms[0][1][0]
+                  for lon in (358.0, -2.0))
+    np.testing.assert_allclose(east, west, atol=1e-14)
+    np.testing.assert_allclose(east[[354, 358, 2]], [0.15 * 0.5 * (1 + math.cos(0.4 * math.pi)), 0.15,
+                                                     0.15 * 0.5 * (1 + math.cos(0.4 * math.pi))])
+    outside = [m for m in d.regime_warnings(MODE1, winds=(d.wind("x", lon_m=-15.0, dlon=20.0),)) if "outside" in m]
+    assert outside == []

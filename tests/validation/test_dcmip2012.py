@@ -33,8 +33,7 @@ def ours(bar, out) -> float:
     if bar.quantity in NAMES:
         q, height = out["fields"][0.5], 0.5 * (out["z"][1:] + out["z"][:-1])
         near = np.argsort(np.abs(height - 4900.0), kind="stable")[:5]
-        area = np.broadcast_to(out["grid"].cell_measure, q["q1"][near].shape).ravel()
-        return mixing_diagnostics(q["q1"][near], q["q2"][near], area, chi_bounds=(0, 1),
+        return mixing_diagnostics(q["q1"][near], q["q2"][near], out["grid"].cell_measure, chi_bounds=(0, 1),
                                   xi_bounds=(0.1, 0.9))[NAMES.index(bar.quantity)]
     tracer, norm = bar.quantity.split("_")
     q, q0 = out["fields"][1.0], out["initial"]

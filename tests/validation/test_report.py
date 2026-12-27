@@ -29,6 +29,12 @@ def test_the_days_of_the_chemistry_test_are_kept_apart():
     assert "| linf | 12 d | 1.25 | – | 0 |" in build_report(records)
 
 
+def test_a_run_in_three_dimensions_shows_its_vertical_courant_number():
+    record = {"bar": asdict(load_bars(suite="2")[0]), "ours": 0.0, "verdict": "pass",
+              "cmax": {"x": 1.0, "y": 0.4, "z": 0.75}, "steps": 1, "wall_s": 1.0}
+    assert "| 1.00, 0.40, 0.75 |" in build_report([record]) and "| 2.00, 0.80 |" in build_report(_records())
+
+
 def test_a_repeated_run_replaces_the_earlier_one():
     records = _records()
     again = dict(records[0], ours=0.0, verdict="pass")

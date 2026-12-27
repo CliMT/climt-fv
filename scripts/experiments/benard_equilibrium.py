@@ -18,8 +18,8 @@ hydrostatic or not, --columns, --levels, --block and the options of the scheme m
 loses the block that is running.
 
 Options of the scheme: --water-limiter monotone keeps vapour and rain from falling below zero, which the entropy
-budget needs; --n-acoustic 4 takes acoustic sub-steps, without hydrostatic balance only; --longest-step 4 caps the
-step at 4 s, because condensation overshoots in longer ones.
+budget needs; --n-acoustic 4 takes acoustic sub-steps, without hydrostatic balance only; --longest-step 2 caps the
+step at 2 s, to see what a shorter one changes.
 
 The step is chosen at the start of a block from ``box.max_stable_dt``, so that a run in parts is the run in one, bit
 for bit. A block that fails is tried again with half the step, at most three times; then the run exits and keeps the
