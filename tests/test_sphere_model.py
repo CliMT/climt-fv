@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from climt_fv.filters import polar_filter
 from climt_fv.shallow_water import cases
 from climt_fv.shallow_water.sphere import (
     SphereConfig, energy, from_winds, max_stable_dt, potential_enstrophy, run, step, tendency, total_angular_momentum,
@@ -35,8 +36,10 @@ def test_budgets(upwind, columns):
     def u_mean(q):
         return .5 * (q + np.roll(q, 1, -1))
 
-    # Pressure times the difference of h sums to 0 along a row; what is left is the push on the ground.
-    ground_push = -PLANET.g0 * u_mean(state.h) * (ground - np.roll(ground, 1, -1)) * config.columns / (2 * np.pi)
+    # Pressure times the difference of h sums to 0 along a row; what is left is the push on the ground, by the filtered
+    # depth.
+    depth = polar_filter(u_mean(state.h), config.grid, lat_cut=config.lat_cut)
+    ground_push = -PLANET.g0 * depth * (ground - np.roll(ground, 1, -1)) * config.columns / (2 * np.pi)
     assert closure(area * rates.angular_momentum, -area * ground_push) < 1e-13
 
     a = R * (u + PLANET.omega * R)
@@ -45,6 +48,19 @@ def test_budgets(upwind, columns):
              .25 * v**2 * (area[1:] * rates.h[1:] + area[:-1] * rates.h[:-1]),
              area * PLANET.g0 * (state.h + ground) * rates.h)
     assert closure(*parts, flux.removed) < 1e-13
+
+
+def test_short_waves_of_the_depth_do_not_move_beside_a_pole():
+    """The filter holds the flux of the depth, not only the winds: in a uniform wind along a row a short wave of the
+    depth changes the depth by sigma of ``filters.polar_filter`` times what it would without the filter (issue 33)."""
+    config = SphereConfig(36, 72)
+    wave = np.cos(2 * np.pi * 30 * np.arange(72) / 72)
+    h = 1000. * (1 + .1 * wave) * np.ones((36, 1))
+    _, flux = tendency(from_winds(h, 20. * np.ones((36, 72)), np.zeros((35, 72)), config, PLANET), config, PLANET)
+    share = abs(np.fft.rfft(flux.x)[:, 30] / np.fft.rfft(flux.x)[:, 0])
+    alone = .1 * np.cos(np.pi * 30 / 72) / 2                      # of the means of h between neighbours
+    sigma = np.cos(config.latitudes) / (np.cos(config.lat_cut) * np.sin(np.pi * 30 / 72))
+    np.testing.assert_allclose(share, alone * np.minimum(1, sigma), rtol=1e-10)
 
 
 def test_diagnostics_of_rigid_rotation():
