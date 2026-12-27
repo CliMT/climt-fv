@@ -145,7 +145,7 @@ def _mms_errors(nonlinear, walls, pv_scheme, ns=(16, 32, 64), T=2 * DAY, square_
         nsteps = n0 * 2**m
         out = run(exact(0.0), p, T / nsteps, nsteps, forcing=forcing).state
         ref = exact(T)
-        diffs = [np.asarray(a) - b for a, b in zip(out, ref)]
+        diffs = [np.asarray(a) - b for a, b in zip(out[:3], ref[:3])]
         emax.append([np.max(np.abs(d)) for d in diffs])
         erms.append([np.sqrt(np.mean(d**2)) for d in diffs])
     return np.array(emax), np.array(erms)

@@ -51,7 +51,7 @@ def book_frame(domain: Domain, mode: Mode):
     H = mode.H
 
     def frame(state):
-        u, v, h = state
+        u, v, h = state.u, state.v, state.h
         xp = namespace(u, v, h)
         p = (h[domain.crop_c] - H) * scale
         return {"p": p.astype(xp.float32), "d": (p / G).astype(xp.float32),
@@ -149,7 +149,10 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
         dt = frame_interval / k
         rest = rest_state(p, phys=phys)
         if s0 is not None:
-            for name, a, b in zip(SWState._fields, s0, rest):
+            if len(s0) > 3 and len(s0[3]) > 0:
+                raise ValueError("the initial states of run_modes may not hold tracers: a mode's wind is only a part "
+                                 "of the wind, and a tracer moves with the sum over all modes")
+            for name, a, b in zip(SWState._fields[:3], s0, rest):
                 if np.shape(a) != np.shape(b):
                     raise ValueError(
                         f"initial state field {name} has shape {np.shape(a)}, but this domain's "

@@ -17,7 +17,8 @@ Imports point down only: apps use models and core, models use core.
 - **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
   latitude-longitude grids; `climt_fv.angular_momentum`, advection on the sphere with exact angular momentum;
   `climt_fv.filters`, the polar Fourier filter.
-- **Apps**: `climt_fv.shallow_water`, rotating shallow water, and `climt_fv.lcs`, built on it.
+- **Apps**: `climt_fv.shallow_water`, rotating shallow water with any number of passive tracers, and `climt_fv.lcs`,
+  built on it.
   `climt_fv.shallow_water.sphere` is shallow water on the whole sphere ([its page](docs/shallow_water_sphere.md)).
   `climt_fv.benard` is
   Boussinesq convection between two plates and, in its module `box`, compressible convection over a slab, whose vapour and
@@ -38,7 +39,7 @@ Imports point down only: apps use models and core, models use core.
 From GitHub, pinned to a release tag (valid once the repository is public):
 
 ```bash
-pip install "git+https://github.com/CliMT/climt-fv@v0.2.0"
+pip install "git+https://github.com/CliMT/climt-fv@v0.3.0"
 ```
 
 Or from a clone (a PyPI release comes later):

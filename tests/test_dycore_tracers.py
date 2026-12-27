@@ -195,13 +195,24 @@ def test_the_totals_change_by_what_arrives(name):
 
 @pytest.mark.parametrize("name", ("slice", "hexagons-sub-steps"))
 def test_a_sink_may_take_all_that_a_cell_held(name):
-    model, config, column, dt = box(name)
-    dt = 2.**np.floor(np.log2(dt))          # so that dt x (amount / dt) is the amount, without rounding
+    """dt x (amount / dt) is the amount but for rounding, of either sign; a run must go on from what is left."""
+    model, config, column, longest = box(name)
+    config = replace(config, tracer_positive=True)
     state = promises.with_tracers(model, promises.ratios(model))
-    sink = S.Sources.zero(state)._replace(tracers=-state.tracers / dt)
+    for dt in longest * np.linspace(.5, 1, 10):
+        sink = S.Sources.zero(state)._replace(tracers=-state.tracers / dt)
+        end, _ = step(state, config, PLANET, column, dt, sink)
+        assert end.tracers.min() >= 0
+        np.testing.assert_allclose(end.tracers.sum(axis=(1, 2, 3)), 0, atol=1e-12 * state.tracers.sum())
+    run(end, config, PLANET, column, dt, 1)
+
+
+def test_a_sink_that_takes_more_than_there_was_is_seen():
+    model, config, column, dt = box("slice")
+    state = promises.with_tracers(model, promises.ratios(model))
+    sink = S.Sources.zero(state)._replace(tracers=-(1 + 1e-9) * state.tracers / dt)
     end, _ = step(state, replace(config, tracer_positive=True), PLANET, column, dt, sink)
-    assert end.tracers.min() >= 0
-    np.testing.assert_allclose(end.tracers.sum(axis=(1, 2, 3)), 0, atol=1e-12 * state.tracers.sum())
+    assert end.tracers.min() < 0
 
 
 @every_box
@@ -226,6 +237,28 @@ def test_sources_with_and_without_tracers_add_up():
     np.testing.assert_array_equal(S.add(none._replace(tracers=both), none._replace(tracers=both)).tracers, 2 * both)
     mixed = S.add(none._replace(tracers=(1., field)), none._replace(tracers=both)).tracers
     np.testing.assert_array_equal(np.stack(mixed), np.stack([1 + field, 3 * field]))
+
+
+@pytest.mark.parametrize("name", ["slice", "hexagons-sub-steps"])
+def test_no_tracers_come_back_as_the_kind_that_was_given(name):
+    """A JAX scan over step needs it: an empty array is another structure than ()."""
+    model, config, column, dt = box(name)
+    for nothing in ((), np.zeros((0, *config.shape))):
+        state = model.state._replace(tracers=nothing)
+        for after in (step(state, config, PLANET, column, dt)[0], tendency(state, config, PLANET, column)[0]):
+            assert after.tracers is nothing
+
+
+@pytest.mark.parametrize("n", [2, 9], ids=["other_length", "as_many_as_columns"])
+def test_one_rate_per_tracer_adds_to_a_field_per_tracer(n):
+    model, config, _, _ = box("slice")
+    none, shape = S.Sources.zero(model.state), config.shape
+    rates, fields = np.arange(1., n + 1), np.random.default_rng(0).uniform(-1, 1, (n, *shape))
+    wanted = np.stack([rate + field for rate, field in zip(rates, fields)])
+    for first, second in ((rates, fields), (fields, rates)):
+        summed = S.add(none._replace(tracers=first), none._replace(tracers=second)).tracers
+        np.testing.assert_array_equal(summed, wanted)
+    np.testing.assert_array_equal(S.add(none._replace(tracers=rates), none._replace(tracers=rates)).tracers, 2 * rates)
 
 
 def test_sources_that_do_not_fit_the_tracers_are_refused():

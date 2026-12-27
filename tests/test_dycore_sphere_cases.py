@@ -47,13 +47,18 @@ def test_mixing_keeps_angular_momentum_and_only_drag_takes_it():
     np.testing.assert_allclose(sp.mix_wind(np.ones((5, 3)), mixing, wind).sum(0), wind.sum(0), atol=1e-14)
 
 
-def test_simple_physics_needs_vapour_and_leaves_condensate_alone():
+def test_simple_physics_needs_vapour_and_mixes_condensate():
     config, planet, column, state = cases.tropical_cyclone(12, 10)
     with pytest.raises(ValueError, match="needs vapour"):
         sp.forcing()(state._replace(water=()), 600., config, planet, column)
-    state = state._replace(water=(state.water[0], 1e-3 * state.mass))
+    share = np.where(np.arange(config.levels) == config.levels - 1, 1e-3, 0.)[:, None, None]    # at the ground only
+    state = state._replace(v=state.v + 20., water=(state.water[0], share * state.mass))
     new = sp.forcing()(state, 600., config, planet, column)
-    np.testing.assert_array_equal(new.water[1], state.water[1])
+    np.testing.assert_allclose(new.water[1].sum(0), state.water[1].sum(0), rtol=1e-14)
+    lowest, next_up = (new.water[1] / new.mass)[-1], (new.water[1] / new.mass)[-2]
+    assert lowest.max() < .995e-3 and next_up.min() > 1e-6 and new.water[1].min() >= 0
+    even = sp.forcing()(state._replace(water=(state.water[0], 1e-3 * state.mass)), 600., config, planet, column)
+    np.testing.assert_allclose(even.water[1], 1e-3 * state.mass, rtol=1e-13)
     np.testing.assert_array_equal(new.mass, state.mass)
     assert (new.water[0] != state.water[0]).any()
 

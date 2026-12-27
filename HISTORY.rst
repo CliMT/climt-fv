@@ -19,6 +19,16 @@ Unreleased
   depend on them. ``benard.physics.saturated``, ``cases.moist_bubble`` (Bryan
   and Fritsch 2002) and ``cases.equivalent_temperature``. New page
   ``docs/cloudy_box.md``.
+* **Changed** — the physics of cloud and rain is an argument of the compressible
+  Bénard box, ``climt_fv.benard.Cloud``: functions that return amounts and
+  speeds, given as ``BoxConfig.cloud``. They get the whole ``BoxParams``, whose
+  new field ``cloud`` is for parameters of their own. **"Full" air now needs
+  one:** ``BoxConfig(kind="full", cloud=earth_rain.EARTH)`` gives the rain of
+  0.3.0, and the ready-made cases take it by default. ``fall_speed``,
+  ``evaporation_rate`` and their fitted constants moved from
+  ``climt_fv.benard.physics`` to the new ``climt_fv.benard.earth_rain``.
+* **Added** — ``climt_fv.driver.run(health_takes_inputs=True)``, for a health
+  check that needs the parameters and the configuration of the run.
 * **Added** — ``cases.compressible_box`` takes ``planet`` and ``t_rad``, so that
   the box can hold another atmosphere, such as methane over Titan. Without them it
   is on Earth, as before.
@@ -33,6 +43,39 @@ Unreleased
   with more than one; ``sources.conversion`` turns one water into another;
   ``thermo.per_water``. Runs with up to two waters give the same results as
   before, bit for bit.
+* **Added** — ``climt_fv.latlon_transport``: ``face_x``, ``face_y`` and
+  ``no_more_than``, the faces of a scalar on a latitude-longitude grid with flow
+  across the poles, and the bound that lets no cell lose more than it holds.
+  They were private in ``climt_fv.dycore.sphere``. The gradient of the bound is
+  now finite where hardly anything is left.
+* **Changed** — ``climt_fv.dycore.cases.simple_physics.forcing`` mixes a
+  condensate through the boundary layer, as it does vapour, but without a flux
+  at the ground; before, it passed it on unmixed. New: ``mix_amount`` and
+  ``Mixing.heat``.
+* **Added** — any number of passive tracers in ``climt_fv.dycore.sphere`` and
+  ``climt_fv.shallow_water.sphere``: the state's last field ``tracers``, the
+  options ``tracer_limiter`` ("monotone") and ``tracer_positive`` (False),
+  ``Totals.tracers`` and ``shallow_water.sphere.tracer_totals``, and
+  ``scalar_scheme`` for shallow water. ``simple_physics.forcing`` mixes them
+  through the boundary layer. ``climt_fv.latlon_transport`` also has
+  ``SCHEMES``, ``LIMITERS`` and ``COURANT``, the longest stable Courant number
+  of each scheme. Without tracers all results stay as they were.
+* **Added** — passive tracers in the planar shallow-water model: the last field
+  ``SWState.tracers``, amounts per area (n, ny, nx), empty by default, and
+  ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.
+  Damped water has the concentration of its cell, so damping changes the total
+  of a tracer; ``forcing`` may bring tracers, a scalar or a field for each.
+  **Unpacking a state into three names,** ``u, v, h = state``, **now
+  fails:** read ``state.u``, ``state.v`` and ``state.h``. A loop over all
+  fields now also meets ``tracers``. ``lcs.run_modes``
+  refuses tracers, because a mode's wind is only a part of the wind.
+* **Added** — passive tracers in the Boussinesq box: the last field
+  ``BoussinesqState.tracers``, concentrations (n, nz, ny, nx), empty by
+  default, and ``BoussinesqConfig.tracer_limiter`` and ``tracer_positive``.
+  They diffuse as heat does and do not pass through the plates. **Unpacking a
+  state into six names now fails:** read its fields by name.
+* **Added** — ``climt_fv.positivity.renormalise_outflow(sink=...)``, a loss
+  inside the cells that shares the cut.
 * **Added** — passive tracers in ``climt_fv.dycore``, any number of them, with
   and without acoustic sub-steps: ``DycoreState.tracers`` (amounts per area in
   one array, by default none), ``Sources.tracers``, ``Totals.tracers``,
@@ -47,11 +90,22 @@ Unreleased
 * **Added** — ``after_stage`` of ``climt_fv.integrate.ws_rk3``: a function that
   runs at the end of each stage, with the stage's flux and length, and may
   change its result. Without it nothing changes.
+* **Added** — ``climt_fv.tracers.without_rounding``, which takes for 0 what a sink
+  of a whole tracer leaves below 0 by rounding.
 * **Added** — ``climt_fv.dycore.motion.no_more_than``, which cuts the flows of a
   tracer so that no cell loses more than it may, on squares and hexagons.
+
+0.3.0
+-----
+
+* **Added** — ``climt_fv.column_diffusion`` (in ``climt_fv.diffusion``), one
+  implicit step of diffusion along the first axis for every column, with NumPy
+  or JAX arrays. It returns the new values and the fluxes through every
+  interface, so that each layer's change is the difference of two of them.
+  Each end may exchange implicitly with a target value.
 * **Added** — ``climt_fv.tracers``, what the models need to carry any number of
   passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
-  and ``check_options``.
+  and ``check_options``. No model carries tracers yet.
 * **Added** — ``climt_fv.dycore.config.level_value(tapered_ends=True)``, which
   keeps the slope of the layers beside the lid and the ground only as far as
   the profile goes on beside them, and ``tracer_levels``, which does so under
@@ -336,21 +390,14 @@ Unreleased
   plates, where they are unstable with conduction and viscosity.
 * **Added** — ``climt_fv.benard.physics``, the processes in the air of the
   compressible Bénard box: ``BoxParams``, ``air_planet``,
-  ``saturation_pressure``, ``saturation`` and ``in_air``, which gives the
-  sources of radiation, condensation, evaporating and falling rain.
-* **Added** — ``climt_fv.benard.Cloud``, the physics of cloud and rain as an
-  argument of the compressible Bénard box: functions that return amounts and
-  speeds, given as ``BoxConfig.cloud``. They get the whole ``BoxParams``, whose
-  field ``cloud`` is for parameters of their own. "Full" air needs one.
-  ``climt_fv.benard.earth_rain`` has rain on Earth, which the cases take by
-  default: ``EARTH``, ``rates``, ``fall_speed`` and ``evaporation_rate``, with
-  the fitted constants ``FALL_SPEED``, ``FALL_CONTENT``, ``FALL_DENSITY``, ``MIN_CONTENT``,
+  ``saturation_pressure``, ``saturation``, the rain's ``fall_speed`` and
+  ``evaporation_rate``, and ``in_air``, which gives the sources of radiation,
+  condensation, evaporating and falling rain. Its fitted constants are
+  ``FALL_SPEED``, ``FALL_CONTENT``, ``FALL_DENSITY``, ``MIN_CONTENT``,
   ``EVAPORATION``, ``EVAPORATION_CONTENT``, ``EVAPORATION_DENSITY``,
   ``DROP_LATENT_HEAT``, ``DROP_CONDUCTIVITY``, ``FULLER``,
   ``FULLER_EXPONENT``, ``FULLER_VOLUMES``, ``FULLER_MOLAR_MASSES`` and
   ``FULLER_PRESSURE``.
-* **Added** — ``climt_fv.driver.run(health_takes_inputs=True)``, for a health
-  check that needs the parameters and the configuration of the run.
 * **Added** — the ground below ``climt_fv.benard.physics``: ``Slab`` with
   ``slab_at`` and ``slab_temperature``, and ``physics``, which adds sensible
   heat, friction and evaporation over a slab, a fixed ground or (dry air only)

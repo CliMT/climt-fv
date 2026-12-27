@@ -11,9 +11,9 @@ coefficients, in flux form: mixing keeps each column's angular momentum, and onl
 from typing import Any, NamedTuple
 
 from ... import angular_momentum as am
-from ... import tridiagonal
+from ... import tracers
 from ..._xp import namespace
-from ..config import with_ends
+from ...diffusion import column_diffusion
 from ..sphere import air, rows_of, winds
 from ..thermo import sigma
 
@@ -34,13 +34,13 @@ class SimplePhysics(NamedTuple):
 class Mixing(NamedTuple):
     exchange: Any   # dt x conductance between the layers for momentum, kg/m2, on the nz - 1 interfaces
     drag: Any       # dt x C_d |v| / height of the lowest layer's middle
+    heat: Any = None    # as ``exchange``, for heat, vapour and all that the air carries
 
 
 def _solve(mass, exchange, x):
     """x after an implicit step of mixing: mass (x' - x) = differences of exchange x differences of x'."""
-    ends = with_ends(exchange)
-    above, below = ends[:-1], ends[1:]
-    return tridiagonal.solve(-above, mass + above + below, -below, mass * x)
+    nothing = namespace(mass, exchange, x).zeros((x.shape[0] + 1, *x.shape[1:]))
+    return column_diffusion(x, mass, exchange, nothing, 1.)[0]
 
 
 def _surface_saturation(p_s, sea, eps):
@@ -51,7 +51,7 @@ def _surface_saturation(p_s, sea, eps):
 
 
 def columns(speed, T, q, p, p_i, dt, planet, physics):
-    """(T, q, :class:`Mixing` for the winds, rain in kg/m2/s) after ``dt`` seconds; level 0 at the top. ``speed`` is
+    """(T, q, :class:`Mixing`, rain in kg/m2/s) after ``dt`` seconds; level 0 at the top. ``speed`` is
     that of the wind in the lowest layer."""
     xp = namespace(speed, T, q, p, p_i, *planet, *physics)
     eps, g, cp, gas, latent = planet.r_dry / planet.r_vap, planet.g0, planet.cp_dry, planet.r_dry, physics.latent
@@ -74,9 +74,10 @@ def columns(speed, T, q, p, p_i, dt, planet, physics):
     density = inner / (gas * .5 * (T[1:] + T[:-1]))
     exchange = dt * g * density**2 * decay * speed * height / (p[1:] - p[:-1])
     exner = (p / 1e5)**(gas / cp)
-    T = exner * _solve(dp / g, physics.c_heat * exchange, T / exner)
-    q = _solve(dp / g, physics.c_heat * exchange, q)
-    return T, q, Mixing(c_drag * exchange, c_drag * speed * dt / height), rain
+    heat = physics.c_heat * exchange
+    T = exner * _solve(dp / g, heat, T / exner)
+    q = _solve(dp / g, heat, q)
+    return T, q, Mixing(c_drag * exchange, c_drag * speed * dt / height, heat), rain
 
 
 def mix_wind(mass, mixing, wind):
@@ -86,10 +87,18 @@ def mix_wind(mass, mixing, wind):
     return _solve(mass, mixing.exchange, wind)
 
 
+def mix_amount(mass, mixing, amount):
+    """The mixing of an ``amount`` per area that the air carries, such as condensate. Nothing crosses the ground, so
+    each column keeps its amount; what has the same share of the mass in all layers stays as it is."""
+    return mass * _solve(mass, mixing.heat, amount / mass)
+
+
 def forcing(physics=SimplePhysics()):
     """The physics as ``climt_fv.dycore.sphere.run`` takes it. Make it once per run: a new function compiles anew.
 
-    It works on the first of the state's waters, the vapour, and raises ValueError if there is none. The planet of its
+    It works on the first of the state's waters, the vapour, and raises ValueError if there is none. A
+    condensate is only mixed: it neither rains nor evaporates, and its heat capacity goes with it. Tracers are mixed in
+    the same way. The planet of its
     thermodynamics is ``cases.sphere.CYCLONE_PLANET``."""
 
     def apply(state, dt, config, planet, column):
@@ -104,8 +113,9 @@ def forcing(physics=SimplePhysics()):
         m_u, m_v = am.u_mass(state.mass), am.v_mass(state.mass)
         u = mix_wind(m_u, Mixing(*(am.u_mass(c) for c in mixing)), u)
         v = mix_wind(m_v, Mixing(*(am.v_mass(c) for c in mixing)), v)
-        water = (state.mass * q, *state.water[1:])
-        return state._replace(angular_momentum=m_u * R * (u + planet.omega * R), v=v, water=water,
+        water = (state.mass * q, *(mix_amount(state.mass, mixing, w) for w in state.water[1:]))
+        mixed = tracers.each(lambda amount: mix_amount(state.mass, mixing, amount), state.tracers)
+        return state._replace(angular_momentum=m_u * R * (u + planet.omega * R), v=v, water=water, tracers=mixed,
                               entropy=state.mass * sigma(T, at.p, state.mass, water, planet))
 
     return apply
