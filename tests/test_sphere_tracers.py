@@ -186,3 +186,23 @@ def test_shallow_water_carries_a_smooth_tracer_to_the_right_place(over_the_poles
     coarse, fine = (carried_round(rows, over_the_poles, limiter, scheme) for rows in (16, 32))
     assert at_least < coarse / fine < at_most
     assert fine < (.07 if scheme == "upwind1" else .005)
+
+
+def test_a_run_goes_on_from_where_a_forcing_took_all_of_a_tracer():
+    """What a sink leaves of it is rounding, of either sign, and a run that keeps its tracers positive starts there."""
+    config, state, column = dycore_sphere_helpers.random_state(6, 8, 12, water=1, wind=5.)
+    config = dataclasses.replace(config, tracer_positive=True)
+    dt = float(hydrostatic.max_stable_dt(state, config, PLANET, column))
+    state = state._replace(tracers=np.random.default_rng(3).random((3, *state.mass.shape)) * state.mass)
+
+    def run(state, share, steps=2):
+        """``steps`` steps, after each of which a sink takes ``share`` of every tracer."""
+        def sink(state, dt, *_):
+            return state._replace(tracers=state.tracers - dt * (share * state.tracers / dt))
+        return hydrostatic.run(state, config, PLANET, column, dt, steps, forcing=sink).state
+
+    end = run(state, 1.)
+    assert end.tracers.min() >= 0 and end.tracers.max() < 1e-9
+    run(end, 1.)
+    with pytest.raises(ValueError, match="tracer_positive"):         # a sink that takes more than there is still shows
+        run(run(state, 1 + 1e-9, steps=1), 0.)

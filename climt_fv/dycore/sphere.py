@@ -412,7 +412,12 @@ def _step(state, t, dt, traced, static):
     config, forcing = static
     planet, column = traced
     new, report = step(state, config, planet, column, dt)
-    return (new if forcing is None else forcing(new, dt, config, planet, column)), report
+    if forcing is None:
+        return new, report
+    forced = forcing(new, dt, config, planet, column)
+    if config.tracer_positive and not tracers.none(new.tracers):    # so that a run can start from here again
+        forced = forced._replace(tracers=tracers.without_rounding(forced.tracers, new.tracers))
+    return forced, report
 
 
 def _health(xp, state):
@@ -440,7 +445,8 @@ def _guard(n, dt, healthy, tracers_finite):
 def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=None, check_every=200, snapshot=None):
     """Advance ``state`` by ``nsteps`` steps of ``dt`` seconds; returns ``climt_fv.driver.RunResult``.
 
-    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. A NumPy state runs a
+    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. With
+    ``config.tracer_positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state runs a
     Python loop, a JAX state a jitted scan with ``config`` and ``forcing`` static (compared by identity: a function made
     anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after steps save_every,
     2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of the last step.
