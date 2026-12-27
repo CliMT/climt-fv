@@ -1,0 +1,1 @@
+36 cells, viscosity's limit 1.60 of sound's, stages: 0.4: +0.0000 (36.0 cells, turn 0.00), 0.6: +0.0000 (2.1 cells, turn 0.00), 0.8: +0.0000 (2.1 cells, turn 0.00), 1: +0.0000 (4.0 cells, turn 0.00)

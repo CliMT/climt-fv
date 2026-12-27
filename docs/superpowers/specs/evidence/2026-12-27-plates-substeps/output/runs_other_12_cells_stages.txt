@@ -1,0 +1,3 @@
+12 cells, stages, 0.40 of the limit, dt 0.3989 s: runs 600 s, largest |w| 10.672 m/s
+12 cells, stages, 0.60 of the limit, dt 0.5984 s: runs 600 s, largest |w| 10.671 m/s
+12 cells, stages, 0.80 of the limit, dt 0.7978 s: runs 600 s, largest |w| 10.673 m/s

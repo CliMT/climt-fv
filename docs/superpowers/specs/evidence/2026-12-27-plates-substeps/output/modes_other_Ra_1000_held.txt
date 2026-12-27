@@ -1,0 +1,1 @@
+Ra 1000, viscosity's limit 0.76 of sound's, held: 0.2: +0.0000 (2.0 cells, turn 0.00), 0.3: -0.0010, 0.4: +0.0378 (2.2 cells, turn 3.14), 0.5: +0.1168 (2.0 cells, turn 2.20), 0.6: +0.1305 (2.0 cells, turn 1.83), 0.8: +0.1415 (2.0 cells, turn 1.69), 1: +0.1065 (3.4 cells, turn 1.72)

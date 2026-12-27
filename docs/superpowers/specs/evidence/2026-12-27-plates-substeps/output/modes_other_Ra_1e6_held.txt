@@ -1,0 +1,1 @@
+Ra 1e6, viscosity's limit 24.03 of sound's, held: 0.2: -0.0001, 0.3: +0.0000 (inf cells, turn 0.00), 0.4: -0.0002, 0.5: +0.0000, 0.6: +0.0000 (inf cells, turn 0.00), 0.8: -0.0000, 1: -0.0007

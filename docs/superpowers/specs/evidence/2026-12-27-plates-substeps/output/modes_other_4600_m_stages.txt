@@ -1,0 +1,1 @@
+4600 m, viscosity's limit 1.23 of sound's, stages: 0.4: +0.0000 (inf cells, turn 0.00), 0.6: -0.0014, 0.8: +0.0000 (4.8 cells, turn 0.00), 1: +0.0000
