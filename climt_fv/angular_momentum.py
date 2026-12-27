@@ -196,9 +196,9 @@ def _advect_a(mass, u, F, G, omega, rows, upwind):
     return rate, .5 * (turning + _east(turning)), removed
 
 
-def _advect_v(v, F, G, upwind):
+def _advect_v(mass, v, F, G, upwind):
     """(rate of mass_v v, force on v times -dy per unit mass that the kinetic energy still needs, energy removed)."""
-    xp = namespace(v, F, G)
+    xp = namespace(mass, v, F, G)
     F_v, G_v = _mean(F), _mean(G)                       # through the west faces and the centres of the v-cells
     step_x, step_y = v - _west(v), with_zeros(_diff(v))
     across_x, across_y = F_v * step_x, G_v * step_y
@@ -213,13 +213,14 @@ def _advect_v(v, F, G, upwind):
 
     half = with_zeros(.5 * v**2)
     left = _diff(_mean(half)) - _mean(with_zeros(_diff(half[..., 1:-1, :])))
-    # Next to a pole ``left`` would push steady flow over it. The same work is spread around the pole like v.
-    G_1, v_1 = _ends(G[..., 1:-1, :]), _ends(v)
-    size = xp.sum(G_1 * v_1, axis=-1, keepdims=True)
-    # Not above 0 in air at rest, or where mass and wind alternate from cell to cell so strongly that the filtered wind
-    # carries mass against the wind: then no force is added. The derivative of the ratio squares ``size``.
-    some = size > _LEAST_SIZE
-    ring = xp.where(some, v_1 * xp.sum(G_1 * _ends(left), axis=-1, keepdims=True) / xp.where(some, size, 1.), 0.)
+    # Next to a pole ``left`` would push steady flow over it. The same work is spread around the pole like the wind that
+    # carries the mass, G over mass: then ``size`` is a sum of squares, and the force is never larger than the winds
+    # allow. Spread like v, it would divide by 0 where the filtered wind carries mass against v.
+    G_1 = _ends(G[..., 1:-1, :])
+    carrying = G_1 / _ends(v_mass(mass))
+    size = xp.sum(G_1 * carrying, axis=-1, keepdims=True)
+    some = size > _LEAST_SIZE                           # not in air at rest; the derivative of the ratio squares it
+    ring = xp.where(some, carrying * xp.sum(G_1 * _ends(left), axis=-1, keepdims=True) / xp.where(some, size, 1.), 0.)
     return rate, xp.concatenate([ring[..., :1, :], left[..., 1:-1, :], ring[..., 1:, :]], axis=-2), removed
 
 
@@ -232,5 +233,5 @@ def advect(mass, u, v, F, G, omega, rows, upwind):
     At fixed ``mass`` and its fluxes the sum of ``angular_momentum`` is 0 to round-off, and the kinetic energy lost is
     the sum of ``removed``. That sum is positive near the grid scale; in single cells ``removed`` has either sign."""
     a_rate, turning, removed_u = _advect_a(mass, u, F, G, omega, rows, upwind)
-    v_rate, left, removed_v = _advect_v(v, F, G, upwind)
+    v_rate, left, removed_v = _advect_v(mass, v, F, G, upwind)
     return Advection(a_rate, v_rate, v_mass(mass) * (turning - left) / rows.dy, removed_u + removed_v)
