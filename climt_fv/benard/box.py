@@ -22,8 +22,8 @@ from climt_fv import tracers as passive
 from climt_fv._xp import tree_map
 from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
 from climt_fv.benard.entropy import total as total_entropy
-from climt_fv.benard.physics import (_KINDS, _SURFACES, Cloud, Slab, _balanced, _check_cloud, _check_waters, _fall_rate,
-                                     air_planet, physics, saturated)
+from climt_fv.benard.physics import (_KINDS, _SURFACES, Cloud, Slab, _balanced, _check_cloud, _check_waters,
+                                     _excess_decay, _fall_rate, air_planet, physics, saturated)
 from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
 # Rate x dt of the fastest mode of conduction or viscosity, held over a step, must not exceed this.
@@ -63,6 +63,8 @@ class BoxConfig:
         if self.surface == "plates" and self.dycore.n_acoustic is not None:
             raise ValueError(f"n_acoustic={self.dycore.n_acoustic} is not for surface=\"plates\", where acoustic "
                              "sub-steps are unstable with conduction and viscosity; use n_acoustic=None")
+        if not isinstance(self.entropy, (bool, np.bool_)):
+            raise ValueError(f"entropy must be True or False, got {self.entropy!r}")
         if self.entropy and _KINDS[self.kind].dilute:
             raise ValueError('entropy=True is not for kind="dilute", whose entropy budget is not closed; use "dry" or '
                              '"full" or "cloudy", or entropy=False')
@@ -128,19 +130,24 @@ def _check(state, config):
     _check_ledger(state.ledger.entropy, config)
 
 
-def _check_plates(config, params):
-    """Raise ValueError naming the first parameter of the plates, if there are any, that is not > 0. Under ``jax.jit`` a
-    parameter has no value to compare, and is let through."""
-    if config.surface != "plates":
-        return
-    for name in ("viscosity", "prandtl", "t_lid"):
+def _check_params(config, params):
+    """Raise ValueError naming the first parameter in use that is out of its range. Under ``jax.jit`` a parameter has no
+    value to compare, and is let through."""
+    air, plates = _KINDS[config.kind], config.surface == "plates"
+    where = ' with surface="plates"' if plates else ""
+    positive = [*(("viscosity", "prandtl", "t_lid") if plates else ()), *(("e_ref",) if air.waters else ()),
+                *(("slab_heat",) if config.surface == "slab" else ())]
+    times = ["tau_rad", *(("tau",) if air.lags else ())]        # without end, the process is only absent
+    for name in positive + times + ([] if plates else ["exchange"]):
         value = getattr(params, name)
         try:
-            valid = bool(value > 0)
+            valid = bool(value >= 0 if name == "exchange" else value > 0) and (name in times or bool(value < np.inf))
         except TypeError:
             continue
         if not valid:
-            raise ValueError(f'{name} must be > 0 with surface="plates", got {_number(value)}')
+            finite = "" if name in times else "finite and "
+            raise ValueError(f"{name} must be {finite}{'>=' if name == 'exchange' else '>'} 0{where}, got "
+                             f"{_number(value)}")
 
 
 def _to_saturation(state, config, params, column):
@@ -185,9 +192,11 @@ def _limits(air, config, params, column):
               dycore.max_stable_dt(air, config.dycore, air_planet(config.kind, params.planet), safety=1.,
                                    column=column)}
     if _KINDS[config.kind].lags:
-        limits["tau, the condensation time"] = params.tau
+        faster = xp.max(_excess_decay(air, config.kind, config.dycore.hydrostatic, params))
+        limits["tau, the condensation time, over what its heat does to saturation"] = params.tau / faster
     if _KINDS[config.kind].rains:
         rate = _fall_rate(air, config.kind, config.cloud, params)
+        xp = namespace(rate)                # ``params.cloud`` may be traced where all else is NumPy
         limits["depth over fall speed of the rain"] = xp.where(rate > 0, 1 / xp.where(rate > 0, rate, 1.), np.inf)
     if config.surface == "plates":
         depth = air.z[:-1] - air.z[1:]
@@ -208,21 +217,27 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
     """``safety`` times the smallest of the limits on ``dt`` (s), at ``state``:
 
     - that of sound, ``dycore.max_stable_dt``;
-    - where vapour condenses within it ("dilute", "full"), the time ``tau``;
+    - where vapour condenses within ``tau`` ("dilute", "full"), the time in which the vapour above saturation is gone.
+      It is several times shorter than ``tau``, because condensation warms the air and so raises saturation: about
+      tau/4 in hydrostatic and tau/5 in other air at 298 K. Longer steps condense too much;
     - with rain that falls ("full", "cloudy"), the time it takes to fall through a layer;
     - between plates, 2 / (4 nu max(1, c/prandtl) (sum 1/dx2 + 1/dz2)) of conduction and viscosity, nu the largest
       ``viscosity`` over density and c = cp/cv of dry air without hydrostatic balance, 1 with it.
 
-    A hydrostatic run is taken at balanced heights. An estimate, not a guarantee. Under JAX the result may be a tracer.
+    A hydrostatic run is taken at balanced heights and "cloudy" air at saturation, as ``run`` starts it. An estimate,
+    not a guarantee. Under JAX the result may be a tracer.
 
     The 2 is the limit of a forward Euler step, not that of RK3, because conduction and viscosity are held over the
     step; c is there because heat from a source warms air of fixed volume (cp/cv as fast) without hydrostatic balance.
 
-    Between plates raises ValueError unless ``viscosity``, ``prandtl`` and ``t_lid`` are > 0.
+    Raises ValueError unless the parameters in use are in their range: finite and > 0 ``viscosity``, ``prandtl`` and
+    ``t_lid`` between plates, ``slab_heat`` with a slab and ``e_ref`` with water; > 0 ``tau_rad`` and, where it is used,
+    ``tau``; finite and >= 0 ``exchange``, but between plates.
     """
     _check(state, config)
-    _check_plates(config, params)
+    _check_params(config, params)
     air = _balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column)
+    air = _to_saturation(state._replace(air=air), config, params, column).air
     limits = list(_limits(air, config, params, column).values())
     xp = namespace(*limits)
     return safety * xp.min(xp.stack([xp.asarray(limit) for limit in limits]))
@@ -279,22 +294,23 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     in ``params``, ``column`` or ``dt`` share the compiled code.
 
     ``jax.vmap`` of ``run`` over states or ``dt`` fails with a TracerBoolConversionError, because the checks before the
-    first step need values. So does ``vmap`` over the parameters that a limit on ``dt`` depends on: ``tau`` in "dilute"
-    and "full" air; between plates ``viscosity`` and ``prandtl``; of ``cloud`` those of the fall speed; and of
-    ``planet`` those of the sound speed (gas constants, heat capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic
-    run, ``g0`` and the column's ``p_top``. ``vmap`` over :func:`step` works for all of them.
+    first step need values. So does ``vmap`` over the parameters that a limit on ``dt`` depends on: ``tau``, ``e_ref``
+    and ``planet.latent_ref`` in "dilute" and "full" air; all that ``cloud.condense`` takes in "cloudy" air; between
+    plates ``viscosity`` and ``prandtl``; of ``cloud`` those of the fall speed; and of ``planet`` those of the sound
+    speed (gas constants, heat capacities, ``t_ref``, ``p_ref``) and, in a hydrostatic run, ``g0`` and the column's
+    ``p_top``. ``vmap`` over :func:`step` works for all of them.
 
     The tracers of ``state.air`` are first made one float64 array (n, nz, ny, nx).
 
     Raises ValueError before stepping for a state that is not of ``config``, for a tracer that is negative with
-    ``config.dycore.tracer_positive``, between plates unless ``viscosity``,
-    ``prandtl`` and ``t_lid`` are > 0, unless 0 < ``dt``, or for a ``dt`` above a limit of
+    ``config.dycore.tracer_positive``, for a parameter out of the range that ``max_stable_dt`` gives, unless 0 <
+    ``dt``, or for a ``dt`` above a limit of
     ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every ``check_every``
     steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer in a step.
     """
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config)
-    _check_plates(config, params)
+    _check_params(config, params)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
     carried = passive.prepared(state.air.tracers, config.dycore.shape, positive=config.dycore.tracer_positive)
