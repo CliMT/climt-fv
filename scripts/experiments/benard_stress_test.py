@@ -123,8 +123,9 @@ def measure(config, params, state, steps, spin_up, average, last):
     halves.append(advance(halves[0].state, average // 2, steps, save_every=steps))
     middle, end = (half.state for half in halves)
     on_the_way = jax.tree.map(lambda *a: jax.numpy.concatenate(a), *(half.snapshots for half in halves))
-    rates, parts = jax.jit(lambda states: (tendency(states, config, params).ledger, loss_by_direction(states, config)))(
-        on_the_way)
+    # One snapshot after the other: all at once they would need 22 GB on 64 levels.
+    rates, parts = jax.lax.map(lambda state: (tendency(state, config, params).ledger, loss_by_direction(state, config)),
+                               on_the_way)
     gap = float(abs(sum(parts) - rates.scheme_loss).max() / rates.friction.max())
     if gap > 1e-12:
         raise RuntimeError(f"the losses by direction miss the loss to the scheme by {gap:.1e} of friction")
