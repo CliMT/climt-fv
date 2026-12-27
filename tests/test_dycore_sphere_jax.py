@@ -21,7 +21,9 @@ def _to_jax(state):
     return jax.tree.map(jnp.asarray, state)
 
 
-@pytest.mark.parametrize("options", [dict(), dict(limiter="colella_sekora"), dict(upwind=0., limiter=None)], ids=str)
+@pytest.mark.parametrize("options", [dict(), dict(limiter="colella_sekora"), dict(upwind=0., limiter=None),
+                                     dict(polar_filter="fluxes"), dict(polar_filter="fluxes", limiter="monotone")],
+                         ids=str)
 def test_tendency_and_longest_step_are_numpys(options):
     config, state, column = random_state(water=2, **options)
     room = tuple(w / 2e4 for w in state.water)
@@ -88,9 +90,10 @@ def test_gradient_by_a_warm_patch():
     assert abs(slope) > 0 and slope == pytest.approx(difference, rel=1e-5)
 
 
-def test_gradients_at_rest_by_every_input():
+@pytest.mark.parametrize("polar_filter", ["winds", "fluxes"])
+def test_gradients_at_rest_by_every_input(polar_filter):
     """At rest the sum around a pole is 0/0; the gradients by state, planet and column stay finite."""
-    config, planet, column, state = cases.held_suarez(8, 4)
+    config, planet, column, state = cases.held_suarez(8, 4, polar_filter=polar_filter)
     zero = np.zeros(config.shape)
 
     def size(T, planet, column):

@@ -22,6 +22,7 @@ import jax.numpy as jnp  # noqa: E402
 from climt_fv.dycore.cases import simple_physics  # noqa: E402
 from climt_fv.dycore.cases import sphere as cases  # noqa: E402
 from climt_fv.dycore.sphere import max_stable_dt, run, totals, winds  # noqa: E402
+from tests.dycore_sphere_helpers import over_the_poles  # noqa: E402
 
 
 @functools.lru_cache(maxsize=None)
@@ -108,6 +109,34 @@ def test_baroclinic_wave():
     drift /= 4 * np.pi * planet.radius**2 * 10 * cases.DAY
     print(f"energy {drift:+.0e} W/m2, mass {float(last.mass / first.mass - 1):+.0e}")
     assert abs(drift) < .01 and abs(last.mass / first.mass - 1) < 1e-12
+
+
+def test_the_wave_hardly_notices_which_polar_filter_there_is():
+    """The storms are far from the poles. The prototype at 96 rows: the same least pressure on day 10 to 0.01 hPa."""
+    p = []
+    for name in ("winds", "fluxes"):
+        case = cases.baroclinic_wave(48, moist=True, polar_filter=name)
+        config, planet, column, state = case
+        daily, end = _days(case, 10, _surface_pressure(case), dt=480.)
+        p.append(daily)
+        first, last = [totals(q, config, planet, column) for q in (state, end)]
+        drift = float(last.kinetic + last.rest - first.kinetic - first.rest)
+        drift /= 4 * np.pi * planet.radius**2 * 10 * cases.DAY
+        print(f"{name}: lowest on day 10 {daily[-1].min():.2f} hPa, energy {drift:+.0e} W/m2")
+        assert abs(drift) < .01 and float(jnp.min(end.water[0])) >= 0
+    apart = [_rms(a - b, config.latitudes) for a, b in zip(*p)]
+    print("rms difference on days 1 to 10, hPa:", np.round(apart, 3))
+    assert max(apart) < .1 and abs(p[0][-1].min() - p[1][-1].min()) < .2
+
+
+def test_a_day_of_fast_wind_over_the_poles_at_the_longest_step():
+    """60 m/s on 96 rows, where the winds' filter allows 115 s (the prototype's fastest eigenvalue)."""
+    config, planet, column, state = case = over_the_poles(96, 60., polar_filter="fluxes")
+    dt = float(max_stable_dt(state, config, planet, column, safety=1.))
+    (u, v), _ = _days(case, 1, lambda state: winds(state, config, planet), dt=dt)
+    change = [abs(a[-1] - b).max() for a, b in zip((u, v), winds(state, config, planet))]
+    print(f"steps of {dt:.0f} s; largest change of u and v in a day: {np.round(change, 2)} m/s")
+    assert dt > 270 and max(change) < 2
 
 
 # ------------------------------------------------------------------ Held and Suarez

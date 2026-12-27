@@ -75,3 +75,21 @@ def test_a_cell_below_zero_gives_nothing():
     x, y, down = flows()
     a, _, _ = lt.no_more_than(np.full(x.shape, -1.), x, y, down)
     assert not (a * x).any()
+
+
+def test_mending_fills_the_cells_below_zero_from_their_row():
+    left = np.random.default_rng(3).standard_normal((4, ROWS, COLUMNS)) + .8
+    left[:, 5] = abs(left[:, 5])                        # a row that needs nothing
+    left[:, 7] -= 3.                                    # and one that has less than nothing in all
+    left[0, 9] = 0.
+    flow = lt.mending(left)
+    after = left + flow - np.roll(flow, -1, -1)
+    np.testing.assert_allclose(after.sum(-1), left.sum(-1), atol=1e-12)
+    assert not flow[:, 5].any() and not flow[0, 9].any()
+    assert (after[:, 7] < 1e-12).all()
+    rest = np.delete(np.arange(ROWS), 7)
+    assert left[:, rest].min() < -1 and after[:, rest].min() > -1e-13
+    # what is taken is in proportion to what is there
+    gave = left[0, 3] > 0
+    share = after[0, 3][gave] / left[0, 3][gave]
+    np.testing.assert_allclose(share, share[0], rtol=1e-11)

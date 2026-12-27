@@ -67,3 +67,19 @@ def no_more_than(room, x, y, down=None):
     factors = (xp.where(x > 0, xp.roll(share, 1, -1), share),
                xp.where(y > 0, xp.concatenate([pole, share], axis=-2), xp.concatenate([share, pole], axis=-2)))
     return factors if down is None else (*factors, xp.where(down > 0, share[:-1], share[1:]))
+
+
+def mending(left):
+    """The flow along each row, through the west faces, after which no cell of ``left`` is negative, in its unit.
+
+    ``left`` is what the cells would hold. In a row the cells above 0 pay for those below, in proportion to what they
+    hold. If a row holds less than nothing in all, its cells end at or below 0. The flow is exactly 0 in a row without a
+    negative cell. Rounding of the row's largest amount stays, of either sign."""
+    xp = namespace(left)
+    positive = xp.maximum(left, 0)
+    whole, paid = xp.sum(left, -1, keepdims=True), xp.sum(positive, -1, keepdims=True)
+    some = paid > _NOTHING
+    kept = positive * xp.where(some, xp.maximum(whole, 0) / xp.where(some, paid, 1.), 0.)
+    out = xp.where(xp.any(left < 0, -1, keepdims=True), left - kept, 0.)
+    flow = xp.cumsum(out, -1) - out             # the outflow of cell i is flow[i + 1] - flow[i]
+    return flow - xp.mean(flow, -1, keepdims=True)

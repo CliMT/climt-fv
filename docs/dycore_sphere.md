@@ -86,11 +86,52 @@ assert np.allclose(totals(end, config, planet, column).tracers, totals(marked, c
   to 0.07 in the same test.
 - **Compiling** one step under JAX took 38 s without tracers, 67 s with one and 73 s with 50, on a busy laptop.
 
+## Two polar filters
+
+Near the poles the cells are narrow, and two things cross them quickly: gravity waves, and wind that blows over the pole. `SphereConfig(polar_filter=...)` says what the filter smooths along the rows poleward of `lat_cut`.
+
+- **"winds"**, the default, smooths the winds that carry the mass and the pressure force. That slows the waves. But a broad wind over a pole is smooth already and passes, so it still carries every lump of mass, entropy or water across the narrow cells.
+- **"fluxes"** smooths what is carried. This can be formalised as, with S the filter and c = 1, σ, a water or a tracer per mass,
+
+        flux of c = S(m u⃗ · face value of S(c)),        d(m A, m v)/dt = S(all that accelerates the winds)
+
+  To put it another way, a lump that is narrower than a cell at `lat_cut` hardly moves along the row, whatever carries it. A uniform c stays uniform, because then the flux is c times that of the mass.
+
+```python
+fast = {name: [] for name in ("winds", "fluxes")}
+for name in fast:
+    for rows in (48, 96):
+        config, planet, column, state = cases.held_suarez(rows, 4, polar_filter=name)
+        lat, lon = config.latitudes[:, None], config.longitudes[None]
+        u = np.broadcast_to(-60 * np.sin(lat) * np.cos(lon), config.shape)          # 60 m/s over the poles
+        v = np.broadcast_to(60 * np.sin(lon), (4, rows - 1, config.columns))
+        windy = from_winds(state.mass, u, v, air(state, planet, column).T, (), config, planet, column)
+        fast[name].append(max_stable_dt(windy, config, planet, column, safety=1.))
+assert fast["winds"][0] > 3 * fast["winds"][1]              # as the square of the spacing
+assert 1.9 < fast["fluxes"][0] / fast["fluxes"][1] < 2.1    # as the spacing
+assert fast["fluxes"][1] > 2.5 * fast["winds"][1]
+```
+
+**The longest step with 60 m/s over the poles**, from the fastest eigenvalue of the prototype, with vapour: 383 s with "winds" and 710 s with "fluxes" at 48 rows, 115 and 344 s at 96. Air at rest gains nothing.
+
+**The budgets close as before.** A row keeps its sums under S, so mass, water and angular momentum do too. The work that S withholds from the winds goes back as heat, spread over the row by mass. Left in the cells beside, it would shorten the step again.
+
+**What to know before choosing "fluxes":**
+
+- **Tracers can leave their range in the filtered rows,** because S does not know the limiter. With 60 m/s over the poles on 48 rows a cap of 1 over 0 with a sharp edge went down to −0.085 in a day, a smooth ring to −0.0002. `tracer_positive=True`
+  keeps them at or above 0, and a tag and the rest still add up without it. Waters with a limiter never become negative.
+- **The bound that keeps water positive is looser there.** Several cells' worth of air may pass a narrow cell in a step, so a bound for each cell would cut flows that are right. In the filtered rows it holds for the row, and a flow along the row mends the
+  cells that would end below 0, at the expense of the others.
+- **It costs more transforms:** three for each water and tracer in each stage.
+- **Narrow features near the poles are smoothed as they move.** At climate resolution on Earth the storms do not notice: in 10 days of the moist wave at 96 rows the least pressure was 931.85 hPa with both. It has not been tried on polar vortices such as those of Mars or Titan.
+
+The numbers are from the [prototype](https://github.com/CliMT/climt-fv/tree/design/hexagonal-sphere/docs/superpowers/specs/evidence/2026-12-27-which-grid), whose rates the library reproduces to 10⁻¹²; [`sphere_gate.md`](sphere_gate.md), section 3, has the reasons.
+
 ## How long a step may be
 
 `max_stable_dt` gives 0.8 of the estimated limit, `safety=1.` the limit itself. The spacing, the speed of sound and the wind over the poles set it: for air at rest at 280 K it gives 745 s at 32 rows, 373 s at 64 and 132 s at 180. The thickness of the layers matters only where
 air rushes through a thin one, because no more than the mass of the lighter layer beside may pass an interface in a step. In the wave and the cyclone at 32 rows this takes off less than 2 %. **A wind W over a pole alone allows only √3 a Δφ Δλ/(2W),** which falls as the
-square of the spacing. So a climate run takes its step from the winds to come. `run` refuses a step beyond the estimate for its first state, also when a long run is restarted. For wind over a pole the estimate is cautious: the prototype's climate at 64 rows stayed stable at 306 s where it fell to 236 s. For air at rest it is not: at 1.2 times the limit the run blows up.
+square of the spacing, unless `polar_filter="fluxes"`. So a climate run takes its step from the winds to come. `run` refuses a step beyond the estimate for its first state, also when a long run is restarted. For wind over a pole the estimate is cautious: the prototype's climate at 64 rows stayed stable at 306 s where it fell to 236 s. For air at rest it is not: at 1.2 times the limit the run blows up.
 
 ## Scores
 

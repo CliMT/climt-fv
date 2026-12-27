@@ -28,6 +28,9 @@ from .model import _text
 from .motion import by_height, by_mass
 from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water, sigma
 
+#: What the polar filter smooths, see :class:`SphereConfig`.
+POLAR_FILTERS = ("winds", "fluxes")
+
 
 @functools.lru_cache(maxsize=32)
 def _grid(rows, columns):
@@ -45,6 +48,12 @@ class SphereConfig:
     order), scales the part of the winds' face values that damps grid-scale waves. ``scalar_scheme`` is the
     reconstruction of entropy and water, one of ``reconstruct.SCHEMES`` except "weno5js". ``lat_cut`` (radians) is where
     the polar filter starts.
+
+    ``polar_filter`` says what the filter smooths besides the pressure force. "winds": the winds that carry the mass. A
+    broad wind over a pole passes it, and the time in which that crosses the narrow cells bounds the step. "fluxes": the
+    fluxes of mass, entropy, waters and tracers, and the whole acceleration, so that the step falls with the spacing and
+    not with its square. The work that it withholds from the winds is spread along each row as heat. The filter can
+    then carry a tracer out of its range near the poles, whatever its limiter; it does not make water negative.
 
     ``limiter`` is None, "monotone", "colella_sekora", which spares smooth peaks, or a pair of these, one for entropy
     and one for the waters. The default limits the waters alone. With either limiter for the waters a step also takes
@@ -64,6 +73,7 @@ class SphereConfig:
     lat_cut: float = np.pi / 4
     tracer_limiter: str = "monotone"
     tracer_positive: bool = False
+    polar_filter: str = "winds"
 
     def __post_init__(self):
         tracers.check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
@@ -88,6 +98,8 @@ class SphereConfig:
                              f"got {self.limiter!r}")
         if not 0 < self.lat_cut <= np.pi / 2:
             raise ValueError(f"lat_cut must lie in (0, pi/2] radians, got {self.lat_cut!r}")
+        if self.polar_filter not in POLAR_FILTERS:
+            raise ValueError(f"polar_filter must be one of {POLAR_FILTERS}, got {self.polar_filter!r}")
         object.__setattr__(self, "upwind", float(self.upwind))
         object.__setattr__(self, "lat_cut", float(self.lat_cut))
 
@@ -258,6 +270,19 @@ def _exchange(F, G, area, column):
     return lost, with_ends(-xp.cumsum(uneven, axis=0)[:-1])
 
 
+def _mass_fluxes(cell, u, v, rows, config):
+    """((F, G), (F, G) after the filter of the fluxes, the filters of flows through the west faces and through the row
+    edges), kg/s. With ``polar_filter="winds"`` the fluxes are those of filtered winds and nothing more is filtered."""
+    if config.polar_filter == "winds":
+        fluxes = am.mass_fluxes(cell, u, v, rows)
+        return fluxes, fluxes, (lambda q: q, lambda q: q)
+
+    def smooth_y(q):
+        return am.with_zeros(rows.smooth(q[..., 1:-1, :]))
+    F, G = am.u_mass(cell) * u / rows.dx, am.with_zeros(am.v_mass(cell) * v / rows.dy)
+    return (F, G), (rows.smooth(F), smooth_y(G)), (rows.smooth, smooth_y)
+
+
 def tendency(state, config, planet, column, *, room=None, tracer_room=None, return_heat=True):
     """(rates, report): the rates of change, a ``SphereState`` per second, and the :class:`Report`.
 
@@ -274,7 +299,7 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     u, cell = winds(state, config, planet)[0], mass * area
 
     # mass
-    F, G = am.mass_fluxes(cell, u, v, rows)
+    (F_0, G_0), (F, G), (smooth_x, smooth_y) = _mass_fluxes(cell, u, v, rows, config)
     G_in = G[..., 1:-1, :]
     lost, down = _exchange(F, G, area, column)
     mass_rate = -lost - (down[1:] - down[:-1])
@@ -282,39 +307,52 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     # entropy and water, with the energy that their fluxes and that of the mass climb
     g_dry, *g_water = gibbs(at.T, at.p, planet)
     static = planet.g0 * layer_mean(at.z) + g_dry
-    climb_x, climb_y, climb_z = static - _west(static), _north(static), static[1:] - static[:-1]
+    paid_x, paid_y, climb_z = F * (static - _west(static)), G_in * _north(static), static[1:] - static[:-1]
     rates, scheme = [], config.scalar_scheme
 
+    def carry(c, limiter):
+        """What the air carries of c through the west faces and the row edges, kg/s times the unit of c."""
+        broad = smooth_x(c)
+        return (smooth_x(F_0 * latlon.face_x(broad, F_0, scheme, limiter)),
+                smooth_y(G_0 * latlon.face_y(broad, G_0, scheme, limiter)))
+
     def moved(on_x, on_y, levels):
-        """The rate of change of what the air carries with these values on the faces."""
-        across = am.outflow(F * on_x, G * on_y) / area
+        """The rate of change of what flows like this through the sides and has these values between the layers."""
         sinking = with_ends(down[1:-1] * levels)
-        return -across - (sinking[1:] - sinking[:-1])
+        return -am.outflow(on_x, on_y) / area - (sinking[1:] - sinking[:-1])
 
     def cut_to(room, on_x, on_y, levels):
-        """The face values with which no cell loses more than ``room``, kg/m2/s."""
-        cut = latlon.no_more_than(room * area, F * on_x, G * on_y, down[1:-1] * levels * area)
-        return on_x * cut[0], on_y * cut[1], levels * cut[2]
+        """The same flows, cut so that no cell loses more than ``room``, kg/m2/s."""
+        sink = down[1:-1] * levels * area
+        if config.polar_filter == "winds":
+            cut = latlon.no_more_than(room * area, on_x, on_y, sink)
+            return on_x * cut[0], on_y * cut[1], levels * cut[2]
+        # Air may cross several of the narrow cells in a step. So there the bound along a row is not for each cell but
+        # for the row, and a flow along it mends the cells that would lose too much.
+        narrow = (abs(config.latitudes) > config.lat_cut)[:, None]
+        cut = latlon.no_more_than(room * area, xp.where(narrow, 0., on_x), on_y, sink)
+        on_x, on_y, levels = xp.where(narrow, on_x, on_x * cut[0]), on_y * cut[1], levels * cut[2]
+        left = (room + moved(on_x, on_y, levels)) * area
+        return on_x + xp.where(narrow, latlon.mending(left), 0.), on_y, levels
 
     slopes = (at.T, *(g - g_dry for g in per_water(*g_water, state.water)))
     for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes, strict=True)):    # 0 is entropy
         c, limiter = total / mass, config.limiters[n > 0]
-        on_x, on_y = latlon.face_x(c, F, scheme, limiter), latlon.face_y(c, G, scheme, limiter)
+        on_x, on_y = carry(c, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
         if n == 0:
             levels = by_height(levels, c, depth, limiter)
         elif limiter is not None and room is not None:
             # before the energy is counted, so that the budget closes with the flows as they are
             on_x, on_y, levels = cut_to(room[n - 1], on_x, on_y, levels)
-        climb_x = climb_x + on_x * (slope - _west(slope))
-        climb_y = climb_y + on_y[..., 1:-1, :] * _north(slope)
+        paid_x = paid_x + on_x * (slope - _west(slope))
+        paid_y = paid_y + on_y[..., 1:-1, :] * _north(slope)
         climb_z = climb_z + levels * (slope[1:] - slope[:-1])
         rates.append(moved(on_x, on_y, levels))
 
     def tracer_rate(amount, *room):
         c, limiter = amount / mass, config.tracer_limiter
-        values = (latlon.face_x(c, F, scheme, limiter), latlon.face_y(c, G, scheme, limiter),
-                  tracer_levels(c, down[1:-1], scheme, limiter))
+        values = (*carry(c, limiter), tracer_levels(c, down[1:-1], scheme, limiter))
         return moved(*(cut_to(*room, *values) if room else values))
 
     tracer_rates = tracers.each(tracer_rate, state.tracers, *(() if tracer_room is None else (tracer_room,)))
@@ -330,20 +368,30 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     m_u, m_v = am.u_mass(mass), am.v_mass(mass)
     on_slope = .5 * (at.p_i + _west(at.p_i)) * (at.z - _west(at.z))
     force_x = (column_force - _west(column_force) + on_slope[1:] - on_slope[:-1]) / m_u
-    unpaid_x = F * (climb_x - force_x)
     on_slope_y = am.v_mass(at.p_i) * _north(at.z)
     force_y = (_north(column_force) + on_slope_y[1:] - on_slope_y[:-1]) / m_v
-    unpaid_y = G_in * (climb_y - force_y)
-
-    heat = (removed - _to_cells(unpaid_x, unpaid_y)) / area - by_mass(down[1:-1] * climb_z, mass)
-    if return_heat:
-        rates[0] = rates[0] + heat / at.T
-
     torque = -am.u_mass(cell) * force_x / rows.dlam
     push_v = flow.turning - am.v_mass(cell) * force_y / rows.dy
-    new = SphereState(mass_rate, (flow.angular_momentum + a_rate + rows.smooth(torque)) / area,
-                      (flow.v_momentum + v_force + rows.smooth(push_v)) / am.v_mass(cell), rates[0], tuple(rates[1:]),
-                      tracer_rates)
+
+    moved_a, moved_v = flow.angular_momentum + a_rate, flow.v_momentum + v_force
+    if config.polar_filter == "winds":
+        new_a, new_v, held = moved_a + rows.smooth(torque), moved_v + rows.smooth(push_v), 0.
+    else:
+        # all of the acceleration is filtered, but not what a change of mass brings at the same wind
+        with_mass = rows.R * (u + planet.omega * rows.R) * am.u_mass(mass_rate * area)
+        new_a = rows.smooth(moved_a + torque - with_mass) + with_mass
+        new_v = rows.smooth(moved_v + push_v)
+        # The work withheld from the winds. Left in the cells beside, it would be moved by no filter and shorten the
+        # step, so it goes to the whole row, by mass.
+        held = _to_cells(u * (moved_a - new_a) / rows.R - F * force_x,
+                         v * (moved_v - new_v) + G_in * rows.dy / am.v_mass(cell) * push_v)
+        held = xp.sum(held, axis=-1, keepdims=True) * cell / xp.sum(cell, axis=-1, keepdims=True)
+
+    unpaid = _to_cells(paid_x - F * force_x, paid_y - G_in * force_y)
+    heat = (removed + held - unpaid) / area - by_mass(down[1:-1] * climb_z, mass)
+    if return_heat:
+        rates[0] = rates[0] + heat / at.T
+    new = SphereState(mass_rate, new_a / area, new_v / am.v_mass(cell), rates[0], tuple(rates[1:]), tracer_rates)
     return new, Report(F, G, down, heat, removed / area, -xp.sum(on_slope[-1] * area) / rows.dlam)
 
 
@@ -376,7 +424,21 @@ def step(state, config, planet, column, dt):
     # every stage starts from here and goes no further than dt
     room = tuple(water / dt for water in state.water)
     tracer_room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
-    return ws_rk3(state, lambda stage: tendency(stage, config, planet, column, room=room, tracer_room=tracer_room), dt)
+    new, report = ws_rk3(
+        state, lambda stage: tendency(stage, config, planet, column, room=room, tracer_room=tracer_room), dt)
+    if config.polar_filter == "fluxes":     # the mending of a row leaves rounding, of either sign, in emptied cells
+        if config.limiters[1] is not None:
+            new = new._replace(water=tuple(map(_without_rounding, new.water, state.water)))
+        if tracer_room is not None:
+            new = new._replace(tracers=_without_rounding(new.tracers, state.tracers))
+    return new, report
+
+
+def _without_rounding(after, before):
+    """``after`` with 0 where it is below 0 by no more than rounding of the largest amount in the row."""
+    xp = namespace(after, before)
+    most = xp.max(xp.maximum(abs(after), abs(before)), axis=-1, keepdims=True)
+    return tracers.without_rounding(after, 10 * most)
 
 
 def max_stable_dt(state, config, planet, column, *, safety=.8):
@@ -386,9 +448,10 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
 
     with |u|/dx + |v|/dy for the wind and 2 c sqrt(1/dx^2 + 1/dy^2) for waves at the speed of sound c. The thickness of
     the layers does not matter to the waves; the last term counts where air rushes through a thin layer. The polar
-    filter holds the waves to their dx at ``lat_cut``, but lets the broad flow over a pole pass: a wind W over a pole
-    alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from the winds to come, not from
-    air at rest. An estimate, not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2
+    filter holds the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole
+    pass: a wind W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from
+    the winds to come, not from air at rest. With "fluxes" the wind too counts with the dx at ``lat_cut`` in the
+    narrower rows. An estimate, not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2
     times it."""
     _check(state, config, column)
     u, v = winds(state, config, planet)
@@ -399,9 +462,13 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
     narrowest = np.cos(min(config.lat_cut, np.abs(config.latitudes).max()))     # that the filter leaves alone
     dx_cut = planet.radius * narrowest * rows.dlam
     speed_v = am.with_zeros(abs(v)) / rows.dy
-    wind = abs(rows.smooth(u)) / rows.dx + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :])
+    if config.polar_filter == "winds":
+        wind = abs(rows.smooth(u)) / rows.dx
+    else:
+        wind = abs(u) / xp.maximum(rows.dx, dx_cut)
+    wind = wind + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :])
     along = (xp.max(wind) + 2 * sound * xp.sqrt(1 / dx_cut**2 + 1 / rows.dy**2)) / 3**.5
-    down = _exchange(*am.mass_fluxes(state.mass * rows.area, u, v, rows), rows.area, column)[1][1:-1]
+    down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column)[1][1:-1]
     return safety / (along + xp.max(abs(down) / xp.minimum(state.mass[1:], state.mass[:-1])))
 
 

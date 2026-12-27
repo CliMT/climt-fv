@@ -173,6 +173,9 @@ with 60 m/s over the pole that is 28 s. With the flux filtered the step falls as
 the day–night flow crosses the poles at km/s, the factor is 9 already at 96 rows. Filtering the advection as well but keeping M S(u) (`filtered="tendencies"`) gains almost
 nothing: the limit is in the mass equation.
 
+**Update (2026-12-27).** The hydrostatic model has the repair as `SphereConfig(polar_filter="fluxes")`: the fluxes of mass, of entropy and of all waters and tracers are filtered, and so is the acceleration. The heat is spread along each row
+([`dycore_sphere.md`](dycore_sphere.md), "Two polar filters").
+
 **In three dimensions heat can close the budget.** Filter the mass fluxes and the whole tendency of the two momenta. Each row keeps its sum,
 so there is still no torque. The work that the filter withholds from each edge goes into the entropy of the two cells beside it, as the other
 remainders already do. This grants wishes 1 and 2, and wish 3 for mass only. It is the option `polar` of `scheme.tendencies`:

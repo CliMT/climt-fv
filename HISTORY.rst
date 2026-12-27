@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+* **Added** — ``SphereConfig(polar_filter="fluxes")`` in
+  ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
+  entropy, waters and tracers and the whole acceleration, where the default,
+  ``"winds"``, smooths the winds that carry the mass. Wind over a pole then no
+  longer shortens the step: with 60 m/s at 96 rows it is 344 s instead of 115 s.
+  The budgets close as before. Tracers can leave their range a little near the
+  poles. The default is unchanged but for rounding. ``docs/dycore_sphere.md``
+  compares the two. New: ``climt_fv.latlon_transport.mending``.
 * **Changed** — an acoustic sub-step of ``climt_fv.dycore`` pushes the
   horizontal winds half before and half after the rest, the second time with
   the new pressure, where it pushed them once, before. A cloud that forms no
