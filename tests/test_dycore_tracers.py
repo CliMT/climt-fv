@@ -228,6 +228,18 @@ def test_sources_with_and_without_tracers_add_up():
     np.testing.assert_array_equal(np.stack(mixed), np.stack([1 + field, 3 * field]))
 
 
+@pytest.mark.parametrize("n", [2, 9], ids=["other_length", "as_many_as_columns"])
+def test_one_rate_per_tracer_adds_to_a_field_per_tracer(n):
+    model, config, _, _ = box("slice")
+    none, shape = S.Sources.zero(model.state), config.shape
+    rates, fields = np.arange(1., n + 1), np.random.default_rng(0).uniform(-1, 1, (n, *shape))
+    wanted = np.stack([rate + field for rate, field in zip(rates, fields)])
+    for first, second in ((rates, fields), (fields, rates)):
+        summed = S.add(none._replace(tracers=first), none._replace(tracers=second)).tracers
+        np.testing.assert_array_equal(summed, wanted)
+    np.testing.assert_array_equal(S.add(none._replace(tracers=rates), none._replace(tracers=rates)).tracers, 2 * rates)
+
+
 def test_sources_that_do_not_fit_the_tracers_are_refused():
     model, config, column, dt = box("slice")
     state = promises.with_tracers(model, promises.ratios(model, 2))

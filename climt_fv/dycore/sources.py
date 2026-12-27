@@ -123,6 +123,8 @@ def add(first, *others):
     if any(isinstance(one, (tuple, list)) for one in of_tracers):
         summed = tuple(sum(fields) for fields in zip(*of_tracers))
     else:
+        if any(np.ndim(one) == 4 for one in of_tracers):    # else one rate per tracer would line up with x
+            of_tracers = [one if np.ndim(one) == 4 else one[:, None, None, None] for one in of_tracers]
         summed = sum(of_tracers) if of_tracers else ()
     return Sources(sum(s.mass for s in sources),
                    tuple(sum(w) for w in zip(*(s.water for s in sources))),
