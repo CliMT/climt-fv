@@ -16,7 +16,7 @@ import math
 import numpy as np
 
 from climt_fv.shallow_water.operators import corner_vorticity, h_at_q, h_at_u, h_at_v
-from climt_fv.shallow_water.params import SWParams, SWState, geometry, resolve_phys
+from climt_fv.shallow_water.params import SWParams, geometry, resolve_phys
 
 __all__ = [
     "analytic_widths",
@@ -30,8 +30,9 @@ __all__ = [
 ]
 
 
-def _np_state(state):
-    return SWState(*(np.asarray(x, dtype=float) for x in state))
+def _np_fields(state):
+    """u, v and h as NumPy arrays."""
+    return tuple(np.asarray(x, dtype=float) for x in state[:3])
 
 
 # ------------------------------------------------------------------ transports
@@ -185,7 +186,7 @@ def energy(state, p: SWParams, phys=None) -> float:
     The potential energy includes the rest state's ½g′H² per cell, a
     constant under mass conservation. g′ and H come from ``phys`` if given."""
     ph = resolve_phys(p, phys)
-    u, v, h = _np_state(state)
+    u, v, h = _np_fields(state)
     hu, hv = (h_at_u(h, p), h_at_v(h, p)) if p.nonlinear else (ph.H, ph.H)
     e = (0.5 * hu * u**2).sum() + (0.5 * hv * v**2).sum() + (0.5 * ph.gprime * h**2).sum()
     return float(e * (p.Lx / p.nx) * (p.Ly / p.ny))
@@ -206,7 +207,7 @@ def potential_enstrophy(state, p: SWParams, phys=None) -> float:
     (f + ζ)/H − f(h − H)/H², is not what is summed here. Every corner,
     including wall corners, counts with the full ΔxΔy. H comes from ``phys``
     if given."""
-    u, v, h = _np_state(state)
+    u, v, h = _np_fields(state)
     g = geometry(p)
     zeta = corner_vorticity(u, v, p, g)
     hq = h_at_q(h, p) if p.nonlinear else resolve_phys(p, phys).H

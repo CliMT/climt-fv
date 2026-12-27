@@ -35,7 +35,7 @@ def _outflow_axis(xp, F, axis, periodic):
     return xp.moveaxis(out, -1, axis)
 
 
-def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
+def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic, sink=None):
     """Scale each cell's outgoing fluxes so it cannot lose more than it holds.
 
     ``fluxes`` are tracer fluxes per second, one per axis in ``axes``;
@@ -51,6 +51,10 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
     From a cell that is short and would lose less than 1e-150, nothing
     leaves: the gradient of the ratio would not be finite there.
 
+    ``sink`` (>= 0, per second) is a loss inside the cell that shares the
+    cut: it counts as outflow, and the result is then (fluxes, sink), both
+    scaled.
+
     What stays can be below 0 by rounding, by about 1e-16 of what the cell
     held. Pass ``(1 - 1e-14) * tracer_mass`` where not even that may happen.
 
@@ -58,7 +62,7 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
     exceeds 1. The update stays positive and conservative there, but accuracy
     in smooth flow drops for c > 1."""
     xp = namespace(tracer_mass, *fluxes)
-    outflow = 0.0
+    outflow = 0.0 if sink is None else dt * sink
     for F, axis, per in zip(fluxes, axes, periodic):
         outflow = outflow + dt * _outflow_axis(xp, F, axis, per)
     held = xp.maximum(tracer_mass, 0.0)
@@ -66,4 +70,5 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic):
     # The derivative of held/outflow squares the outflow, which underflows below about 1e-154: nothing leaves then.
     divides = short & (outflow > _LEAST_OUTFLOW)
     r = xp.where(divides, held / xp.where(divides, outflow, 1.0), xp.where(short, 0.0, 1.0))
-    return tuple(_scale_axis(xp, F, r, axis, per) for F, axis, per in zip(fluxes, axes, periodic))
+    scaled = tuple(_scale_axis(xp, F, r, axis, per) for F, axis, per in zip(fluxes, axes, periodic))
+    return scaled if sink is None else (scaled, r * sink)
