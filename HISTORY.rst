@@ -16,6 +16,15 @@ Unreleased
   with momentum, energy and a force on w that are evaluated at every
   Runge-Kutta stage, for damping too strong to be held over a step with
   sub-steps. ``climt_fv.benard.physics.between_plates`` gives those of plates.
+* **Added** — ``SphereConfig(polar_filter="fluxes")`` in
+  ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
+  entropy, waters and tracers and the whole acceleration, where the default,
+  ``"winds"``, smooths the winds that carry the mass. Wind over a pole then no
+  longer shortens the step: with 60 m/s at 96 rows it is 344 s instead of 117 s.
+  The budgets close as before. Tracers can leave their range a little near the
+  poles. The default is unchanged but for rounding. ``docs/dycore_sphere.md``
+  compares the two. New: ``climt_fv.latlon_transport.mending`` and
+  ``climt_fv.dycore.sphere.POLAR_FILTERS``, the names of the two.
 * **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
   condensation does to saturation (issue 71): in "dilute" and "full" air the
   longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and
@@ -107,6 +116,15 @@ Unreleased
   that would be drained exactly, as in one that would be drained by more.
   ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
   number of columns, or fewer than 3 rows or columns.
+* **Changed** — ``climt_fv.dycore.max_stable_dt`` of a hydrostatic run counts the
+  air that passes between two layers in a second over the mass of the lighter
+  one, as the sphere's does. Where air rushes through a thin layer the step it
+  gave was too long, in one case 22 times, and the run failed within a few
+  steps. Give it the ``column``. Steps of hydrostatic runs become shorter where
+  air passes between layers; other runs keep theirs.
+* **Fixed** — ``climt_fv.dycore.run`` names a wind that is not finite at the
+  start, where it asked for "dt <= 0 s", and refuses a column whose shares do
+  not sum to 1. ``max_stable_dt`` works with ``column.shares`` traced by JAX.
 
 0.4.1
 -----

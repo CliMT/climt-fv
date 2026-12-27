@@ -310,7 +310,7 @@ pushes along with it, however weak it is ([derivation and runs](superpowers/spec
 
 **In wind that changes with height take `max_stable_dt(..., safety=.5)`** with sub-steps, not the default of 0.8. Sound that turns by half a turn per step grows there, whatever acts on the air, from about 0.62 of the limit on ([issue 136](https://github.com/CliMT/climt-fv/issues/136)).
 
-**When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
+**When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells, and on how much air passes between two layers (the second term of the limit below), already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
 
 **The limit** with `n` sub-steps is
 
