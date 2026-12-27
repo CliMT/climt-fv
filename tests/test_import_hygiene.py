@@ -6,15 +6,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_import_loads_no_jax_scipy_numba():
-    code = ("import climt_fv, climt_fv.cgrid, climt_fv.driver, climt_fv.filters, "
-            "climt_fv.planet, climt_fv.tridiagonal, climt_fv.diffusion, climt_fv.air_column, "
-            "climt_fv.tracers, climt_fv.dycore, "
-            "climt_fv.shallow_water.sphere, climt_fv.dycore.sphere, climt_fv.dycore.cases.sphere, "
-            "climt_fv.dycore.cases.simple_physics, sys; "
-            "print(sorted(m for m in ('jax','scipy','numba','validation','netCDF4','matplotlib') if m in sys.modules))")
-    out = subprocess.run([sys.executable, "-c", code],
-                         capture_output=True, text=True, check=True, cwd=REPO_ROOT).stdout.strip()
-    assert out == "[]"
+    """Every module but the numba kernels, which ``climt_fv._compiled`` loads at the first call that can use them."""
+    code = """
+import importlib, pkgutil, sys
+import climt_fv
+names = {m.name for m in pkgutil.walk_packages(climt_fv.__path__, "climt_fv.")} - {"climt_fv._air_column_numba"}
+for name in sorted(names):
+    importlib.import_module(name)
+unwanted = "jax", "scipy", "numba", "validation", "netCDF4", "matplotlib", "climt", "sympl"
+print(len(names), [m for m in unwanted if m in sys.modules])
+"""
+    count, found = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                                  cwd=REPO_ROOT).stdout.strip().split(" ", 1)
+    assert int(count) > 50 and found == "[]"
 
 
 def test_wheel_is_pure_python(tmp_path):

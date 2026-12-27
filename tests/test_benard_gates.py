@@ -39,12 +39,14 @@ def steady(**case):
     return config, params, after, budget(before, after, config, params, 1.)
 
 
+@pytest.mark.gate
 @both_models
 def test_growth_rates_match_linear_theory(hydrostatic):
     reference = cases.REFERENCES["growth_hydrostatic" if hydrostatic else "growth_full"].value
     assert abs(growth_rate(1e4, hydrostatic) / reference - 1) < .01
 
 
+@pytest.mark.gate
 @both_models
 def test_no_convection_below_onset(hydrostatic):
     critical = cases.REFERENCES["critical_cube_hydrostatic" if hydrostatic else "critical_cube_full"].value
@@ -53,6 +55,7 @@ def test_no_convection_below_onset(hydrostatic):
     assert growth_rate(below, hydrostatic) < 0 < growth_rate(above, hydrostatic)
 
 
+@pytest.mark.gate
 @pytest.mark.parametrize("case, reference", (
     (AIR, cases.REFERENCES["nusselt_air"].value[1e4]),
     ({"ra": 1e4}, cases.REFERENCES["nusselt_full"].value),

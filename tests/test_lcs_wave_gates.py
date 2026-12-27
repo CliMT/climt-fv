@@ -92,6 +92,7 @@ def coastal_kelvin_errors(res, lat=10.0, mode=MODE1):
             balance / mode.c - 1.0)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_coastal_kelvin_speed_and_decay():
@@ -154,6 +155,7 @@ def equatorial_kelvin_errors(res, mode=MODE1):
     return speed / mode.c - 1.0, math.sqrt(efold_fit(prof[keep], 0.5 * ye[keep] ** 2)) / R0 - 1.0
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_equatorial_kelvin_speed_and_decay():
@@ -224,6 +226,7 @@ def packet_group_velocity_error(kind, res, mode=MODE1):
     return _speed(t, [centroid_x(v2[n], g.x_c) for n in range(t.size)]) / cg - 1.0
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_rossby_broad_group_velocity():
@@ -247,6 +250,7 @@ def test_rossby_broad_group_velocity():
     assert _centred(packet_group_velocity_error("rossby_broad", NOTEBOOK_RES), -7.33e-4)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_rossby_packet_group_velocity():
@@ -269,6 +273,7 @@ def test_rossby_packet_group_velocity():
     assert _centred(packet_group_velocity_error("rossby", NOTEBOOK_RES), -2.76e-2)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_yanai_packet_group_velocity():
@@ -357,6 +362,7 @@ _REFLECTION_05 = {("kelvin", "book"): 5.06e-4, ("kelvin", "smooth"): 2.70e-2,
 REFLECTION_TARGET = 0.05
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 @pytest.mark.parametrize("wave", ["kelvin", "rossby45", "rossby120"])

@@ -25,6 +25,13 @@ def test_example_runs_and_conserves_mass(name):
     assert abs(out["mass_drift"]) < 1e-12, out
 
 
+@pytest.mark.parametrize("alpha", (0., np.pi))
+def test_solid_body_rotation_along_the_equator(alpha):
+    """No wind crosses a circle of latitude, so the step cannot come from the meridional Courant number."""
+    out = _load("solid_body_rotation").main(L=16, days=1.0, alpha=alpha)
+    assert 0. <= out["min"] and .7 < out["max"] < .95 and abs(out["mass_drift"]) < 1e-12, out
+
+
 def test_density_current_runs_coarse_and_conserves_mass():
     out = _load("density_current").main(spacing=800., duration=450.)
     assert 0 < out["front"] < 25600, out

@@ -345,6 +345,7 @@ def test_energy_enstrophy_mass(nonlinear):
     assert potential_enstrophy(s, p) == pytest.approx((0.5 * hq * q**2).sum() * da, rel=1e-13)
 
 
+@pytest.mark.jax
 def test_diagnostics_accept_jax_arrays():
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
@@ -430,6 +431,7 @@ def _psi_error(run_):
     return float(np.linalg.norm(psi - ref) / np.linalg.norm(ref))
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_stommel_converges():
@@ -469,6 +471,7 @@ def test_streamfunction_closes_steady():
     assert np.abs(psi[-1]).max() < 1e-7 * np.abs(psi).max()
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_sverdrup_interior():
@@ -617,6 +620,7 @@ def _munk_error(run_):
     return _rel_l2(psi, p.H * ref)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_munk_free_slip_converges():
@@ -637,6 +641,7 @@ def test_munk_free_slip_converges():
     assert np.all(orders >= 1.8), (errs, orders)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_munk_no_slip_converges():
@@ -667,6 +672,7 @@ def test_munk_no_slip_converges():
     assert ref_err < errs[-1] / 16, (ref_err, errs)
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_munk_overshoot():
@@ -701,6 +707,7 @@ def test_munk_overshoot():
     assert diff < 5e-3, diff
 
 
+@pytest.mark.gate
 @pytest.mark.slow
 @pytest.mark.jax
 def test_munk_counter_current():
