@@ -3,7 +3,7 @@
     PYTHONPATH=$PWD python docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/strong.py ROWS SEED UPWIND DAYS FILTER
 
 From the root of the repository. FILTER h passes the depth through the polar filter after every step, none does not. A test of the cause and
-no cure: it keeps the winds and not the angular momentum."""
+no cure: it keeps the winds and not the angular momentum. FILTER twice or fluxes takes the tendency of pole_filters.py."""
 import sys
 import numpy as np, jax, jax.numpy as jnp
 jax.config.update("jax_enable_x64", True)
@@ -28,6 +28,10 @@ dt = float(max_stable_dt(state, config, planet, safety=.35)); steps = int(np.cei
 
 from climt_fv.shallow_water import sphere as _sp
 rows_ = _sp._rows(config, planet); FILTER = sys.argv[5] == 'h'
+if sys.argv[5] in ("twice", "fluxes"):
+    sys.path.insert(0, "docs/superpowers/specs/evidence/2026-12-27-waiting-simulations")
+    import pole_filters
+    pole_filters.use(sys.argv[5])
 
 @jax.jit
 def quarter(s):

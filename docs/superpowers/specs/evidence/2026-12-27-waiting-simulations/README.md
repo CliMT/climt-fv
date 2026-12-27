@@ -6,15 +6,17 @@ Each script says at its top how to run it, from the root of the repository. "Bef
 |---|---|---|---|
 | `36-*`, `72-*`, `144-*`: ROWS-SEED, `-u` the share of upwinding (1 if not named) | `strong.py ROWS SEED UPWIND DAYS none` | 33 | before 0.4.0 |
 | `h-36-*` | `strong.py 36 SEED 1 DAYS h`, the depth filtered | 33 | before 0.4.0 |
+| `pole-filters/FILTER-ROWS-SEED` | `strong.py ROWS SEED UPWIND 10 FILTER` (144 rows: 2 days), with a filter of `pole_filters.py` | 33 | 0.4.0 |
+| `pole-filters/accuracy.txt` | `pole_accuracy.py FILTER ROWS` | 33 | 0.4.0 |
 | `last-*` | `last_hours.py ROWS 2 1` | 33 | before 0.4.0 |
 | `row.txt` | `pole_row.py` | 33 | before 0.4.0 |
 | `mixing-SPACING-SCHEME-HUMIDITY` | `mixing.py` in `../2026-12-26-cloud-water/` | 128 | the cloud water branch, now in main |
 | `drift-LAPSE-E_REF-TAU` | `drift.py` | 21 | before 0.4.0 |
-| `violent-*` | `violent.py` | 42 | see the page |
-| `limit-winds`, `limit-schemes` | `step_limit.py` | 46 | see the page |
+| `violent-*` | `violent.py` | 42 | before 0.4.0 |
+| `limit-winds`, `limit-schemes` | `step_limit.py` | 46 | before 0.4.0 |
 | `limit-shear1` to `4` | `shear.py` | 46 | before 0.4.0 |
-| `limit-res-*` | `resonance.py` | 46, 136 | see the page |
+| `limit-res-*` | `resonance.py` | 46, 136 | before 0.4.0 |
 | `upwinding-climates.txt` | `upwind_climate.py ROWS UPWIND DAYS OUT.npz TAU` | 34 | before 0.4.0 |
 | `schemes-and-limiters.jsonl` | `scripts/experiments/dycore_schemes.py` | 39 | before 0.4.0, explicit steps |
 
-"The page" is `docs/acoustic_substeps.md`, sections 3 and 5.
+The files of the same names in `results/symmetric/` are reruns with 0.4.0, whose sub-steps push the winds half before and half after. Sections 3 and 5 of `docs/acoustic_substeps.md` have their numbers.

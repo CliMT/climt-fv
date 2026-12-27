@@ -160,20 +160,20 @@ So the bound from one layer holds in the full model, now with a tenth to spare b
 *Other winds and numbers of sub-steps*, each run once, with the winds pushed once. In the slice with the same 10 layers, no Fourier mode grows at the limit by more than 2×10⁻¹⁰ per step, with winds of 0, 20, 60 and 100 m/s and 2, 4, 8 and 12 sub-steps. In three dimensions, at 20 m/s and with 2 and 8 sub-steps, the noise falls
 in 400 steps at the limit to 0.29 to 0.41 of what it was, on squares and on hexagons.
 
-**In wind with shear the limit is lower, and the package's default step is too long.** *Measured* with the same 10 layers, cells of 1 km, `upwind3`, 4 sub-steps, and a wind that changes evenly from 60 m/s in the top layer to −20 m/s in the lowest. The air itself is stable (the lowest Richardson number is 3.6),
+**In wind with shear the limit is lower, and the package's default step is too long.** *Measured* with the same 10 layers, cells of 1 km, `upwind3`, 4 sub-steps, a wind that changes evenly from 60 m/s in the top layer to −20 m/s in the lowest, and the winds pushed half before and half after. The air itself is stable (the lowest Richardson number is 3.6),
 and with the explicit step noise dies away. With the sub-steps some waves grow, in e-foldings per hour:
 
 | step, share of the limit | 0.5 | 0.6 | 0.65 | 0.7 | 0.8 (the default) | 1 |
 |---|---|---|---|---|---|---|
-| slice | 0 | 0 | 3.9 | 11 | 15 | 15 |
+| slice | 0 | 0 | 4.5 | 11 | 15 | 15 |
 
-At the default step the slice blows up within 2 hours, and in three dimensions the fastest wave grows by 20 per hour on squares and 16 on hexagons.
+At the default step the slice blows up within 2 hours, and in three dimensions the fastest wave grows by 20 per hour on squares and 17 on hexagons. With the winds pushed once it was the same to within a tenth.
 
-- *Which waves:* those of sound that turn through half a circle per step, 2c Δt √(Σ sin²(k Δx/2)/Δx²) ≈ π. In all growing cases above the eigenvalue sits at 0.97 to 1.00 π. A longer step moves the growth to longer waves. So a small box, which holds few waves, can miss it: 12 × 12 squares grow at 0.8 and 1 times the limit and not at 1.1, and 12 × 12 hexagons at none of the three.
+- *Which waves:* those of sound that turn through half a circle per step, 2c Δt √(Σ sin²(k Δx/2)/Δx²) ≈ π. In all growing cases above the eigenvalue sits at 0.97 to 1.00 π. A longer step moves the growth to longer waves. So a small box, which holds few waves, can miss it: noise in 12 × 12 squares grows at 0.8 and 1 times the limit and not at 1.1. Noise in 12 × 12 hexagons grew at none of the three with the winds pushed once, and grows at 0.8 and 1.1 now.
 - *Why there, a conjecture:* at half a turn per step, sound going east and sound going west both just change sign. The terms held over the stage then cannot tell them apart, and the shear lets one feed the other.
 - *Where it starts:* the shortest wave reaches half a turn at c Δt √(Σ 1/Δx²) = π/2. Below that no wave can. That is 0.56 (1 + wind/c) of the limit above.
-- *What it depends on:* at the default step, and with the lowest wind at 0, it is 0 for 20 m/s of shear over the depth, 7 for 40 and 12 for 60. With the 80 m/s of the table it is 22, 15 and 4.6 with cells of 0.5, 1 and 2 km, and 0 with cells of 4 and 10 km.
-- *What does not help:* off-centring of 0.3 (12), 8 sub-steps (14), `upwind5` (14), `centred2` (22), 20 layers (15). With 2 sub-steps nothing grows, because their step is shorter.
+- *What it depends on:* at the default step, and with the lowest wind at 0, it is 0 for 20 m/s of shear over the depth, 6 for 40 and 7 for 60. With the 80 m/s of the table it is 27, 15 and 1.2 with cells of 0.5, 1 and 2 km, and 0 with cells of 4 and 10 km.
+- *What does not help:* off-centring of 0.3 (12), 8 sub-steps (14), `upwind5` (12), `centred2` (25), 20 layers (15). With 2 sub-steps nothing grows, because their step is shorter.
 
 Until this is cured, use `max_stable_dt(..., safety=.5)` in wind with shear and cells narrower than about 4 km.
 
@@ -240,11 +240,11 @@ Returning the loss as heat looks possible: the trapezoidal rule conserves the qu
 |---|---|---|---|
 | 0.25 s | explicit | 6.2 | −0.06 |
 | 0.125 s | explicit | 3.1 | −0.01 |
-| 0.25 s | 4 | 5.2 | −0.65 |
-| 0.5 s | 4 | 10.6 | |
-| 1 s | 4 | 21.5 | |
+| 0.25 s | 4 | 5.2 | −0.14 |
+| 0.5 s | 4 | 10.5 | |
+| 1 s | 4 | 21.6 | |
 
-The error follows the length of the whole step, however finely sound moves. Over a ground at 320 K it is 10.7, 5.4, 8.5, 17.4 and 97 W/m², so there a step of 1 s is too long for the condensation.
+The error follows the length of the whole step, however finely sound moves. Over a ground at 320 K it is 10.7, 5.4, 6.6, 13.6 and 91 W/m², so there a step of 1 s is too long for the condensation.
 Script: `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/violent.py`.
 
 ## 6. Not tested

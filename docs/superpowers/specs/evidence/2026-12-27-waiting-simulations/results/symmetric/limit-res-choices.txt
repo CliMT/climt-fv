@@ -1,0 +1,25 @@
+rows=1 columns=48 dx=500 share=.8
+    .8 x limit,  2.799 s:  +26.8584 per hour; wave (14, 0), turns +0.99 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 dx=2000 share=.8
+    .8 x limit, 11.194 s:   +1.2023 per hour; wave (14, 0), turns +0.97 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 dx=4000 share=.8,1
+    .8 x limit, 22.388 s:   +0.0000 per hour; wave (3, 0), turns +0.00 pi, its sound 0.24 pi; 0 of 25 waves grow by more than 0.1 per hour
+     1 x limit, 27.985 s:   +0.0000 per hour; wave (3, 0), turns -0.00 pi, its sound 0.30 pi; 0 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 dx=10000 share=.8,1
+    .8 x limit, 55.971 s:   +0.0000 per hour; wave (1, 0), turns -0.00 pi, its sound 0.08 pi; 0 of 25 waves grow by more than 0.1 per hour
+     1 x limit, 69.964 s:   +0.0000 per hour; wave (6, 0), turns -0.00 pi, its sound 0.58 pi; 0 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 nz=20 share=.6,.8
+    .6 x limit,  4.198 s:   +0.0000 per hour; wave (1, 0), turns +0.00 pi, its sound 0.06 pi; 0 of 25 waves grow by more than 0.1 per hour
+    .8 x limit,  5.597 s:  +14.5485 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 5 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 off=0 share=.8
+    .8 x limit,  5.597 s:  +15.7347 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 off=.3 share=.8
+    .8 x limit,  5.597 s:  +12.1039 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 n=2 share=.8
+    .8 x limit,  3.998 s:   +0.0000 per hour; wave (5, 0), turns -0.00 pi, its sound 0.28 pi; 0 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 n=8 share=.8
+    .8 x limit,  5.597 s:  +14.3742 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 2 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 scheme=upwind5 share=.8
+    .8 x limit,  5.597 s:  +12.2033 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+rows=1 columns=48 scheme=centred2 share=.8
+    .8 x limit,  5.597 s:  +24.6318 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 2 of 25 waves grow by more than 0.1 per hour
