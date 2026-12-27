@@ -39,8 +39,10 @@ def main(L=32, days=12.0, plot=False, alpha=np.pi / 2, c_max=0.5):
     lat, lon = np.meshgrid(grid.lat, grid.lon, indexing="ij")
     u0 = 2 * np.pi * grid.radius / PERIOD
     u_x, v_y = grid.faces_from_centres(*winds(lon, lat, alpha, u0), order=4)
-    # Δt: max |c_y| = c_max, rounded up to whole steps per 12-day period.
-    steps_per_period = int(np.ceil(PERIOD * np.abs(grid.courant_y(v_y, 1.0)).max() / c_max))
+    # Δt: max |c_y| = c_max for the flow over the poles, rounded up to whole steps per 12-day period. Any other
+    # alpha takes the same steps: along the equator (alpha = 0) no wind blows to a pole.
+    _, v_over_poles = grid.faces_from_centres(*winds(lon, lat, np.pi / 2, u0), order=4)
+    steps_per_period = int(np.ceil(PERIOD * np.abs(grid.courant_y(v_over_poles, 1.0)).max() / c_max))
     dt = PERIOD / steps_per_period
     nsteps = int(round(days * DAY / dt))
     cx, cy = grid.courant_x(u_x, dt), grid.courant_y(v_y, dt)

@@ -43,8 +43,9 @@ def test_runs_that_differ_in_params_share_one_compilation():
 
 def test_the_guard_of_a_jax_run_names_the_fall_speed():
     config, column, state = start("full", (6, 4, 4), 1e4, hydrostatic=True, depth=200., humidity=1.4, noise=0.)
+    params = PARAMS._replace(tau=60.)       # so long that condensation allows the step
     with pytest.raises(FloatingPointError, match="step 1.*fall speed"):
-        box.run(on_jax(state), config, PARAMS, column, 8., 3, check_every=1)
+        box.run(on_jax(state), config, params, column, 8., 3, check_every=1)
 
 
 @pytest.mark.parametrize("name", ("e_ref", "tau"))

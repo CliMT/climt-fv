@@ -319,3 +319,20 @@ def test_bounds_constants():
     # eqs. (11) and (14)-(15); the supplement's scatter/data/bounds.dat agrees.
     assert CHI_BOUNDS == (0.1, 1.0) and XI_BOUNDS == (0.1, 0.892)
     assert psi(0.1) == 0.892
+
+
+@pytest.mark.parametrize("shape", ((), (1, 1), (4, 1), (4, 6)))
+def test_fields_and_areas_of_any_shape_that_broadcast(shape):
+    """The area of a latitude-longitude grid is (nlat, 1)."""
+    rng = np.random.default_rng(0)
+    chi, xi, area = rng.uniform(0.1, 1.0, (4, 6)), rng.uniform(0.1, 0.9, (4, 6)), rng.uniform(1.0, 2.0, shape)
+    flat = chi.ravel(), xi.ravel(), np.broadcast_to(area, chi.shape).ravel()
+    assert mixing_diagnostics(chi, xi, area) == mixing_diagnostics(*flat)
+    assert (mixing_bounds(chi, xi, area, np.full((4, 1), 1e-3), 1e-3, seed=0)
+            == mixing_bounds(*flat, 1e-3, 1e-3, seed=0))
+
+
+def test_fields_of_two_shapes_are_refused():
+    chi = np.full((4, 6), 0.5)
+    with pytest.raises(ValueError):
+        mixing_diagnostics(chi, chi.T, 1.0)

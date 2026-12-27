@@ -171,3 +171,24 @@ def test_wind_validation():
         WindSpec("x", 0.1, x_m=1.0)
     with pytest.raises(ValueError, match="WindSpec"):
         SWParams(wind="none", winds=("x",))
+
+
+def test_a_patch_across_the_seam_of_a_periodic_axis():
+    """The window is that of the nearest image of its centre: moving the patch along moves τ along."""
+    base = dict(nx=40, ny=20, Lx=4.0e6, Ly=2.0e6, periodic_x=True, periodic_y=True, beta=0.0, wind="none")
+
+    def tau(x_m, y_m):
+        w = WindSpec("x", 0.1, x_m=x_m, dx=1.2e6, y_m=y_m, dy=8.0e5, y_plateau=1.0e5)
+        return geometry(SWParams(winds=(w,), **base)).tau_terms[0][1]
+
+    inside = tau(2.0e6, 1.0e6)
+    np.testing.assert_allclose(tau(1.0e5, 1.0e6), np.roll(inside, -19, axis=1), atol=1e-15)
+    np.testing.assert_allclose(tau(2.0e6, 0.0), np.roll(inside, -10, axis=0), atol=1e-15)
+    np.testing.assert_allclose(tau(6.0e6, 1.0e6), inside, atol=1e-15)      # a whole turn further
+
+
+def test_a_flat_side_needs_an_end():
+    w = WindSpec("x", 0.1, x_m=1.0e6, dx=1.0e6, x_flat="west")
+    with pytest.raises(ValueError, match="x_flat"):
+        SWParams(periodic_x=True, wind="none", winds=(w,))
+    SWParams(wind="none", winds=(w,))

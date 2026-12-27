@@ -5,6 +5,51 @@ History
 Unreleased
 ----------
 
+* **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
+  condensation does to saturation (issue 71): in "dilute" and "full" air the
+  longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and
+  ``box.run`` refuses longer ones, which condensed too much. Runs whose step
+  sound sets do not change. ``jax.vmap`` of ``box.run`` over ``e_ref`` or
+  ``planet.latent_ref`` in such air now fails; over ``box.step`` it works.
+* **Fixed** — dew in "full" and "cloudy" air takes the wind, temperature and
+  kinetic energy of the lowest layer along; it left them behind, which sped up
+  the wind and warmed the air a little.
+* **Fixed** — in "full" air rain cannot evaporate and fall out of a layer
+  beyond what there is, and ``physics.saturated`` evaporates no cloud unasked
+  where the vapour is below 0.
+* **Fixed** — rain no longer warms a slab for lying above height 0;
+  ``physics.slab_at`` and ``slab_temperature`` take the ``height``.
+* **Fixed** — ``climt_fv.benard.max_stable_dt`` of the Boussinesq box gives
+  "upwind1", "centred4" and "centred6" the shorter steps that they need, takes
+  every parameter that JAX traces, and counts vapour below 0 at the plates as 0.
+* **Fixed** — ``box.max_stable_dt`` with a traced fall speed in a NumPy state;
+  the gradient of the cut of rain where next to none is left; and for "cloudy"
+  air the limit is that of the saturated air that ``box.run`` starts from.
+* **Changed** — the Bénard boxes refuse, by name, parameters and options out of
+  range that they took before, and ``cases.compressible_box`` gives Earth's
+  rain to Earth only: "full" air on another planet needs its ``cloud``.
+* **Fixed** — the initial states of ``climt_fv.lcs.waves`` have no flow through
+  the closed walls. They had that of the wave of an unbounded plane, which the
+  model kept for the whole run, so that water passed the walls: 71 % of the
+  largest v for ``rossby_packet`` with walls at 5 degrees, 2.6 % at 10 degrees and
+  nothing that matters at 20 degrees.
+* **Fixed** — a wind patch (``WindSpec``) across the seam of a periodic axis blows
+  on both sides of it; it ended in a jump. ``wind_profile`` takes ``period``.
+  ``x_flat`` with ``periodic_x=True`` is refused. Other winds stay as they were.
+* **Fixed** — ``free_wave_fields`` and ``group_velocity`` for the Yanai wave
+  (j = 0) at a period of 13.2 days (mode 1), where they were 0/0. ``omega_of_k``,
+  ``k_of_omega`` and ``rossby_packet`` refuse j = 0, for which they could return
+  a root that is no wave, and ``omega_of_k`` refuses k > 0 for "rossby".
+* **Added** — ``climt_fv.shallow_water.run(positive_h=False)``, for a linear model
+  whose h only stands for a pressure. ``lcs.run_modes`` uses it: a slow mode
+  (below about 0.75 m/s with ``yanai_packet``) was refused at step 0.
+* **Changed** — ``climt_fv.shallow_water.run`` refuses a state of the wrong shape
+  or with flow through a wall, and values of ``phys`` that ``SWParams`` refuses.
+* **Fixed** — under JAX, ``shallow_water.tendency`` and ``step`` can be
+  differentiated with respect to the time, the wind scale and ``phys`` also from
+  a NumPy state, and refuse these, ``dt`` and the forcing in single precision.
+* **Fixed** — ``lcs.Domain`` without open sides takes a ``res`` that does not
+  divide the width of the sponge, and ``run_modes`` a state whose tracers are None.
 * **Fixed** — ``LatLonGrid.courant_y`` divides the swept area by the area of
   the cell it was swept from. Where the wind changes sign between a face and
   the midpoint of the way, it took the cell on the other side, up to 3 times

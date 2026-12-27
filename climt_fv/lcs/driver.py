@@ -92,7 +92,8 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
     every ``frame_interval`` seconds.
 
     ``initial`` is a list of ``SWState`` (one per mode; None, or a None entry,
-    means rest). ``snapshot(state) -> pytree`` reduces each frame (default:
+    means rest). Their h may be ≤ 0: it only stands for the mode's pressure.
+    ``snapshot(state) -> pytree`` reduces each frame (default:
     ``book_frame`` of that mode). ``backend`` is "jax" (float64; raises
     ``JaxPrecisionError`` if ``jax_enable_x64`` is off) or "numpy".
 
@@ -112,7 +113,7 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
     if len(initial) != len(modes):
         raise ValueError(f"initial must hold one state per mode: got {len(initial)} for "
                          f"{len(modes)} modes")
-    if not (isinstance(n_frames, (int, np.integer)) and n_frames >= 1):
+    if not (isinstance(n_frames, (int, np.integer)) and not isinstance(n_frames, bool) and n_frames >= 1):
         raise ValueError(f"n_frames must be an integer >= 1, got {n_frames!r}")
     if not frame_interval > 0:
         raise ValueError(f"frame_interval must be > 0, got {frame_interval!r}")
@@ -137,10 +138,10 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
         import jax.numpy as jnp
 
         def to_backend(s):
-            return SWState(*(jnp.asarray(x, dtype=jnp.float64) for x in s))
+            return SWState(*(jnp.asarray(x, dtype=jnp.float64) for x in s[:3]))
     else:
         def to_backend(s):
-            return SWState(*(np.asarray(x, dtype=np.float64) for x in s))
+            return SWState(*(np.asarray(x, dtype=np.float64) for x in s[:3]))
 
     frames, dts, ks = [], [], []
     for mode, s0 in zip(modes, initial):
@@ -149,7 +150,8 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
         dt = frame_interval / k
         rest = rest_state(p, phys=phys)
         if s0 is not None:
-            if len(s0) > 3 and len(s0[3]) > 0:
+            carried = s0[3] if len(s0) > 3 else None
+            if carried is not None and (np.ndim(carried) == 0 or len(carried) > 0):
                 raise ValueError("the initial states of run_modes may not hold tracers: a mode's wind is only a part "
                                  "of the wind, and a tracer moves with the sum over all modes")
             for name, a, b in zip(SWState._fields[:3], s0, rest):
@@ -159,7 +161,7 @@ def run_modes(domain, modes, initial=None, *, nu_h=0.0, winds=(), frame_interval
                         f"grid needs {np.shape(b)}; build the initial state from the same Domain "
                         "(same res and open sides) passed to run_modes")
         state = to_backend(rest if s0 is None else s0)
-        res = run(state, p, dt, k * n_frames, save_every=k, check_every=k, phys=phys,
+        res = run(state, p, dt, k * n_frames, save_every=k, check_every=k, phys=phys, positive_h=False,
                   snapshot=snapshot or book_frame(domain, mode))
         frames.append(tree_map(np.asarray, res.snapshots))
         dts.append(dt)
