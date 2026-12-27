@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 * **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
   condensation does to saturation (issue 71): in "dilute" and "full" air the
   longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and
