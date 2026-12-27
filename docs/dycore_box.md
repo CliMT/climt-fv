@@ -345,7 +345,7 @@ The numbers and the reason are in [the vertical slice](vertical_slice.md), secti
 
 ## Scores
 
-Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets.
+Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets. They were measured without a limiter. With the default one the front of the density current is at 15 239 m in cells of 400 m and at 15 282 m in cells of 200 m, with either kind of step.
 
 | case | score | explicit | 4 sub-steps |
 |---|---|---|---|

@@ -86,7 +86,7 @@ def _timed_current(case, dt=None):
     return end, _energy_change(start, end, config, planet, column) - float(stated), dt, seconds
 
 
-@pytest.mark.parametrize("spacing, dt, position, loss", ((400., 2.4, 15420., 395.), (200., 1.2, 15475., 225.)))
+@pytest.mark.parametrize("spacing, dt, position, loss", ((400., 2.4, 15239., 395.), (200., 1.2, 15282., 225.)))
 def test_density_current(spacing, dt, position, loss):
     case = _split(density_current(spacing))
     config, planet, _, state = case
@@ -100,9 +100,17 @@ def test_density_current(spacing, dt, position, loss):
         print(f"  explicit, step {its_dt:.3g} s, {its_seconds:.1f} s of computing: unaccounted "
               f"{its_unaccounted:.2f} J/m2")
     assert abs(got - position) < 20
-    assert asymmetry < 1e-6
+    assert asymmetry < 1e-2         # K: rounding tips switches in colella_sekora; 2e-3 measured
     assert abs(mass) < 1e-13
     assert -loss < unaccounted < 0
+
+
+def test_density_current_is_symmetric():
+    """To rounding, with a limiter that does not jump."""
+    config, planet, column, state = _split(density_current(400.))
+    case = replace(config, limiter="monotone"), planet, column, state
+    end, *_ = _timed_current(case, 2.4)
+    assert _current_scores(end, state, config, planet)[2] < 1e-6
 
 
 @functools.lru_cache(maxsize=None)
