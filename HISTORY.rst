@@ -13,6 +13,8 @@ History
   that ``jax.lax.scan`` accepts the state; ``air_column`` computes in float64
   from float32 NumPy arrays without numba too, and gives all its fields as JAX
   arrays when any argument is one.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
 0.4.0
 -----
