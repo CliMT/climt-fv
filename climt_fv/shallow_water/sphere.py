@@ -12,6 +12,9 @@ In space the volume, the angular momentum (but for the push of the ground) and t
 upwind part close to round-off, with the polar filter on. Over a time step volume and angular momentum still do; the
 energy changes at the third order of RK3. The energy that the upwind part removes is lost: shallow water has no heat.
 
+Any number of passive tracers can go along. ``state.tracers`` holds depth x concentration; each moves with the flux of
+the depth times a face value of its concentration, so a uniform tracer stays uniform and the total of each is kept.
+
 Integrals over the globe are per unit density: energies in m5/s2, angular momenta in m5/s.
 """
 
@@ -22,7 +25,8 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from climt_fv import angular_momentum as am
-from climt_fv import cgrid, driver
+from climt_fv import cgrid, driver, tracers
+from climt_fv import latlon_transport as latlon
 from climt_fv._xp import namespace
 from climt_fv.grids import LatLonGrid
 from climt_fv.integrate import ws_rk3
@@ -46,14 +50,25 @@ class SphereConfig:
 
     ``rows`` of equal width lie between the poles, the first one in the south; ``columns`` is 2 ``rows`` if None.
     ``upwind``, from 0 (centred) to 1 (third order), scales the part of the face values that damps grid-scale waves;
-    centred runs fill with noise. ``lat_cut`` (radians) is where the polar filter starts."""
+    centred runs fill with noise. ``lat_cut`` (radians) is where the polar filter starts.
+
+    ``scalar_scheme``, one of ``latlon_transport.SCHEMES``, ``tracer_limiter``, None, "monotone" or "colella_sekora",
+    which spares smooth peaks, and ``tracer_positive`` are for the passive tracers. With ``tracer_positive`` no tracer
+    falls below 0: a step takes no more out of a cell than was there. Shallow, fast water can carry more than its own
+    depth out of a cell in one step, and then even a uniform tracer is cut. Tracers need an even number of columns."""
 
     rows: int
     columns: int = None
     upwind: float = 1.
     lat_cut: float = np.pi / 4
+    scalar_scheme: str = "upwind3"
+    tracer_limiter: str = "monotone"
+    tracer_positive: bool = False
 
     def __post_init__(self):
+        tracers.check_options(self.tracer_limiter, self.tracer_positive, latlon.LIMITERS)
+        if self.scalar_scheme not in latlon.SCHEMES:
+            raise ValueError(f"scalar_scheme must be one of {latlon.SCHEMES}, got {self.scalar_scheme!r}")
         if self.columns is None:
             object.__setattr__(self, "columns", 2 * self.rows)
         for name in ("rows", "columns"):
@@ -95,6 +110,7 @@ class SphereState(NamedTuple):
     h: Any                  # depth of the cells, (rows, columns), m
     angular_momentum: Any   # depth of a u-cell times its angular momentum per unit mass, on the west faces, m3/s
     v: Any                  # northward wind on the row edges between the poles, (rows - 1, columns), m/s
+    tracers: Any = ()       # depth x concentration of passive tracers, (n, rows, columns)
 
 
 class StepFlux(NamedTuple):
@@ -123,6 +139,12 @@ def _check_shapes(config, **fields):
 
 def _check_state(state, config):
     _check_shapes(config, h=state.h, angular_momentum=state.angular_momentum, v=state.v)
+    if tracers.none(state.tracers):
+        return
+    tracers.prepared(state.tracers, (config.rows, config.columns))      # for its message
+    if config.columns % 2:
+        raise ValueError(f"with tracers the number of columns must be even, so that a row goes on half way around "
+                         f"beyond a pole; got {config.columns}")
 
 
 def from_winds(h, u, v, config, planet):
@@ -144,10 +166,11 @@ def winds(state, config, planet):
 # ------------------------------------------------------------------ time
 
 
-def tendency(state, config, planet, ground=0.):
+def tendency(state, config, planet, ground=0., *, tracer_room=None):
     """(rates, flux): the rates of change, a ``SphereState`` per second, and the :class:`StepFlux` of the state.
 
-    ``ground`` is the height of the ground in m, a scalar or one value per cell."""
+    ``ground`` is the height of the ground in m, a scalar or one value per cell. ``tracer_room``, an array like
+    ``state.tracers``, is the most that may leave a cell per second; :func:`step` sets it, and None is no bound."""
     _check_shapes(config, ground=ground)
     u, v = winds(state, config, planet)
     rows = _rows(config, planet)
@@ -155,9 +178,19 @@ def tendency(state, config, planet, ground=0.):
     F, G = am.mass_fluxes(mass, u, v, rows)
     flow = am.advect(mass, u, v, F, G, planet.omega, rows, config.upwind)
     torque, force = am.push(mass, planet.g0 * (state.h + ground), rows)
+
+    def tracer_rate(amount, *room):
+        c, choice = amount / state.h, (config.scalar_scheme, config.tracer_limiter)
+        x, y = F * latlon.face_x(c, F, *choice), G * latlon.face_y(c, G, *choice)
+        if room:
+            cut = latlon.no_more_than(room[0] * rows.area, x, y)
+            x, y = x * cut[0], y * cut[1]
+        return -am.outflow(x, y) / rows.area
+
+    moved = tracers.each(tracer_rate, state.tracers, *(() if tracer_room is None else (tracer_room,)))
     rates = SphereState(-am.outflow(F, G) / rows.area,
                         (flow.angular_momentum + rows.smooth(torque)) / rows.area,
-                        (flow.v_momentum + rows.smooth(flow.turning + force)) / am.v_mass(mass))
+                        (flow.v_momentum + rows.smooth(flow.turning + force)) / am.v_mass(mass), moved)
     return rates, StepFlux(F, G, flow.removed)
 
 
@@ -166,7 +199,8 @@ def step(state, config, planet, dt, ground=0.):
 
     ``flux`` is that of the last stage, so the depth changes by -dt times the net outflow of ``flux`` over the area of a
     cell, r^2 cos(phi) dphi dlambda, to round-off."""
-    return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground), dt)
+    room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
+    return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground, tracer_room=room), dt)
 
 
 def max_stable_dt(state, config, planet, *, safety=.8):
@@ -175,7 +209,9 @@ def max_stable_dt(state, config, planet, *, safety=.8):
     The limit is sqrt(3) over the largest sum, over the cells, of the frequencies of the wind, |u|/dx + |v|/dy, and of
     gravity waves, 2 sqrt(g h (1/dx^2 + 1/dy^2)). The polar filter holds the waves to their dx at ``lat_cut``. It lets
     the broad flow over a pole pass, so u, filtered, counts with the dx of its own row: with a wind W over a pole the
-    step falls as the square of the spacing, to r dphi dlambda sqrt(3) / (2 W). An estimate, not a guarantee."""
+    step falls as the square of the spacing, to r dphi dlambda sqrt(3) / (2 W). Tracers feel the wind alone, but their
+    scheme may allow less than sqrt(3) (``latlon_transport.COURANT``); if the state has any, the step suits them too. An
+    estimate, not a guarantee."""
     u, v = winds(state, config, planet)
     xp = namespace(state.h, *planet)
     rows = _rows(config, planet)
@@ -183,7 +219,10 @@ def max_stable_dt(state, config, planet, *, safety=.8):
     speed_v = am.with_zeros(abs(v)) / rows.dy
     wind = abs(rows.smooth(u)) / rows.dx + xp.maximum(speed_v[1:], speed_v[:-1])
     wave = 2 * xp.sqrt(planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
-    return safety * 3**.5 / (xp.max(wind) + wave)
+    frequency = (xp.max(wind) + wave) / 3**.5
+    if not tracers.none(state.tracers):
+        frequency = xp.maximum(frequency, xp.max(wind) / latlon.COURANT[config.scalar_scheme])
+    return safety / frequency
 
 
 def _step(state, t, dt, traced, static):
@@ -193,14 +232,17 @@ def _step(state, t, dt, traced, static):
 
 def _health(xp, state):
     healthy = xp.all(state.h > 0)
-    for field in state:
+    for field in state[:3]:
         healthy = healthy & xp.all(xp.isfinite(field))
-    return (healthy,)
+    return healthy, tracers.finite(state.tracers)
 
 
-def _guard(n, dt, healthy):
-    if bool(healthy):
+def _guard(n, dt, healthy, tracers_finite):
+    if bool(healthy) and bool(tracers_finite):
         return
+    if bool(healthy):
+        raise FloatingPointError(f"step {n}: a tracer is not finite, but the water is (t = {n * dt:.6g} s); correct "
+                                 "the initial tracers")
     if n == 0:
         raise FloatingPointError("step 0: the initial state has a field that is not finite or a cell without water; "
                                  "correct the state (does the ground reach above the surface?)")
@@ -229,6 +271,8 @@ def run(state, config, planet, dt, nsteps, *, ground=0., save_every=None, check_
     driver.check_schedule(nsteps, save_every, check_every)
     _check_state(state, config)
     _check_shapes(config, ground=ground)
+    state = SphereState(*state)._replace(
+        tracers=tracers.prepared(state.tracers, (config.rows, config.columns), positive=config.tracer_positive))
     _guard(0, dt, *_health(namespace(*state), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
@@ -236,7 +280,7 @@ def run(state, config, planet, dt, nsteps, *, ground=0., save_every=None, check_
     if dt > limit:
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, "
                          f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
-    return driver.run(_step, SphereState(*state), dt, nsteps, health=_health, guard=_guard, traced=(planet, ground),
+    return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, ground),
                       static=(config,), save_every=save_every, check_every=check_every, snapshot=snapshot)
 
 
@@ -259,6 +303,13 @@ def total_angular_momentum(state, config, planet):
     rows = _rows(config, planet)
     xp, mass = namespace(*state, *planet), am.u_mass(state.h * rows.area)
     return xp.sum(mass * rows.R * u), planet.omega * xp.sum(mass * rows.R**2)
+
+
+def tracer_totals(state, config, planet):
+    """The amount of each tracer on the globe, the unit of the concentration x m3; ``()`` without tracers."""
+    _check_state(state, config)
+    area = _rows(config, planet).area
+    return tracers.each(lambda amount: namespace(amount, *planet).sum(amount * area), state.tracers)
 
 
 def vorticity(state, config, planet):

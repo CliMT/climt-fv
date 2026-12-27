@@ -18,7 +18,7 @@ from tests.sphere_helpers import PLANET, random_state  # noqa: E402
 
 
 def _to_jax(state):
-    return SphereState(*(jnp.asarray(q) for q in state))
+    return jax.tree.map(jnp.asarray, state)
 
 
 @pytest.mark.parametrize("upwind", [0., 1.])
@@ -71,7 +71,7 @@ def test_gradients_at_rest_by_every_input():
 
     def of_the_end(h, planet, ground):
         state, _ = step(from_winds(h, zero, zero[1:], case.config, planet), case.config, planet, 300., ground)
-        return sum(jnp.sum(q**2) for q in state) + total_angular_momentum(state, case.config, planet)[0]
+        return sum(jnp.sum(q**2) for q in state[:3]) + total_angular_momentum(state, case.config, planet)[0]
 
     slopes = jax.grad(of_the_end, argnums=(0, 1, 2))(jnp.asarray(5000 - case.ground), PLANET, jnp.asarray(case.ground))
     assert all(np.all(np.isfinite(q)) for q in jax.tree.leaves(slopes))
