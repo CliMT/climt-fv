@@ -2,10 +2,12 @@
 table of its means."""
 
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -77,14 +79,17 @@ def test_a_run_in_two_parts_is_the_run_in_one(script, tmp_path, kind, extra):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind, hydrostatic", (("full", True), ("dry", False)))
-def test_a_line_holds_the_numbers_of_its_block(script, tmp_path, kind, hydrostatic):
+def test_a_line_holds_the_numbers_of_its_block(script, tmp_path, monkeypatch, kind, hydrostatic):
+    # A clock that goes on 0.02 s each time it is read: a block on a fast machine.
+    clock = itertools.count()
+    monkeypatch.setattr(script, "time", types.SimpleNamespace(time=lambda: .02 * next(clock)))
     script.main(arguments(tmp_path, 1, kind, *([] if hydrostatic else ["--non-hydrostatic"])))
     line, = lines(tmp_path)
     state = saved(tmp_path)
     config, params, column, before = cases.pauluis_held(kind, 16, 8, hydrostatic=hydrostatic)
     n = round(BLOCK / line["dt"])
     assert line["dt"] == BLOCK / n and n % (script.SNAPSHOTS * script.CHECK_EVERY) == 0
-    assert line["restarts"] == 0 and line["seconds"] > 0 and line["commit"]
+    assert line["restarts"] == 0 and line["seconds"] == pytest.approx(.02) and line["commit"]
     assert line["block"] == 1 and line["days"] == BLOCK / 86400 and line["kind"] == kind
     result = box.run(on_jax(before), config, params, column, line["dt"], n, save_every=n // script.SNAPSHOTS)
     after = result.state
