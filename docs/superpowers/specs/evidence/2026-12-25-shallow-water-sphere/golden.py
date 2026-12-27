@@ -26,7 +26,8 @@ if __name__ == "__main__":
         name = f"{rows}x{columns}"
         out.update({f"{name}.h": h, f"{name}.ground": ground, f"{name}.u": u, f"{name}.v": v})
         for upwind in (0., 1.):
-            model = sphere.Sphere(rows, RADIUS, OMEGA, G, "am", "wind", upwind=upwind, across="wind", b=ground, nlon=columns)
+            model = sphere.Sphere(rows, RADIUS, OMEGA, G, "am", "twice", upwind=upwind, across="wind", b=ground,
+                                  nlon=columns)
             rates = model.tendency(model.pack(h, u, v))
             for field, rate, per in zip(("h", "angular_momentum", "v"), rates, (model.area, model.area, 1.)):
                 out[f"{name}.upwind{upwind:.0f}.{field}"] = np.asarray(rate / per)
