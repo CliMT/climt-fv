@@ -119,3 +119,10 @@ def test_split_sweeps_deep_conserves_mass(sampling):
           f"max |cx| {np.abs(cx).max():.2f}, max |cy| {np.abs(cy).max():.3f}")
     assert drift <= 1e-13
     assert spread <= 1e-13
+
+
+@pytest.mark.parametrize("radius", [RADII, RADII[:, None], 0.0, -A, float("nan")], ids=str)
+def test_a_radius_that_is_not_one_per_level_is_refused(radius):
+    """One radius per level is (levels, 1, 1); (levels,) would be read as one per longitude."""
+    with pytest.raises(ValueError, match="radius"):
+        LatLonGrid.from_sampling("gl", 8, radius=radius)

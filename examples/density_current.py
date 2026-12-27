@@ -12,6 +12,7 @@ lid, this one a lid of constant pressure (docs/vertical_slice.md). Runs under JA
 """
 
 import argparse
+import os
 from dataclasses import replace
 
 import numpy as np
@@ -25,6 +26,7 @@ def main(spacing=400., duration=900., plot=False, substeps=None):
     config = replace(config, n_acoustic=substeps)
     nsteps = int(np.ceil(duration / max_stable_dt(state, config, planet, column=column)))
     start = state
+    os.environ.setdefault("JAX_PLATFORMS", "cpu")       # jax-metal has no float64
     try:
         import jax
     except ImportError:

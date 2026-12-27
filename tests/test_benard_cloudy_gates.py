@@ -32,6 +32,7 @@ def test_the_state_is_the_published_one():
     assert abs(rates.w[:, :, 0]).max() < 1e-10 and rates.w.max() == pytest.approx(2 / 300 * planet.g0, rel=.02)
 
 
+@pytest.mark.jax
 @pytest.mark.slow
 @pytest.mark.gate
 def test_moist_bubble():

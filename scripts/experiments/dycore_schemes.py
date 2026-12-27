@@ -19,24 +19,27 @@ non-hydrostatic slices, from ``climt_fv.dycore.cases.slice`` but the last:
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
-import jax
-import jax.numpy as jnp
-import numpy as np
+os.environ.setdefault("JAX_PLATFORMS", "cpu")       # jax-metal has no float64
 
-from climt_fv._xp import tree_map
-from climt_fv.dycore import balanced_heights
-from climt_fv.dycore.cases.slice import bubble, density_current, diffusion, front, hill, wave
-from climt_fv.dycore.config import DycoreConfig
-from climt_fv.dycore.energy import total_energy
-from climt_fv.dycore.model import max_stable_dt, run
-from climt_fv.dycore.state import Column, DycoreState
-from climt_fv.dycore.thermo import pressure_temperature, sigma
-from climt_fv.planet import Planet
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
+
+from climt_fv._xp import tree_map  # noqa: E402
+from climt_fv.dycore import balanced_heights  # noqa: E402
+from climt_fv.dycore.cases.slice import bubble, density_current, diffusion, front, hill, wave  # noqa: E402
+from climt_fv.dycore.config import DycoreConfig  # noqa: E402
+from climt_fv.dycore.energy import total_energy  # noqa: E402
+from climt_fv.dycore.model import max_stable_dt, run  # noqa: E402
+from climt_fv.dycore.state import Column, DycoreState  # noqa: E402
+from climt_fv.dycore.thermo import pressure_temperature, sigma  # noqa: E402
+from climt_fv.planet import Planet  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)
 

@@ -50,6 +50,8 @@ def _filaments():
 
 
 def _cylinder_bounds():
+    """The files hold float32, in which 0.1 is 0.1 + 1.5e-9: a run without any undershoot has a ``phi_min`` of 1.7e-9.
+    That is as much as such a file can say, and the bar keeps it instead of claiming an exact 0."""
     lo, hi = CYLINDER_RANGE
     for dl in (1.5, 0.75):
         for cn in (0.2, 1.2):

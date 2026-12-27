@@ -49,3 +49,13 @@ def test_the_gradient_is_finite_where_little_or_nothing_is_left(size):
         return (1e3 * renormalise_outflow(held, (outflow,), 1.0, axes=(-1,), periodic=(True,))[0]).sum()
 
     assert jnp.all(jnp.isfinite(jax.grad(kept)(held)))
+
+
+def test_a_traced_step_or_sink_is_enough():
+    """With NumPy fields the length of the step or the sink may be the only traced input."""
+    def left(dt, sink):
+        (F,), gone = renormalise_outflow(np.full(4, 0.5), (np.ones(4),), dt, axes=(-1,), periodic=(True,), sink=sink)
+        return jnp.sum(F) + jnp.sum(gone)
+
+    assert np.isfinite(jax.grad(left)(2.0, np.ones(4)))
+    assert np.isfinite(jax.grad(left, argnums=1)(2.0, jnp.ones(4))).all()

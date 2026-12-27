@@ -25,14 +25,14 @@ def _leaves(tree):
 
 
 def assert_tree_allclose(a, b, rtol=1e-12, atol_scale=1e-14):
-    """Leafwise allclose with atol = atol_scale * max|b| per leaf."""
+    """Leafwise allclose with atol = atol_scale * max|b| per leaf. NaN is never close, not to NaN either."""
     la, lb = _leaves(a), _leaves(b)
     assert len(la) == len(lb), f"tree sizes differ: {len(la)} vs {len(lb)}"
     for x, y in zip(la, lb):
         x, y = np.asarray(x), np.asarray(y)
         assert x.shape == y.shape, f"shapes differ: {x.shape} vs {y.shape}"
         atol = atol_scale * (float(np.max(np.abs(y))) if y.size else 0.0)
-        np.testing.assert_allclose(x, y, rtol=rtol, atol=atol)
+        np.testing.assert_allclose(x, y, rtol=rtol, atol=atol, equal_nan=False)
 
 
 def numpy_vs_jax(fn, args, static_kwargs, rtol=1e-12):

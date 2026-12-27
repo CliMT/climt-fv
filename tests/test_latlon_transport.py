@@ -75,3 +75,32 @@ def test_a_cell_below_zero_gives_nothing():
     x, y, down = flows()
     a, _, _ = lt.no_more_than(np.full(x.shape, -1.), x, y, down)
     assert not (a * x).any()
+
+
+def test_a_cell_that_would_be_drained_exactly_keeps_a_hair():
+    """The factor does not jump at an outflow of all there is, and what stays is not below 0."""
+    y = np.zeros((ROWS + 1, COLUMNS))
+    for out in (1 - 5e-15, 1., 1 + 1e-15):
+        x = np.zeros((ROWS, COLUMNS))
+        x[:, 0] = -out
+        factor = lt.no_more_than(np.ones((ROWS, COLUMNS)), x, y)[0][0, 0]
+        np.testing.assert_allclose(factor * out, 1 - 1e-14, rtol=0, atol=1e-15)
+
+
+def test_tracers_and_levels_together():
+    """More axes in front, as for several tracers at once, give what each gives alone."""
+    each = [flows(seed) for seed in range(3)]
+    room = 2 * np.random.default_rng(1).random((3, *each[0][0].shape))
+    together = lt.no_more_than(room, *(np.stack(field) for field in zip(*each)))
+    for n, fields in enumerate(each):
+        for got, want in zip(together, lt.no_more_than(room[n], *fields)):
+            np.testing.assert_array_equal(got[n], want)
+
+
+def test_a_grid_that_cannot_go_on_beyond_a_pole_is_refused():
+    with pytest.raises(ValueError, match="even number of columns.*got 7"):
+        lt.face_y(np.ones((4, 7)), np.ones((5, 7)), "upwind3")
+    with pytest.raises(ValueError, match="at least 3 rows.*got 2"):
+        lt.face_y(np.ones((2, 8)), np.ones((3, 8)), "upwind3")
+    with pytest.raises(ValueError, match="at least 3 columns.*got 2"):
+        lt.face_x(np.ones((4, 2)), np.ones((4, 2)), "upwind3")
