@@ -9,7 +9,13 @@ and (Vu, Vv) the viscous terms of ``operators``; h_u is H in linear mode;
 plus, from ``p.winds``, Σ T(t) τ/(ρ₀ h_face) on u (τˣ) or v (τʸ), and from
 ``p.sponges``, −c σ u and −c σ (h − H) with c = √(g′H) (book eq. C.3).
 Wall-face tendencies are exactly 0, so the normal velocity on a wall stays 0
-at every RK stage.
+at every RK stage (``run`` refuses a state in which it is not 0).
+
+What is conserved, in a closed or periodic basin without ``forcing``: the total
+of h to round-off if γ_h = 0 and there are no sponges, whatever the wind and
+friction. Energy and potential enstrophy are lost to r, A, γ_h and the sponges
+and gained from the wind; without all of these the nonlinear scheme keeps one
+of the two (``p.pv_scheme``) but for the error of the time step.
 
 Passive tracers, amounts q = h c per area, move with the same mass fluxes:
 
@@ -124,7 +130,11 @@ def _tendency(state, p, t, forcing, wind_scale, phys):
     g = _geometry(p)
     ph = resolve_phys(p, phys)
     u, v, h = state.u, state.v, state.h
-    xp = namespace(u, v, h)
+    F = None if forcing is None else forcing(t)
+    brought = ()
+    if F is not None:
+        brought = (F.u, F.v, F.h, *(F.tracers if isinstance(F.tracers, (tuple, list)) else (F.tracers,)))
+    xp = namespace(u, v, h, t, wind_scale, *ph, *brought)
     U, V = mass_fluxes(state, p, ph)
     q = potential_vorticity(state, p, g, ph)
     Cu, Cv = pv_flux(q, U, V, p)
@@ -150,8 +160,7 @@ def _tendency(state, p, t, forcing, wind_scale, phys):
         dh = dh - c * g.sponge_h * (h - ph.H)
         damped = damped - c * g.sponge_h * (h - ph.H)
     carried = _carry(state, U, V, damped, p, g)
-    if forcing is not None:
-        F = forcing(t)
+    if F is not None:
         du, dv, dh = du + F.u, dv + F.v, dh + F.h
         carried = carried._replace(source=_arriving(F.tracers, state.tracers, carried.source))
     du = xp.where(g.wall_u[None, :], 0.0, du)
@@ -186,9 +195,12 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
 
     The pytree (state, t) is integrated with dt/dt = 1, so the three stages
     see t, t + dt and t + dt/2. The step flux is the RK3 combination of the
-    stage mass fluxes: without forcing, h_new = h − dt·divergence(step flux).
+    stage mass fluxes: h_new = h − dt·divergence(step flux) where nothing else
+    changes h, that is without forcing, γ_h and sponges.
     With ``p.tracer_positive`` the tracers' outflow over the step is cut so
     that none falls below 0 (Skamarock 2006)."""
+
+    namespace(state.h, dt)      # the float64 check
 
     def rhs(y):
         s, tt = y
@@ -289,6 +301,31 @@ def _guard(n, dt, finite, hmin, carried):
     )
 
 
+def _guard_any_h(n, dt, finite, hmin, carried):
+    """``_guard`` where h may be ≤ 0."""
+    _guard(n, dt, finite, 1.0, carried)
+
+
+def _check_state(state, p):
+    """``state`` must have the shapes of ``p``'s grid and no flow through its walls but for rounding: sin(π) is not 0."""
+    g = _geometry(p)
+    for name, shape in (("u", (p.ny, g.x_f.size)), ("v", (g.y_f.size, p.nx)), ("h", (p.ny, p.nx))):
+        if np.shape(getattr(state, name)) != shape:
+            raise ValueError(f"{name} must have the shape {shape} on the grid of p, got "
+                             f"{np.shape(getattr(state, name))}")
+    for name, through, walls in (("u", state.u[:, [0, -1]], "east/west" if g.wall_u.any() else None),
+                                 ("v", state.v[[0, -1], :], "north/south" if g.wall_v.any() else None)):
+        if walls is None:
+            continue
+        try:
+            leaks = bool((abs(through) > 1e-12 * abs(getattr(state, name)).max()).any())
+        except Exception:       # a value that JAX does not know yet
+            continue
+        if leaks:
+            raise ValueError(f"{name} is not 0 on the {walls} walls. The model never changes the velocity through a "
+                             "wall, so water would pass it for the whole run: set it to 0 in the initial state")
+
+
 def _check_args(p, dt, nsteps, save_every, check_every, phys):
     if not isinstance(p, SWParams):
         raise TypeError(f"p must be SWParams, got {type(p).__name__}")
@@ -311,14 +348,18 @@ def _concrete_phys(p, phys):
     if not isinstance(phys, SWPhys):
         raise TypeError(f"phys must be SWPhys or None, got {type(phys).__name__}")
     try:
-        return SWPhys(*(float(x) for x in phys))
+        phys = SWPhys(*(float(x) for x in phys))
     except Exception as err:  # a tracer or a non-scalar
         raise TypeError("phys must hold concrete scalars (Python floats or 0-d arrays); "
                         "it is traced inside run, not passed in traced") from err
+    for name, x in phys._asdict().items():      # as SWParams does for its own
+        if not (x > 0 if name in ("gprime", "H") else x >= 0):
+            raise ValueError(f"phys.{name} must be {'> 0' if name in ('gprime', 'H') else '>= 0'}, got {x!r}")
+    return phys
 
 
 def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
-        wind_scale=1.0, phys=None, snapshot=None):
+        wind_scale=1.0, phys=None, snapshot=None, positive_h=True):
     """Advance ``state`` by ``nsteps`` RK3 steps of ``dt`` from t = 0.
 
     NumPy inputs run a Python loop; JAX inputs run a jitted ``lax.scan`` in
@@ -347,8 +388,14 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
 
     The tracers of ``state`` are first made one float64 array (n, ny, nx).
 
+    ``positive_h=False`` lets h be ≤ 0, for a linear model without tracers whose
+    h only stands for a pressure, as in ``climt_fv.lcs``: no equation then
+    divides by it.
+
     Raises ValueError before stepping if they have another shape, or one is
-    negative with ``p.tracer_positive``, or if ``dt > max_stable_dt(p, safety=1.0)``,
+    negative with ``p.tracer_positive``, if u, v or h does not have the shape of
+    the grid or there is flow through a wall, if a value of ``phys`` is one that
+    ``SWParams`` would refuse, or if ``dt > max_stable_dt(p, safety=1.0)``,
     and FloatingPointError("step n: ...") if a field is non-finite or
     min(h) ≤ 0 at a check (at step 0 and at least every ``check_every``
     steps, so n is at most check_every steps after the failure). A transient
@@ -357,6 +404,10 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     dt = _check_args(p, dt, nsteps, save_every, check_every, phys)
     state = SWState(*state)
     state = state._replace(tracers=tracers.prepared(state.tracers, (p.ny, p.nx), positive=p.tracer_positive))
-    return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard,
+    if not positive_h and (p.nonlinear or not tracers.none(state.tracers)):
+        raise ValueError("positive_h=False needs a linear model (nonlinear=False) without tracers: the others divide "
+                         "by h")
+    _check_state(state, p)
+    return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard if positive_h else _guard_any_h,
                       traced=(wind_scale, phys), static=(p, forcing), save_every=save_every,
                       check_every=check_every, snapshot=snapshot)

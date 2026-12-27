@@ -2,6 +2,32 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Fixed** — the initial states of ``climt_fv.lcs.waves`` have no flow through
+  the closed walls. They had that of the wave of an unbounded plane, which the
+  model kept for the whole run, so that water passed the walls: 71 % of the
+  largest v for ``rossby_packet`` with walls at 5 degrees, 2.6 % at 10 degrees and
+  nothing that matters at 20 degrees.
+* **Fixed** — a wind patch (``WindSpec``) across the seam of a periodic axis blows
+  on both sides of it; it ended in a jump. ``wind_profile`` takes ``period``.
+  ``x_flat`` with ``periodic_x=True`` is refused. Other winds stay as they were.
+* **Fixed** — ``free_wave_fields`` and ``group_velocity`` for the Yanai wave
+  (j = 0) at a period of 13.2 days (mode 1), where they were 0/0. ``omega_of_k``,
+  ``k_of_omega`` and ``rossby_packet`` refuse j = 0, for which they could return
+  a root that is no wave, and ``omega_of_k`` refuses k > 0 for "rossby".
+* **Added** — ``climt_fv.shallow_water.run(positive_h=False)``, for a linear model
+  whose h only stands for a pressure. ``lcs.run_modes`` uses it: a slow mode
+  (below about 0.75 m/s with ``yanai_packet``) was refused at step 0.
+* **Changed** — ``climt_fv.shallow_water.run`` refuses a state of the wrong shape
+  or with flow through a wall, and values of ``phys`` that ``SWParams`` refuses.
+* **Fixed** — under JAX, ``shallow_water.tendency`` and ``step`` can be
+  differentiated with respect to the time, the wind scale and ``phys`` also from
+  a NumPy state, and refuse these, ``dt`` and the forcing in single precision.
+* **Fixed** — ``lcs.Domain`` without open sides takes a ``res`` that does not
+  divide the width of the sponge, and ``run_modes`` a state whose tracers are None.
+
 0.4.0
 -----
 
