@@ -253,6 +253,8 @@ So a step can be about 6 s per km of cell width in a slice and 4.4 s per km in t
 Where layers are as deep as the cells are wide there is less to gain. *Measured* for the density current at 200 m under JAX: 750 split steps took 17.0 s and 3283 explicit ones 25.3 s, so a split step cost 2.9 explicit ones and the run was 1.5 times faster. (Each is the fastest of three
 runs with nothing else of ours running. The ratio varies with the machine's load: in three earlier pairs a split step cost 1.5 to 2.3 explicit ones, and the run was 1.9 to 2.8 times faster.) In return the split step loses more energy ([above](#what-is-not-conserved)).
 
+**Wind with shear needs half the step.** With cells narrower than about 4 km and a wind that changes by 40 m/s or more over the depth, sound grows at the default step until the run blows up. Use `max_stable_dt(..., safety=.5)` there. [The page on the sub-steps](acoustic_substeps.md#3-the-longest-step) has the measurements.
+
 **When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
 
 **The limit** with `n` sub-steps is

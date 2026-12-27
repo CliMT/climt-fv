@@ -133,6 +133,27 @@ So the bound from one layer holds in the full model, with less than a tenth to s
 *Other winds and numbers of sub-steps*, each run once. In the slice with the same 10 layers, no Fourier mode grows at the limit by more than 2×10⁻¹⁰ per step, with winds of 0, 20, 60 and 100 m/s and 2, 4, 8 and 12 sub-steps. In three dimensions, at 20 m/s and with 2 and 8 sub-steps, the noise falls
 in 400 steps at the limit to 0.29 to 0.41 of what it was, on squares and on hexagons.
 
+**In wind with shear the limit is lower, and the package's default step is too long.** *Measured* with the same 10 layers, cells of 1 km, `upwind3`, 4 sub-steps, and a wind that changes evenly from 60 m/s in the top layer to −20 m/s in the lowest. The air itself is stable (the lowest Richardson number is 3.6),
+and with the explicit step noise dies away. With the sub-steps some waves grow, in e-foldings per hour:
+
+| step, share of the limit | 0.5 | 0.6 | 0.65 | 0.7 | 0.8 (the default) | 1 |
+|---|---|---|---|---|---|---|
+| slice | 0 | 0 | 3.9 | 11 | 15 | 15 |
+
+At the default step the slice blows up within 2 hours, and in three dimensions the fastest wave grows by 20 per hour on squares and 16 on hexagons.
+
+- *Which waves:* those of sound that turn through half a circle per step, 2c Δt √(Σ sin²(k Δx/2)/Δx²) ≈ π. In all growing cases above the eigenvalue sits at 0.97 to 1.00 π. A longer step moves the growth to longer waves. So a small box, which holds few waves, can miss it: 12 × 12 squares grow at 0.8 and 1 times the limit and not at 1.1, and 12 × 12 hexagons at none of the three.
+- *Why there, a conjecture:* at half a turn per step, sound going east and sound going west both just change sign. The terms held over the stage then cannot tell them apart, and the shear lets one feed the other.
+- *Where it starts:* the shortest wave reaches half a turn at c Δt √(Σ 1/Δx²) = π/2. Below that no wave can. That is 0.56 (1 + wind/c) of the limit above.
+- *What it depends on:* at the default step, and with the lowest wind at 0, it is 0 for 20 m/s of shear over the depth, 7 for 40 and 12 for 60. With the 80 m/s of the table it is 22, 15 and 4.6 with cells of 0.5, 1 and 2 km, and 0 with cells of 4 and 10 km.
+- *What does not help:* off-centring of 0.3 (12), 8 sub-steps (14), `upwind5` (14), `centred2` (22), 20 layers (15). With 2 sub-steps nothing grows, because their step is shorter.
+
+Until this is cured, use `max_stable_dt(..., safety=.5)` in wind with shear and cells narrower than about 4 km.
+
+**Uniform wind and other settings.** *Measured* from noise in 800 steps on squares: at the limit nothing grows in winds of 0, 60 and 100 m/s along x or 60 m/s along both, with vapour of 0.02 at the ground, or at 20 m/s with `upwind1`, `upwind5`, `weno5z` or a limiter. `centred2`, `centred4` and `centred6` damp nothing and stay level.
+Over a hill of up to 1000 m the noise goes up and down with the flow, by a factor of 7 at most, without a trend.
+Scripts for all of this: `step_limit.py`, `shear.py` and `resonance.py` in `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/`.
+
 ## 4. The box's benchmarks
 
 Off-centring 0.1, no damping, 4 sub-steps unless stated. **The rows with 6 and 8 sub-steps lie beyond the limit of section 3** (c Δt/Δx = 3.5 to 4.2). There the shortest waves should grow by 0.01 to 0.1 e-foldings per step; runs of 100 to 225 steps from smooth states were too short to
@@ -202,10 +223,9 @@ Script: `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/violent.
 ## 6. Not tested
 
 - Water and hills in the linear scans.
-- The limit of section 3 in the full model in three dimensions with other winds than 20 m/s, and in any box with water, over hills, or with other schemes than `upwind3`.
+- Shear together with hills beyond one run.
 - The limiter on water beyond one case. The sub-steps change the mass and the fluxes after the limited face values are fixed, so nothing guarantees the bounds. In the one case tried in the package (`limiter="monotone"`, a dry layer at the lid or the ground beside vapour of 0.01, overturning wind, 40 steps at the longest step) the lowest mass
   fraction was 0, against −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground without a limiter.
-- Wind with shear.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
 
 **An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 18 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a

@@ -1,0 +1,4 @@
+lattice=hexagons rows=24 columns=24 share=.6,.8,1
+    .6 x limit,  3.428 s:   +0.0000 per hour; wave (1, 1), turns -0.00 pi, its sound 0.14 pi; 0 of 312 waves grow by more than 0.1 per hour
+    .8 x limit,  4.570 s:  +16.0226 per hour; wave (8, 1), turns +0.99 pi, its sound 0.87 pi; 16 of 312 waves grow by more than 0.1 per hour
+     1 x limit,  5.713 s:  +20.4972 per hour; wave (6, 5), turns +0.98 pi, its sound 1.15 pi; 6 of 312 waves grow by more than 0.1 per hour
