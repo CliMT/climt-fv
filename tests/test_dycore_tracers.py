@@ -228,6 +228,16 @@ def test_sources_with_and_without_tracers_add_up():
     np.testing.assert_array_equal(np.stack(mixed), np.stack([1 + field, 3 * field]))
 
 
+@pytest.mark.parametrize("name", ["slice", "hexagons-sub-steps"])
+def test_no_tracers_come_back_as_the_kind_that_was_given(name):
+    """A JAX scan over step needs it: an empty array is another structure than ()."""
+    model, config, column, dt = box(name)
+    for nothing in ((), np.zeros((0, *config.shape))):
+        state = model.state._replace(tracers=nothing)
+        for after in (step(state, config, PLANET, column, dt)[0], tendency(state, config, PLANET, column)[0]):
+            assert after.tracers is nothing
+
+
 @pytest.mark.parametrize("n", [2, 9], ids=["other_length", "as_many_as_columns"])
 def test_one_rate_per_tracer_adds_to_a_field_per_tracer(n):
     model, config, _, _ = box("slice")
