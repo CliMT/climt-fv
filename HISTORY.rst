@@ -21,6 +21,22 @@ Unreleased
   state into six names now fails:** read its fields by name.
 * **Added** — ``climt_fv.positivity.renormalise_outflow(sink=...)``, a loss
   inside the cells that shares the cut.
+* **Added** — passive tracers in ``climt_fv.dycore``, any number of them, with
+  and without acoustic sub-steps: ``DycoreState.tracers`` (amounts per area in
+  one array, by default none), ``Sources.tracers``, ``Totals.tracers``,
+  ``DycoreConfig.tracer_limiter`` and ``DycoreConfig.tracer_positive``,
+  ``dycore.per_dry_air`` and ``motion.tracer_rates``. Runs without tracers give
+  the same results as before. Code that unpacks a ``DycoreState``, ``Sources``
+  or ``Totals`` into a fixed number of names must take one more, or read the
+  fields by name.
+* **Added** — passive tracers in the compressible Bénard box:
+  ``BoxState.air.tracers``, with the options of ``BoxConfig.dycore``. Rain
+  leaves them behind.
+* **Added** — ``after_stage`` of ``climt_fv.integrate.ws_rk3``: a function that
+  runs at the end of each stage, with the stage's flux and length, and may
+  change its result. Without it nothing changes.
+* **Added** — ``climt_fv.dycore.motion.no_more_than``, which cuts the flows of a
+  tracer so that no cell loses more than it may, on squares and hexagons.
 
 0.3.0
 -----
