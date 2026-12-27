@@ -62,9 +62,15 @@ def test_many_grounds_at_once():
     jnp = jax.numpy
     config, planet, column, state = cases.tropical_cyclone(8, 4)
     state = jax.tree.map(jnp.asarray, state)
-    grounds = jnp.stack([jnp.zeros((8, 16)), jnp.full((8, 16), 100.)])
+    hill = 100. * np.random.default_rng(3).random((8, 16))
+    grounds = jnp.stack([jnp.zeros((8, 16)), jnp.asarray(hill)])
 
-    def mass(ground):
-        return sphere.run(state, config, planet, column._replace(ground=ground), 100., 2).state.mass.sum()
+    def end(ground):
+        return sphere.run(state, config, planet, column._replace(ground=ground), 100., 2).state
 
-    np.testing.assert_allclose(jax.vmap(mass)(grounds), state.mass.sum(), rtol=1e-12)
+    both = jax.vmap(end)(grounds)
+    per_area = np.cos(config.latitudes)[:, None]
+    np.testing.assert_allclose((both.mass * per_area).sum((1, 2, 3)), (state.mass * per_area).sum(), rtol=1e-12)
+    for i, ground in enumerate(grounds):
+        np.testing.assert_allclose(both.v[i], end(ground).v, rtol=0, atol=1e-10 * abs(both.v).max())
+    assert abs(both.v[1] - both.v[0]).max() > 1e-3 * abs(both.v).max()
