@@ -14,9 +14,6 @@ Unreleased
   condensate through the boundary layer, as it does vapour, but without a flux
   at the ground; before, it passed it on unmixed. New: ``mix_amount`` and
   ``Mixing.heat``.
-* **Added** — ``climt_fv.tracers``, what the models need to carry any number of
-  passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
-  and ``check_options``.
 * **Added** — any number of passive tracers in ``climt_fv.dycore.sphere`` and
   ``climt_fv.shallow_water.sphere``: the state's last field ``tracers``, the
   options ``tracer_limiter`` ("monotone") and ``tracer_positive`` (False),
@@ -25,6 +22,18 @@ Unreleased
   through the boundary layer. ``climt_fv.latlon_transport`` also has
   ``SCHEMES``, ``LIMITERS`` and ``COURANT``, the longest stable Courant number
   of each scheme. Without tracers all results stay as they were.
+
+0.3.0
+-----
+
+* **Added** — ``climt_fv.column_diffusion`` (in ``climt_fv.diffusion``), one
+  implicit step of diffusion along the first axis for every column, with NumPy
+  or JAX arrays. It returns the new values and the fluxes through every
+  interface, so that each layer's change is the difference of two of them.
+  Each end may exchange implicitly with a target value.
+* **Added** — ``climt_fv.tracers``, what the models need to carry any number of
+  passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
+  and ``check_options``. No model carries tracers yet.
 * **Added** — ``climt_fv.dycore.config.level_value(tapered_ends=True)``, which
   keeps the slope of the layers beside the lid and the ground only as far as
   the profile goes on beside them, and ``tracer_levels``, which does so under
