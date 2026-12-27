@@ -138,7 +138,8 @@ def test_run_prepares_the_tracers():
         run(state._replace(tracers=-state.h[None]), replace(PARAMS, tracer_positive=True), dt, 2)
 
 
-@pytest.mark.parametrize("option, value", (("scalar_scheme", "upwind4"), ("tracer_limiter", "none"),
+@pytest.mark.parametrize("option, value", (("scalar_scheme", "upwind4"), ("scalar_scheme", "weno5js"),
+                                           ("tracer_limiter", "none"),
                                            ("tracer_positive", 1)))
 def test_options_are_checked(option, value):
     with pytest.raises(ValueError, match=option):

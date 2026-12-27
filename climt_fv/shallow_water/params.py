@@ -20,6 +20,7 @@ from climt_fv.reconstruct import SCHEMES
 _WINDS = ("single", "double", "none")
 _WALLS = ("no-slip", "free-slip")
 _PV_SCHEMES = ("energy", "enstrophy")
+_SCALAR_SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")   # weno5js needs an eps, which SWParams lacks
 _TRACER_LIMITERS = (None, "monotone", "colella_sekora")
 _COMPONENTS = ("x", "y")
 _TIMES = ("step", "sin")
@@ -137,8 +138,8 @@ class SWParams:
             raise ValueError(f"walls must be one of {_WALLS}, got {self.walls!r}")
         if self.pv_scheme not in _PV_SCHEMES:
             raise ValueError(f"pv_scheme must be one of {_PV_SCHEMES}, got {self.pv_scheme!r}")
-        if self.scalar_scheme not in SCHEMES:
-            raise ValueError(f"scalar_scheme must be one of {SCHEMES}, got {self.scalar_scheme!r}")
+        if self.scalar_scheme not in _SCALAR_SCHEMES:
+            raise ValueError(f"scalar_scheme must be one of {_SCALAR_SCHEMES}, got {self.scalar_scheme!r}")
         tracers.check_options(self.tracer_limiter, self.tracer_positive, _TRACER_LIMITERS)
         for name in ("H", "gprime", "Lx", "Ly", "rho0"):
             if not getattr(self, name) > 0:
