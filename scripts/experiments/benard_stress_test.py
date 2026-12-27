@@ -176,7 +176,7 @@ def stress(rung, scheme, limiter=None, hydrostatic=False, cells=24, start=0, qui
             if restarts == RESTARTS:
                 line["failed"] = str(error)
             steps *= 2
-    return {**line, "seconds": round(time.time() - started, 1), "commit": _commit()}
+    return {**line, "seconds": round(time.time() - started, 3), "commit": _commit()}
 
 
 def _commit():
@@ -278,7 +278,7 @@ def spin_up(rung, hydrostatic, quick, folder):
         raise FloatingPointError(f"spin-up of {rung} failed after {restarts} restarts: {error}")
     spun = spun._replace(ledger=box.zero_ledger(config))
     about = {"commit": _commit(), "dt": times.unit / steps, "restarts": restarts,
-             "seconds": round(time.time() - started, 1)}
+             "seconds": round(time.time() - started, 3)}
     folder.mkdir(parents=True, exist_ok=True)
     half_written = file.with_name(f"{file.stem}.{os.getpid()}.tmp.npz")
     np.savez(half_written, arguments=json.dumps(arguments), about=json.dumps(about),
@@ -360,7 +360,7 @@ def box_stress(rung, scheme, limiter, hydrostatic, quick, folder):
     line = {"rung": rung, "scheme": scheme, "limiter": limiter, "hydrostatic": hydrostatic,
             "cells": list(config.dycore.shape), "quick": quick, "dt": times.unit / steps, "restarts": restarts,
             **({"failed": str(error)} if error else result)}
-    return {**line, "seconds": round(time.time() - started, 1), "commit": _commit(),
+    return {**line, "seconds": round(time.time() - started, 3), "commit": _commit(),
             "spin_up_seconds": about["seconds"], "spin_up_commit": about["commit"],
             "spin_up_restarts": about["restarts"], "spin_up_dt": about["dt"]}
 

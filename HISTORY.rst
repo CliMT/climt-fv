@@ -27,6 +27,19 @@ Unreleased
   a NumPy state, and refuse these, ``dt`` and the forcing in single precision.
 * **Fixed** — ``lcs.Domain`` without open sides takes a ``res`` that does not
   divide the width of the sponge, and ``run_modes`` a state whose tracers are None.
+0.4.1
+-----
+
+* **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
+  ``mix_column`` took ends, columns and fields of a wrong length or shape and
+  gave wrong numbers without an error. They now refuse them, as without numba,
+  and take what broadcasts. Arguments of the right shapes give the same results.
+* **Fixed** — ``mix_column`` gives empty tracers back in the form it got them, so
+  that ``jax.lax.scan`` accepts the state; ``air_column`` computes in float64
+  from float32 NumPy arrays without numba too, and gives all its fields as JAX
+  arrays when any argument is one.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
 0.4.0
 -----
