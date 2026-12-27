@@ -23,6 +23,8 @@ Unreleased
   that would be drained exactly, as in one that would be drained by more.
   ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
   number of columns, or fewer than 3 rows or columns.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
 0.4.0
 -----
