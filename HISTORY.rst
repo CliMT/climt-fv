@@ -5,6 +5,22 @@ History
 Unreleased
 ----------
 
+* **Added** — passive tracers in the planar shallow-water model: the last field
+  ``SWState.tracers``, amounts per area (n, ny, nx), empty by default, and
+  ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.
+  Damped water has the concentration of its cell, so damping changes the total
+  of a tracer; ``forcing`` may bring tracers, a scalar or a field for each.
+  **Unpacking a state into three names,** ``u, v, h = state``, **now
+  fails:** read ``state.u``, ``state.v`` and ``state.h``. A loop over all
+  fields now also meets ``tracers``. ``lcs.run_modes``
+  refuses tracers, because a mode's wind is only a part of the wind.
+* **Added** — passive tracers in the Boussinesq box: the last field
+  ``BoussinesqState.tracers``, concentrations (n, nz, ny, nx), empty by
+  default, and ``BoussinesqConfig.tracer_limiter`` and ``tracer_positive``.
+  They diffuse as heat does and do not pass through the plates. **Unpacking a
+  state into six names now fails:** read its fields by name.
+* **Added** — ``climt_fv.positivity.renormalise_outflow(sink=...)``, a loss
+  inside the cells that shares the cut.
 * **Added** — passive tracers in ``climt_fv.dycore``, any number of them, with
   and without acoustic sub-steps: ``DycoreState.tracers`` (amounts per area in
   one array, by default none), ``Sources.tracers``, ``Totals.tracers``,

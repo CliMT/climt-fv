@@ -11,6 +11,18 @@ plus, from ``p.winds``, Σ T(t) τ/(ρ₀ h_face) on u (τˣ) or v (τʸ), and f
 Wall-face tendencies are exactly 0, so the normal velocity on a wall stays 0
 at every RK stage.
 
+Passive tracers, amounts q = h c per area, move with the same mass fluxes:
+
+    dq/dt = −(∂(U c)/∂x + ∂(V c)/∂y) + c S
+
+c on the faces is upwinded by ``p.scalar_scheme`` and ``p.tracer_limiter``,
+and S is what the damping of h adds to h, so that a uniform c stays uniform.
+The total of a tracer is kept but for this term: where the relaxation of h or a
+sponge takes water, its tracer goes with it, and water that they bring has the
+concentration c of its cell. ``forcing`` changes amounts only through its own
+``tracers``: water that its ``h`` brings has none, and water that it takes
+leaves its tracer behind, so that c rises.
+
 ``run`` checks its arguments and hands ``step`` to the shared run loop
 (``climt_fv.driver``). Under JAX, ``p`` and ``forcing`` are static, and the
 state, dt, the wind scale and the physical scalars ``SWPhys`` are traced.
@@ -20,13 +32,15 @@ says what happens to these checks under ``jax.grad``, ``vmap`` and ``jit``).
 
 import functools
 import math
+from typing import Any, NamedTuple
 
 import numpy as np
 
-from climt_fv import driver
+from climt_fv import driver, tracers
 from climt_fv._xp import namespace
 from climt_fv.cgrid import grad_to_faces
 from climt_fv.integrate import ssp_rk3
+from climt_fv.positivity import renormalise_outflow
 from climt_fv.shallow_water.operators import (
     bernoulli,
     divergence,
@@ -38,6 +52,7 @@ from climt_fv.shallow_water.operators import (
     viscous,
 )
 from climt_fv.shallow_water.params import SWParams, SWPhys, SWState, geometry, resolve_phys
+from climt_fv.transport import face_value
 
 
 @functools.lru_cache(maxsize=32)
@@ -49,17 +64,66 @@ def _geometry(p: SWParams):
 # ------------------------------------------------------------------ tendency
 
 
+class _Carried(NamedTuple):
+    """What changes the tracers, each of their kind: per second, (n, ...)."""
+
+    x: Any          # amount through the x-faces per length
+    y: Any
+    damped: Any     # amount per area that comes or goes with the water that the damping of h brings or takes
+    source: Any     # amount per area that the forcing brings
+
+
+def _carry(state, U, V, damped, p, g):
+    """The :class:`_Carried` of the tracers; ``damped`` is the rate of h by its damping."""
+    if tracers.none(state.tracers):
+        return _Carried(*[state.tracers] * 4)
+    c = state.tracers / state.h
+    x, y = (flux * face_value(c, flux, g.grid, axis=axis, scheme=p.scalar_scheme, limiter=p.tracer_limiter)
+            for flux, axis in ((U, -1), (V, -2)))
+    return _Carried(x, y, c * damped, 0.0 * c)
+
+
+def _arriving(given, amounts, nothing):
+    """``given``, the tracers of the forcing, as one array of the shape of ``amounts``; ``nothing`` if it has none."""
+    if isinstance(given, (tuple, list)):
+        shapes = [np.shape(one) for one in given]
+    else:
+        shapes = [np.shape(given)[1:]] * len(given) if np.ndim(given) else None
+    if shapes == []:
+        return nothing
+    cells = np.shape(amounts)[1:]
+    if shapes is None or len(shapes) != len(amounts) or any(shape not in ((), cells) for shape in shapes):
+        found = (f"fields of the shapes {shapes}" if isinstance(given, (tuple, list))
+                 else f"an array of the shape {np.shape(given)}")
+        raise ValueError(f"the tracers of the forcing must have one entry for each of the {len(amounts)} tracers of "
+                         f"the state, a scalar or a field {cells or '(ny, nx)'}, or be () if none arrives; got {found}")
+    if isinstance(given, (tuple, list)):
+        fields = [one + zero for one, zero in zip(given, nothing)]
+        return namespace(*fields).stack(fields)
+    return nothing + (given if np.ndim(given) == 3 else given[:, None, None])
+
+
 def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     """(d/dt of ``state`` as an SWState, mass fluxes (U, V)).
 
     ``forcing(t) -> SWState`` (e.g. for manufactured solutions) is added to
-    the tendency if given; ``wind_scale`` multiplies the wind stress (a
+    the tendency if given; its ``tracers`` are the amounts that arrive per area
+    and second, one entry per tracer of the state, each a scalar or a field
+    (ny, nx), or () if none arrives (ValueError for anything else);
+    ``wind_scale`` multiplies the wind stress (a
     traced scalar under JAX, so gradients with respect to τ₀ flow through it);
     ``phys`` (an ``SWPhys``; None means ``p.phys()``) supplies g′, H, r, γ_h and A,
-    and may hold traced scalars; wall-face tendencies are set to 0 last."""
+    and may hold traced scalars; wall-face tendencies are set to 0 last. The
+    rates of the tracers are those without ``p.tracer_positive``, which needs
+    the length of a step."""
+    return _tendency(state, p, t, forcing, wind_scale, phys)[:2]
+
+
+def _tendency(state, p, t, forcing, wind_scale, phys):
+    """``tendency`` and the :class:`_Carried` of the tracers."""
     g = _geometry(p)
     ph = resolve_phys(p, phys)
-    u, v, h = state
+    u, v, h = state.u, state.v, state.h
     xp = namespace(u, v, h)
     U, V = mass_fluxes(state, p, ph)
     q = potential_vorticity(state, p, g, ph)
@@ -70,6 +134,7 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     du = (Cu - grad_to_faces(B, -1, g.metrics)
           + wind_scale * g.tau_u / (p.rho0 * h_u) - ph.r * u + Vu)
     dv = Cv - grad_to_faces(B, -2, g.metrics) - ph.r * v + Vv
+    damped = -ph.gamma_h * (h - ph.H)
     dh = -divergence(U, V, p, g) - ph.gamma_h * (h - ph.H)
     if g.tau_terms:
         h_v = h_at_v(h, p) if p.nonlinear else ph.H
@@ -83,12 +148,37 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
         c = xp.sqrt(ph.gprime * ph.H)
         du = du - c * g.sponge_u * u
         dh = dh - c * g.sponge_h * (h - ph.H)
+        damped = damped - c * g.sponge_h * (h - ph.H)
+    carried = _carry(state, U, V, damped, p, g)
     if forcing is not None:
         F = forcing(t)
         du, dv, dh = du + F.u, dv + F.v, dh + F.h
+        carried = carried._replace(source=_arriving(F.tracers, state.tracers, carried.source))
     du = xp.where(g.wall_u[None, :], 0.0, du)
     dv = xp.where(g.wall_v[:, None], 0.0, dv)
-    return SWState(du, dv, dh), (U, V)
+    return SWState(du, dv, dh, _rate(state.tracers, carried, p, g)), (U, V), carried
+
+
+def _rate(amounts, carried, p, g):
+    """The rate of change of the tracers' ``amounts``."""
+    if tracers.none(amounts):
+        return amounts
+    return carried.source + carried.damped - divergence(carried.x, carried.y, p, g)
+
+
+def _cut(amounts, carried, dt, p, g):
+    """The amounts after ``dt`` if no cell gives away more than it held at the start, less what the forcing takes.
+
+    The flows and what goes with damped water are scaled down. The forcing is not: nothing falls below 0 unless it takes
+    more than there was."""
+    xp = namespace(amounts, *carried)
+    # a hair less than all of it, so that rounding does not leave less than nothing
+    room = (1 - 1e-14) * (amounts + dt * xp.minimum(carried.source, 0.0))
+    per_cell = (carried.y / g.dy, carried.x / g.dx)
+    (y, x), gone = renormalise_outflow(room, per_cell, dt, axes=(-2, -1), periodic=(p.periodic_y, p.periodic_x),
+                                       sink=xp.maximum(-carried.damped, 0.0))
+    kept = _Carried(x * g.dx, y * g.dy, xp.maximum(carried.damped, 0.0) - gone, carried.source)
+    return tracers.without_rounding(amounts + dt * _rate(amounts, kept, p, g), amounts)
 
 
 def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
@@ -96,14 +186,18 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
 
     The pytree (state, t) is integrated with dt/dt = 1, so the three stages
     see t, t + dt and t + dt/2. The step flux is the RK3 combination of the
-    stage mass fluxes: without forcing, h_new = h − dt·divergence(step flux)."""
+    stage mass fluxes: without forcing, h_new = h − dt·divergence(step flux).
+    With ``p.tracer_positive`` the tracers' outflow over the step is cut so
+    that none falls below 0 (Skamarock 2006)."""
 
     def rhs(y):
         s, tt = y
-        tend, flux = tendency(s, p, tt, forcing, wind_scale, phys)
-        return (tend, 1.0), flux
+        tend, flux, carried = _tendency(s, p, tt, forcing, wind_scale, phys)
+        return (tend, 1.0), (flux, carried)
 
-    (new, _), flux = ssp_rk3((state, t), rhs, dt)
+    (new, _), (flux, carried) = ssp_rk3((state, t), rhs, dt)
+    if p.tracer_positive and not tracers.none(state.tracers):
+        new = new._replace(tracers=_cut(state.tracers, carried, dt, p, _geometry(p)))
     return new, flux
 
 
@@ -169,13 +263,18 @@ def _run_step(state, t, dt, traced, static):
 
 def _health(xp, state):
     finite = xp.all(xp.isfinite(state.u)) & xp.all(xp.isfinite(state.v)) & xp.all(xp.isfinite(state.h))
-    return finite, xp.min(state.h)
+    # without tracers the same value again: a constant True would not be traced under vmap, where the guard is skipped
+    carried = finite if tracers.none(state.tracers) else tracers.finite(state.tracers)
+    return finite, xp.min(state.h), carried
 
 
-def _guard(n, dt, finite, hmin):
+def _guard(n, dt, finite, hmin, carried):
     """Raise FloatingPointError naming step ``n`` unless finite and min h > 0."""
     finite = bool(finite)
     if finite and bool(hmin > 0):
+        if not bool(carried):
+            raise FloatingPointError(f"step {n}: a value of the tracers is not finite (t = {n * dt:.6g} s), but u, v "
+                                     "and h are; check the tracers of the initial state and those of the forcing")
         return
     if not finite:
         what = "u, v or h is no longer finite (NaN or inf)"
@@ -246,13 +345,18 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     state on the host, and ``RunResult.snapshots`` stacks its outputs
     (default: the whole state).
 
-    Raises ValueError before stepping if ``dt > max_stable_dt(p, safety=1.0)``,
+    The tracers of ``state`` are first made one float64 array (n, ny, nx).
+
+    Raises ValueError before stepping if they have another shape, or one is
+    negative with ``p.tracer_positive``, or if ``dt > max_stable_dt(p, safety=1.0)``,
     and FloatingPointError("step n: ...") if a field is non-finite or
     min(h) ≤ 0 at a check (at step 0 and at least every ``check_every``
     steps, so n is at most check_every steps after the failure). A transient
     h ≤ 0 that recovers between two checks goes unseen."""
     phys = _concrete_phys(p, phys)
     dt = _check_args(p, dt, nsteps, save_every, check_every, phys)
-    return driver.run(_run_step, SWState(*state), dt, nsteps, health=_health, guard=_guard,
+    state = SWState(*state)
+    state = state._replace(tracers=tracers.prepared(state.tracers, (p.ny, p.nx), positive=p.tracer_positive))
+    return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard,
                       traced=(wind_scale, phys), static=(p, forcing), save_every=save_every,
                       check_every=check_every, snapshot=snapshot)
