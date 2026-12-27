@@ -1,0 +1,1 @@
+largest difference of w after 5 steps 0.0 of 0.687155540010697

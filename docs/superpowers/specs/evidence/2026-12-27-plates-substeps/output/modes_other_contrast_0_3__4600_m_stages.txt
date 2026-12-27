@@ -1,0 +1,1 @@
+contrast 0.3, 4600 m, viscosity's limit 0.81 of sound's, stages: 0.4: +0.0000, 0.6: +0.0000, 0.8: +0.0000, 1: +0.0000

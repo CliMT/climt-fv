@@ -1,0 +1,4 @@
+new sub-step, before, 0.50 of the limit, dt 0.2490 s: runs 600 s, largest |w| 10.560 m/s
+new sub-step, before, 0.60 of the limit, dt 0.2988 s: runs 600 s, largest |w| 10.555 m/s
+new sub-step, before, 0.80 of the limit, dt 0.3985 s: runs 600 s, largest |w| 10.545 m/s
+new sub-step, before, 1.00 of the limit, dt 0.4981 s: runs 600 s, largest |w| 10.536 m/s

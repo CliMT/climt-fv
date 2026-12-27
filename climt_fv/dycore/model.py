@@ -16,7 +16,7 @@ from ..integrate import ws_rk3
 from .acoustic import Moved, frozen, sub_step
 from .energy import balanced_heights, slopes
 from .motion import _mass_fluxes, motion_and_parts, tracer_rates
-from .sources import source_rates
+from .sources import Forces, Sources, source_rates
 from .state import Column
 from .thermo import mixture, pressure_temperature
 
@@ -114,17 +114,51 @@ def step(state, config, planet, column, dt, sources=None):
     but not the sources, are cut so that no cell loses more than it held at the start of the step, less what sinks
     take; so none falls below 0 unless a sink takes more than there was.
     """
+    return _advanced(state, config, planet, column, dt, sources, None)[:2]
+
+
+def step_with_forces(state, config, planet, column, dt, forces, sources=None):
+    """(state, returned, booked): :func:`step` with ``forces`` that are evaluated at every Runge-Kutta stage.
+
+    ``forces(state) -> (Forces, booked)`` gets the state of each stage, balanced in a hydrostatic run and without its
+    tracers, and gives the :class:`climt_fv.dycore.sources.Forces` that act there. ``booked`` is anything, such as the
+    fluxes that belong to them; that of the last stage is returned. Raises TypeError for anything but ``Forces``. The
+    step is the first state plus ``dt`` times the rates of the last stage, so ``dt`` times these fluxes is what the
+    step brought.
+
+    With ``config.n_acoustic`` strong damping, such as conduction and viscosity near their limit on ``dt``, belongs here
+    and not into ``sources``: held over a step, it makes sound grow that turns by more than half a turn in the step.
+    Energy, as in :func:`step`, is not exact over a time step.
+    """
+    return _advanced(state, config, planet, column, dt, sources, forces)
+
+
+def _advanced(state, config, planet, column, dt, sources, forces):
+    """``step_with_forces``; without ``forces``, which is None, ``booked`` is None."""
     _check_shapes(state, config, column)
     air, tracers = _split(_balanced(state, config, planet, column), config)
     slope = None if sources is None else slopes(air, config, planet, column)
     mass_source, held, brought = _held(sources, air, tracers, slope, config)
     still = 0. if len(tracers) else ()      # the rate of the tracers until the end of a stage
+    booked = None
+
+    def pushed(at, slope):
+        """The rates by ``forces`` at the state ``at`` of a stage. The integrator asks once per stage, the last last."""
+        nonlocal booked
+        acting, booked = forces(at)
+        if not isinstance(acting, Forces):
+            raise TypeError(f"forces(state) must return (Forces, booked), got a {type(acting).__name__} first; what "
+                            "brings mass, water or tracers is held over the step: give it as sources=")
+        return source_rates(Sources.zero(at)._replace(**acting._asdict()), at, slope, config)
 
     def rhs(stage):
         at = _balanced(stage[0], config, planet, column)
         slope = slopes(at, config, planet, column)
         rates, heat, parts = motion_and_parts(at, slope, mass_source, config, planet, column)
-        rates = _add(rates, held), still
+        rates = _add(rates, held)
+        if forces is not None:
+            rates = _add(rates, pushed(at, slope))
+        rates = rates, still
         if config.n_acoustic is None:
             return rates, Moved(parts.fluxes.across, heat)
         return rates, frozen(at, parts, heat, slope, planet)
@@ -145,7 +179,7 @@ def step(state, config, planet, column, dt, sources=None):
     (air, tracers_after), moved = ws_rk3((air, tracers), rhs, dt, after_stage=move_tracers, **split)
     xp = namespace(moved.heat)
     return (_joined(_balanced(air, config, planet, column), tracers_after, state.tracers),
-            xp.mean(xp.sum(moved.heat, axis=0)))
+            xp.mean(xp.sum(moved.heat, axis=0)), booked)
 
 
 def _largest_share_passed(state, config, column):

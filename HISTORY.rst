@@ -127,6 +127,17 @@ Unreleased
   wind lies, and not that of the cell to one side. Friction was not the same for
   air and its mirror image where the depth of a layer varies: by 0.2 % in
   convection at a Rayleigh number of 1e4.
+* **Added** — acoustic sub-steps between plates in the compressible Bénard box:
+  ``BoxConfig(surface="plates")`` takes a dycore with ``n_acoustic``, which it
+  refused before because runs blew up (issue 113). Conduction and viscosity are
+  then evaluated at every stage of a step, and the ledger has the heat of the
+  last stage. Without ``n_acoustic`` all results stay as they were.
+  Take ``max_stable_dt(..., safety=.5)``: with the default sound grows in wind
+  that changes with height (issue 136).
+* **Added** — ``climt_fv.dycore.step_with_forces`` and ``dycore.Forces``: a step
+  with momentum, energy and a force on w that are evaluated at every
+  Runge-Kutta stage, for damping too strong to be held over a step with
+  sub-steps. ``climt_fv.benard.physics.between_plates`` gives those of plates.
 
 0.4.1
 -----

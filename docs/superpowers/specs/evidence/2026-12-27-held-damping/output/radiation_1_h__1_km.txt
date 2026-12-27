@@ -1,0 +1,13 @@
+radiation 1 h, 1 km, held, limit 8.1 s: 0.5: -1.3e-03 (wave 10, 0.54 pi) slow +2.7e-15; 0.6: -1.6e-03 (wave 8, 0.53 pi) beyond -4.6e-03 slow +3.1e-15; 0.7: -2.0e-03 (wave 7, 0.55 pi) beyond -4.6e-03 slow +2.7e-15; 0.8: -2.4e-03 (wave 6, 0.55 pi) beyond -4.1e-03 slow +2.7e-15; 0.9: -3.0e-03 (wave 6, 0.62 pi) beyond -4.5e-03 slow +2.2e-15
+E1227 18:40:20.489302 22122667 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 18:40:46.927201 22122662 slow_operation_alarm.cc:140] The operation took 2m26.782455s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+radiation 1 h, 1 km, stages, limit 8.1 s: 0.5: -1.4e-03 (wave 10, 0.54 pi) slow +3.6e-15; 0.6: -1.7e-03 (wave 8, 0.53 pi) beyond -4.8e-03 slow +2.4e-15; 0.7: -2.1e-03 (wave 7, 0.55 pi) beyond -4.9e-03 slow +3.6e-15; 0.8: -2.6e-03 (wave 6, 0.55 pi) beyond -4.4e-03 slow +3.1e-15; 0.9: -3.2e-03 (wave 6, 0.62 pi) beyond -4.9e-03 slow +3.1e-15
+radiation 1 h, 1 km, uncentred, limit 8.1 s: 0.5: -9.1e-05 (wave 24, 0.88 pi) slow +3.1e-15; 0.6: -5.7e-05 (wave 24, 0.94 pi) beyond -5.7e-05 slow +4.0e-15; 0.7: -3.2e-05 (wave 21, 0.77 pi) beyond -3.2e-05 slow +3.3e-15; 0.8: -1.3e-05 (wave 16, 0.75 pi) beyond -1.3e-05 slow +3.3e-15; 0.9: +6.2e-06 (wave 14, 0.71 pi, e in 3.3e+02 h) beyond +6.2e-06 slow +2.9e-15
+radiation 1 h, 1 km, damped=0.1, limit 8.1 s: 0.5: -3.4e-02 (wave 6, 0.53 pi) slow +3.3e-15; 0.6: -3.2e-02 (wave 2, 0.51 pi) beyond -1.2e-01 slow +3.3e-15; 0.7: -3.3e-02 (wave 5, 0.52 pi) beyond -1.3e-01 slow +3.1e-15; 0.8: -3.5e-02 (wave 4, 0.54 pi) beyond -1.2e-01 slow +2.2e-15; 0.9: -3.6e-02 (wave 3, 0.54 pi) beyond -1.4e-01 slow +2.7e-15
