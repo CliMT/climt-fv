@@ -16,6 +16,7 @@ import numpy as np
 from ._xp import namespace
 from .reconstruct import HALO
 
+_LEAST = 1e-150  # the derivative of a ratio squares the divisor, which underflows below about 1e-154
 COLELLA_SEKORA_C = 1.25  # how much the second differences around a smooth peak may differ
 
 
@@ -26,14 +27,13 @@ def _dq_q6(qbar, qL, qR):
 def parabola_minimum(qbar, qL, qR):
     """Minimum of the cell parabola over ξ ∈ [0, 1].
 
-    It lies at an edge, or at ξ* = (Δq + q₆)/(2q₆) when q₆ < 0 and
-    0 < ξ* < 1, where its value is q_L + (Δq + q₆)²/(4q₆)."""
+    It lies at an edge, or at ξ* = (Δq + q₆)/(2q₆) when 0 < ξ* < 1 and q₆ < 0,
+    that is q₆ < −|Δq|. Its value there is q_L + (Δq + q₆)²/(4q₆). A |q₆| below
+    1e-150 counts as 0."""
     xp = namespace(qbar, qL, qR)
     dq, q6 = _dq_q6(qbar, qL, qR)
-    concave_up = q6 < 0
-    q6s = xp.where(concave_up, q6, -1.0)  # guard the divisions
-    xi = (dq + q6) / (2.0 * q6s)
-    inside = concave_up & (xi > 0) & (xi < 1)
+    inside = (q6 < -xp.abs(dq)) & (q6 < -_LEAST)
+    q6s = xp.where(inside, q6, -1.0)
     vertex = qL + (dq + q6) ** 2 / (4.0 * q6s)
     edge = xp.minimum(qL, qR)
     return xp.where(inside, xp.minimum(edge, vertex), edge)
@@ -43,17 +43,17 @@ def positive_parabola(qbar, qL, qR):
     """Shrink the parabola towards q̄ until its minimum is 0 (Zhang & Shu 2010 style).
 
     If q_min < 0 ≤ q̄: θ = q̄/(q̄ − q_min), edges ← q̄ + θ(edge − q̄).
-    If q̄ ≤ 0: both edges become q̄. Other cells are returned bit-identical.
-    The division is guarded so an all-zero cell (0/0) stays finite."""
+    If q̄ ≤ 1e-150: both edges become q̄, so that no ratio of such small numbers
+    is taken. Other cells are returned bit-identical."""
     xp = namespace(qbar, qL, qR)
     qmin = parabola_minimum(qbar, qL, qR)
-    nonpos = qbar <= 0
-    scale = (qmin < 0) & ~nonpos  # here q̄ − q_min > 0
+    flat = qbar <= _LEAST
+    scale = (qmin < 0) & ~flat  # here q̄ − q_min > 1e-150
     denom = xp.where(scale, qbar - qmin, 1.0)
     theta = xp.where(scale, qbar / denom, 1.0)
     sL = xp.where(scale, qbar + theta * (qL - qbar), qL)
     sR = xp.where(scale, qbar + theta * (qR - qbar), qR)
-    return xp.where(nonpos, qbar, sL), xp.where(nonpos, qbar, sR)
+    return xp.where(flat, qbar, sL), xp.where(flat, qbar, sR)
 
 
 def clip_edges_to_neighbours(q, qL, qR, *, axis=-1):
@@ -90,8 +90,8 @@ def ppm_monotone(qbar, qL, qR):
     Applied per cell, in this order (the cases are exclusive):
 
     1. (q_R − q̄)(q̄ − q_L) ≤ 0, a local extremum: q_L = q_R = q̄.
-    2. Else if Δq·q₆ > Δq², overshoot near the left edge: q_L = 3q̄ − 2q_R.
-    3. Else if −Δq² > Δq·q₆, overshoot near the right edge: q_R = 3q̄ − 2q_L.
+    2. Else if Δq·q₆ > Δq², an extremum near the right edge: q_L = 3q̄ − 2q_R.
+    3. Else if −Δq² > Δq·q₆, an extremum near the left edge: q_R = 3q̄ − 2q_L.
 
     Equation numbers not verified against the original paper; they follow
     secondary citations of CW84 eqs. (1.6)–(1.10).
@@ -169,7 +169,7 @@ def colella_sekora(q, qL, qR, *, axis=-1):
     extremum = (left * right >= 0) | ((cell(1) - qbar) * (qbar - cell(-1)) <= 0)
     own = 6.0 * (left + right)
     _, size = smallest(own, D[-1], D[0], D[1])
-    curved = xp.abs(own) > 1e-150  # guard the division, and 1/own² in its gradient
+    curved = xp.abs(own) > _LEAST
     factor = xp.where(curved, size / xp.where(curved, xp.abs(own), 1.0), 0.0)
     newL = xp.where(extremum, factor * left, xp.where(xp.abs(left) > 2.0 * xp.abs(right), -2.0 * right, left))
     newR = xp.where(extremum, factor * right, xp.where(xp.abs(right) > 2.0 * xp.abs(left), -2.0 * left, right))
@@ -181,6 +181,8 @@ def _apply_each(q, qL, qR, names, axis):
     if len(names) != q.shape[0] or axis in (0, -q.ndim):
         raise ValueError(f"limiter must have one name for each tracer along the first axis of q: got {len(names)} "
                          f"names {names} for shape {q.shape}, limited along axis {axis}")
+    if not names:
+        return qL, qR
     groups = {}
     for i, name in enumerate(names):
         groups.setdefault(name, []).append(i)

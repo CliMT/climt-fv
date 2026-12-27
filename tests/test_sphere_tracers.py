@@ -111,6 +111,15 @@ def test_a_run_takes_any_kind_of_none_and_any_numbers(name):
     assert run(model.state._replace(tracers=whole)).state.tracers.dtype == np.float64
 
 
+@pytest.mark.parametrize("positive", [False, True])
+def test_a_shallow_water_step_takes_a_list_of_tracers(positive):
+    config, state, ground = sphere_helpers.random_state(wind=5., tracer_positive=positive)
+    tracer = np.random.default_rng(2).random(state.h.shape)
+    listed, stacked = (shallow.step(state._replace(tracers=q), config, PLANET, 60., ground)[0].tracers
+                       for q in ([tracer, 2 * tracer], np.stack([tracer, 2 * tracer])))
+    np.testing.assert_array_equal(listed, stacked)
+
+
 def test_a_negative_tracer_is_refused_only_if_it_must_stay_positive():
     config, state, ground = sphere_helpers.random_state(10, 16)
     state = state._replace(tracers=-state.h[None])

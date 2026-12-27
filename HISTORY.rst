@@ -50,6 +50,31 @@ Unreleased
   a NumPy state, and refuse these, ``dt`` and the forcing in single precision.
 * **Fixed** — ``lcs.Domain`` without open sides takes a ``res`` that does not
   divide the width of the sponge, and ``run_modes`` a state whose tracers are None.
+* **Fixed** — ``LatLonGrid.courant_y`` divides the swept area by the area of
+  the cell it was swept from. Where the wind changes sign between a face and
+  the midpoint of the way, it took the cell on the other side, up to 3 times
+  larger or smaller next to a pole.
+* **Fixed** — ``shallow_water.sphere.max_stable_dt`` counts the planet's
+  rotation, and allows a normal step without a polar filter
+  (``lat_cut = pi/2``), where it gave about 1e-13 s. Steps get a little
+  shorter, more so on few rows and where gravity waves are slow.
+* **Fixed** — ``driver.run`` and the models built on it: a JAX array in ``dt``
+  or ``traced`` is enough for a JAX run, single precision there raises
+  ``JaxPrecisionError``, snapshots may hold Python floats also if none is
+  saved, and no step is computed beyond the end of the run.
+* **Fixed** — under JAX, ``shallow_water.sphere.run`` without tracers can be
+  mapped over the ground, and more functions refuse single precision.
+* **Fixed** — the "positive" limiter for values below 1e-150: nothing falls
+  below 0 there, and the gradient is finite. Such cells become flat.
+* **Fixed** — ``positivity.renormalise_outflow`` with a single cell between
+  walls, and with a traced ``dt`` or ``sink`` alone.
+* **Fixed** — ``angular_momentum.advect`` where mass and wind next to a pole
+  alternate so strongly from cell to cell that the filtered wind carries mass
+  against the wind: it adds no force there, where it added one of any size.
+* **Fixed** — ``shallow_water.sphere.step`` takes a list of tracers with
+  ``tracer_positive`` too, as ``run`` does.
+* **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
+  array that is not one per level, (levels, 1, 1).
 
 0.4.1
 -----
@@ -429,7 +454,6 @@ Unreleased
   without JAX, on pull requests; the slow tests daily and on demand.
 * **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
   tests of its reductions and conservation laws. ``docs/dycore_equations.md``
-  derives them step by step; its code blocks run in the tests.
   derives them step by step; its code blocks run in the tests. No model code
   yet.
 * **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over

@@ -28,6 +28,9 @@ from climt_fv._xp import namespace
 from climt_fv.filters import polar_filter
 
 
+_LEAST_SIZE = 1e-150
+
+
 class Rows(NamedTuple):
     """The rows of cells of a latitude-longitude grid; made by :meth:`of`.
 
@@ -50,6 +53,7 @@ class Rows(NamedTuple):
 
         Raises ValueError unless there are at least 4 rows of equal width, the first one in the south, and at least 4
         columns."""
+        namespace(radius)               # refuses single precision, which the products below would hide
         n = grid.nlat
         dphi, dlam = np.pi / n, 2 * np.pi / grid.nlon
         if n < 4 or grid.nlon < 4:
@@ -212,7 +216,10 @@ def _advect_v(v, F, G, upwind):
     # Next to a pole ``left`` would push steady flow over it. The same work is spread around the pole like v.
     G_1, v_1 = _ends(G[..., 1:-1, :]), _ends(v)
     size = xp.sum(G_1 * v_1, axis=-1, keepdims=True)
-    ring = v_1 * xp.sum(G_1 * _ends(left), axis=-1, keepdims=True) / xp.where(size > 0, size, 1.)
+    # Not above 0 in air at rest, or where mass and wind alternate from cell to cell so strongly that the filtered wind
+    # carries mass against the wind: then no force is added. The derivative of the ratio squares ``size``.
+    some = size > _LEAST_SIZE
+    ring = xp.where(some, v_1 * xp.sum(G_1 * _ends(left), axis=-1, keepdims=True) / xp.where(some, size, 1.), 0.)
     return rate, xp.concatenate([ring[..., :1, :], left[..., 1:-1, :], ring[..., 1:, :]], axis=-2), removed
 
 

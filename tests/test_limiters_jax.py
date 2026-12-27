@@ -38,9 +38,8 @@ def test_grad_finite_adversarial(limiter):
         "zeros": np.zeros(12 + 2 * HALO),
         "step": np.pad(np.r_[np.zeros(6), np.ones(6)], HALO, mode="edge"),
         "constant": np.full(12 + 2 * HALO, 0.3),
+        "tail": np.exp(-np.linspace(18.0, 27.0, 12 + 2 * HALO) ** 2),
     }
-    if limiter != "positive":                                    # its gradient overflows below about 1e-154
-        cases["tail"] = np.exp(-np.linspace(18.0, 27.0, 12 + 2 * HALO) ** 2)
     for q in cases.values():
         def f(x):
             qL, qR = L.apply_limiter(x, *edge_pairs(x, "upwind5"), limiter)
@@ -58,3 +57,11 @@ def test_grad_finite_adversarial(limiter):
             assert np.all(np.isfinite(gr))
     gr = jax.grad(lambda a: jnp.sum(L.parabola_minimum(a, qL, qR)))(qbar)
     assert np.all(np.isfinite(gr))
+
+
+def test_grad_finite_for_the_smallest_parabolas():
+    """Squares of these differences underflow; the gradient must stay finite all the same."""
+    qbar, qL, qR = (jnp.array(x) for x in ([1e-160, -1e-310, 1e-170], [-1e-160, -1.0, 3e-170], [3e-160, 1.0, 2e-170]))
+    for fn in (L.parabola_minimum, lambda *cell: sum(L.positive_parabola(*cell))):
+        for k in range(3):
+            assert np.isfinite(jax.grad(lambda *cell: jnp.sum(fn(*cell)), argnums=k)(qbar, qL, qR)).all()
