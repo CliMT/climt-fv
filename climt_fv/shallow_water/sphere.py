@@ -167,6 +167,14 @@ def winds(state, config, planet):
 # ------------------------------------------------------------------ time
 
 
+def _carried(rows, mass, q):
+    """``mass`` q with the polar filter on q and again on the product, which holds the short waves of the mass too.
+
+    The winds go into the mass fluxes this way and the accelerations into the forces. The map is its own transpose, so
+    the pressure takes from the winds the energy that the fluxes bring to the depth."""
+    return rows.smooth(mass * rows.smooth(q))
+
+
 def tendency(state, config, planet, ground=0., *, tracer_room=None):
     """(rates, flux): the rates of change, a ``SphereState`` per second, and the :class:`StepFlux` of the state.
 
@@ -177,7 +185,8 @@ def tendency(state, config, planet, ground=0., *, tracer_room=None):
     u, v = winds(state, config, planet)
     rows = _rows(config, planet)
     mass = state.h * rows.area
-    F, G = am.mass_fluxes(mass, u, v, rows)
+    mass_u, mass_v = am.u_mass(mass), am.v_mass(mass)
+    F, G = _carried(rows, mass_u, u) / rows.dx, am.with_zeros(_carried(rows, mass_v, v) / rows.dy)
     flow = am.advect(mass, u, v, F, G, planet.omega, rows, config.upwind)
     torque, force = am.push(mass, planet.g0 * (state.h + ground), rows)
 
@@ -191,8 +200,8 @@ def tendency(state, config, planet, ground=0., *, tracer_room=None):
 
     moved = tracers.each(tracer_rate, state.tracers, *(() if tracer_room is None else (tracer_room,)))
     rates = SphereState(-am.outflow(F, G) / rows.area,
-                        (flow.angular_momentum + rows.smooth(torque)) / rows.area,
-                        (flow.v_momentum + rows.smooth(flow.turning + force)) / am.v_mass(mass), moved)
+                        (flow.angular_momentum + _carried(rows, mass_u, torque / mass_u)) / rows.area,
+                        (flow.v_momentum + _carried(rows, mass_v, (flow.turning + force) / mass_v)) / mass_v, moved)
     return rates, StepFlux(F, G, flow.removed)
 
 

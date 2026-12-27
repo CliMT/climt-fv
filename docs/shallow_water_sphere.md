@@ -56,6 +56,13 @@ assert abs(turn.sum()) < 1e-13 * abs(turn).sum()                                
   then grid-scale noise fills the flow. How much of it climate runs need is not known.
 - **Potential enstrophy** is not conserved.
 
+**The polar filter S acts twice.** Rows near a pole have narrow cells, so S damps the short waves along them, more so the nearer the pole. The mass m of the cells is carried by S(m S(u)), and the acceleration f enters as S(m S(f)) / m:
+
+- *The inner S* takes the short waves out of the wind.
+- *The outer S* takes them out of the product as well. A uniform wind over a depth with short waves also moves those waves. Until version 0.4.1 nothing held them, and cells next to a pole could run dry (issue 33).
+- *Both have the same form* because S and the product with m are symmetric: the work of the pressure on the wind, u · S(m S(f)), equals f · S(m S(u)), what the flux brings to the depth. So the energy closes.
+- *The ground* pushes on the filtered depth, so near the poles the torque of a mountain is that of a smoothed depth.
+
 ## Tracers
 
 `state.tracers` holds any number of passive tracers, one array (tracer, row, column) of ratio × depth, in m. The water's own fluxes carry them in each stage of a step, so a uniform ratio stays uniform:
@@ -85,14 +92,15 @@ assert np.allclose(tracer_totals(end, config, planet), tracer_totals(marked, con
 | Case | Rows | Result | Bar |
 |---|---|---|---|
 | Williamson test 2 over the poles of a planet at rest, 5 days: rms error of h | 32 → 64 | 6.7×10⁻⁵ → 1.6×10⁻⁵ | second order |
-| the same, largest error | 32 → 64 | 1.8×10⁻⁴ → 5.5×10⁻⁵ | falls |
+| the same, largest error | 32 → 64 | 2.3×10⁻⁴ → 6.4×10⁻⁵ | falls |
 | Test 2 along the equator, 5 days | 32 | round-off | 10⁻¹³ |
 | Galewsky's jet without its bump, 5 days: rms error of h | 64 | 3.6×10⁻⁴ | 4×10⁻⁴ † |
 | The jet with its bump, 6 days: share of short waves in u | 64 | 2×10⁻⁶ | 10⁻⁴ † |
 | the same, largest vorticity | 64 | 13.4×10⁻⁵ s⁻¹ | none; 13.9 in Thuburn et al. (2014) |
 | Test 5, the mountain, 15 days: rms difference between the two | 32, 64 | 9.7×10⁻³ | 1.1×10⁻² † |
 | Test 6, the Rossby–Haurwitz wave, 14 days: angular momentum; share in wavenumbers 4, 8, … | 64 | round-off; 1.0000 | 10⁻¹²; 0.999 |
-| Noise, 100 days: share of short waves | 32 | 3×10⁻⁷ | 10⁻³ † |
+| Noise, 100 days: share of short waves | 32 | 4×10⁻⁹ | 10⁻³ † |
+| Eddies of 1500 m/s on a hot Jupiter, 2 days: lowest depth over the mean | 36 | above 0.1 | runs; dry on day 0.58 with the filter on the winds alone |
 
 Test 2 along the equator is exact by construction, so it shows no accuracy; the flow over the poles does. Energy lost, over the initial kinetic energy: 4.1 % in 6 days of the unstable jet, 1.1 % in 15 days of the mountain and 2.6 % in 14 days of the wave, all at 64 rows, and 31 % in 100 days of noise at 32.
 
@@ -104,5 +112,6 @@ Test 2 along the equator is exact by construction, so it shows no accuracy; the 
 - Rows of equal width only ("dh"), at least 4 of them. `Rows.of` refuses others.
 - **The time step falls as the square of the spacing** when wind blows over a pole at speed W: r Δφ Δλ √3/(2W). The filter tames gravity waves there, but must let the broad flow pass. `max_stable_dt` includes it.
 - **Layers that empty.** A cell without water stops the run.
-- Winds of 1500 m/s, as on hot Jupiters: 2 of 5 runs of the prototype failed, for a reason not known (`sphere_gate.md`, section 4).
+- **Winds of 1500 m/s,** as on hot Jupiters: 2 of 5 runs of the prototype failed next to a pole (`sphere_gate.md`, section 4). With the filter on the fluxes too, seeds 0, 2 and 3 run for 10 days at 36 rows and seed 2 also at 72. With a quarter of the upwind part seed 2 still fails, on day 1.6 and at 67.5° S, not beside a pole.
+- The second filter raises the largest error of a smooth flow over the poles by 10 to 26 % (16 to 64 rows). The mean and rms errors stay the same within 1 %.
 - In general flow the error of ∂u/∂t in the row at the pole stays bounded and does not shrink (`sphere_gate.md`, section 8).
