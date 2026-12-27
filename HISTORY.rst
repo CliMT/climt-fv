@@ -2,8 +2,8 @@
 History
 =======
 
-0.4.0
------
+Unreleased
+----------
 
 * **Added** — ``SphereConfig(polar_filter="fluxes")`` in
   ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
@@ -12,7 +12,12 @@ History
   longer shortens the step: with 60 m/s at 96 rows it is 344 s instead of 115 s.
   The budgets close as before. Tracers can leave their range a little near the
   poles. The default is unchanged but for rounding. ``docs/dycore_sphere.md``
-  compares the two. New: ``climt_fv.latlon_transport.mending``.
+  compares the two. New: ``climt_fv.latlon_transport.mending`` and
+  ``climt_fv.dycore.sphere.POLAR_FILTERS``, the names of the two.
+
+0.4.0
+-----
+
 * **Added** — ``climt_fv.air_column``, the numerics of a boundary layer, with
   NumPy or JAX arrays: ``air_column`` (heights, densities and masses of the
   layers), ``mix_column`` (one implicit step for heat, vapour, winds and

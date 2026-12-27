@@ -86,10 +86,28 @@ def test_mending_fills_the_cells_below_zero_from_their_row():
     after = left + flow - np.roll(flow, -1, -1)
     np.testing.assert_allclose(after.sum(-1), left.sum(-1), atol=1e-12)
     assert not flow[:, 5].any() and not flow[0, 9].any()
-    assert (after[:, 7] < 1e-12).all()
+    # a row that owes more than it has: those that have give all of it, and the debts shrink in proportion
+    owed = np.minimum(left[:, 7], 0)
+    np.testing.assert_allclose(after[:, 7], owed * (left[:, 7].sum(-1) / owed.sum(-1))[:, None], atol=1e-12)
     rest = np.delete(np.arange(ROWS), 7)
     assert left[:, rest].min() < -1 and after[:, rest].min() > -1e-13
     # what is taken is in proportion to what is there
     gave = left[0, 3] > 0
     share = after[0, 3][gave] / left[0, 3][gave]
     np.testing.assert_allclose(share, share[0], rtol=1e-11)
+
+
+@pytest.mark.parametrize("size", [1., 1e-20, 1e-160])
+@pytest.mark.parametrize("shift", [.8, -.8, -9.])
+def test_mending_does_not_know_where_a_row_starts(shift, size):
+    """Nothing is left at the seam, whether the row has enough, owes more than it has or only owes."""
+    left = size * (np.random.default_rng(3).standard_normal((ROWS, COLUMNS)) + shift)
+
+    def after(left):
+        flow = lt.mending(left)
+        return left + flow - np.roll(flow, -1, -1)
+
+    np.testing.assert_allclose(np.roll(after(np.roll(left, 11, -1)), -11, -1), after(left), rtol=0, atol=1e-13 * size)
+    np.testing.assert_allclose(after(left).sum(-1), left.sum(-1), rtol=0, atol=1e-12 * size)
+    if shift == -9.:
+        assert not lt.mending(left).any()

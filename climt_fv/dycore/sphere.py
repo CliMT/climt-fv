@@ -450,9 +450,9 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
     the layers does not matter to the waves; the last term counts where air rushes through a thin layer. The polar
     filter holds the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole
     pass: a wind W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from
-    the winds to come, not from air at rest. With "fluxes" the wind too counts with the dx at ``lat_cut`` in the
-    narrower rows. An estimate, not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2
-    times it."""
+    the winds to come, not from air at rest. With "fluxes" the wind too is held, to 2 |u| / dx at ``lat_cut``. The 2 is
+    there because the filter lets broad waves pass, which the wind carries faster than the shortest ones.
+    An estimate, not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2 times it."""
     _check(state, config, column)
     u, v = winds(state, config, planet)
     xp = namespace(*state[:4], *state.water, *column, *planet)
@@ -465,7 +465,8 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
     if config.polar_filter == "winds":
         wind = abs(rows.smooth(u)) / rows.dx
     else:
-        wind = abs(u) / xp.maximum(rows.dx, dx_cut)
+        # a wave of n cells moves at u sin(2 pi / n) / dx, and the filter leaves no more than 2 / dx_cut of sin / dx
+        wind = abs(u) * xp.minimum(1 / rows.dx, 2 / dx_cut)
     wind = wind + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :])
     along = (xp.max(wind) + 2 * sound * xp.sqrt(1 / dx_cut**2 + 1 / rows.dy**2)) / 3**.5
     down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column)[1][1:-1]

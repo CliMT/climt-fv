@@ -73,13 +73,14 @@ def mending(left):
     """The flow along each row, through the west faces, after which no cell of ``left`` is negative, in its unit.
 
     ``left`` is what the cells would hold. In a row the cells above 0 pay for those below, in proportion to what they
-    hold. If a row holds less than nothing in all, its cells end at or below 0. The flow is exactly 0 in a row without a
-    negative cell. Rounding of the row's largest amount stays, of either sign."""
+    hold. If a row owes more than it has, those above 0 give all of it and the debts shrink in proportion. The flow is
+    exactly 0 in a row without a negative cell. Rounding of the row's largest amount stays, of either sign."""
     xp = namespace(left)
-    positive = xp.maximum(left, 0)
-    whole, paid = xp.sum(left, -1, keepdims=True), xp.sum(positive, -1, keepdims=True)
-    some = paid > _NOTHING
-    kept = positive * xp.where(some, xp.maximum(whole, 0) / xp.where(some, paid, 1.), 0.)
+    whole = xp.sum(left, -1, keepdims=True)
+    staying = xp.where(whole < 0, xp.minimum(left, 0), xp.maximum(left, 0))     # the cells that do not end at 0
+    size = xp.sum(staying, -1, keepdims=True)
+    some = abs(size) > _NOTHING
+    kept = xp.where(some, staying * (whole / xp.where(some, size, 1.)), left)
     out = xp.where(xp.any(left < 0, -1, keepdims=True), left - kept, 0.)
     flow = xp.cumsum(out, -1) - out             # the outflow of cell i is flow[i + 1] - flow[i]
     return flow - xp.mean(flow, -1, keepdims=True)

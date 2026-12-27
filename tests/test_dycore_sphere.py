@@ -24,7 +24,8 @@ FILTERS = ("winds", "fluxes")
     ("limited", 1, dict(limiter="monotone"))])
 def test_rates_are_the_prototypes(name, water, options, polar_filter):
     """The fixture is made by golden.py in docs/superpowers/specs/evidence/2026-12-25-hydrostatic-sphere, that of the
-    filtered fluxes by golden.py in .../2026-12-27-which-grid on the branch design/hexagonal-sphere, with free water."""
+    filtered fluxes by golden.py in .../2026-12-27-which-grid at commit df08ac5 (branch design/hexagonal-sphere), with
+    free water."""
     file = {"winds": "dycore_sphere.npz", "fluxes": "dycore_sphere_fluxes.npz"}[polar_filter]
     with np.load(Path(__file__).parent / "golden" / file) as data:
         golden = {key[len(name) + 1:]: data[key] for key in data.files if key.startswith(f"{name}.")}

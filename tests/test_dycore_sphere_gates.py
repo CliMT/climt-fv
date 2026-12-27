@@ -136,7 +136,7 @@ def test_a_day_of_fast_wind_over_the_poles_at_the_longest_step():
     (u, v), _ = _days(case, 1, lambda state: winds(state, config, planet), dt=dt)
     change = [abs(a[-1] - b).max() for a, b in zip((u, v), winds(state, config, planet))]
     print(f"steps of {dt:.0f} s; largest change of u and v in a day: {np.round(change, 2)} m/s")
-    assert dt > 270 and max(change) < 2
+    assert dt > 250 and max(change) < 2
 
 
 # ------------------------------------------------------------------ Held and Suarez

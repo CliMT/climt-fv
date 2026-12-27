@@ -7,12 +7,14 @@ jax = pytest.importorskip("jax")
 pytestmark = pytest.mark.jax
 jax.config.update("jax_enable_x64", True)
 
+import jax.flatten_util  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 
 from climt_fv._xp import JaxPrecisionError  # noqa: E402
 from climt_fv.dycore.cases import simple_physics  # noqa: E402
 from climt_fv.dycore.cases import sphere as cases  # noqa: E402
-from climt_fv.dycore.sphere import from_winds, max_stable_dt, run, step, tendency, totals  # noqa: E402
+from climt_fv.dycore.sphere import (  # noqa: E402
+    SphereState, air, from_winds, max_stable_dt, run, step, tendency, totals)
 from tests.dycore_sphere_helpers import PLANET, random_state  # noqa: E402
 from tests.helpers import assert_tree_allclose  # noqa: E402
 
@@ -33,6 +35,28 @@ def test_tendency_and_longest_step_are_numpys(options):
         return rates, report.heat, max_stable_dt(state, config, planet, column)
     want = both(state, PLANET, column, room)
     assert_tree_allclose(jax.jit(both)(_to_jax(state), PLANET, column, room), want, rtol=0, atol_scale=1e-12)
+
+
+@pytest.mark.parametrize("polar_filter", ["winds", "fluxes"])
+def test_a_jet_round_the_pole_is_stable_at_the_longest_step(polar_filter):
+    """No wave of the model linearised about it grows by more in a step of RK3 than in the exact solution. In the narrow
+    rows a broad wave is filtered little, and there the wind carries it twice as fast as its width at ``lat_cut`` says:
+    with that width in the limit the fastest wave grew by 1.11 a step."""
+    planet = cases.PLANET._replace(omega=0.)
+    config, planet, column, state = cases.held_suarez(8, 4, polar_filter=polar_filter, planet=planet)
+    lat = config.latitudes[:, None]
+    u = np.broadcast_to(600. * np.sin(lat)**8 * np.ones(config.columns), config.shape)
+    state = _to_jax(from_winds(state.mass, u, 0 * state.v, air(state, planet, column).T, (), config, planet, column))
+    flat, tree = jax.flatten_util.ravel_pytree(state)
+    lever = planet.radius * np.cos(lat) * np.ones(config.shape)
+    size, _ = jax.flatten_util.ravel_pytree(SphereState(state.mass, state.mass * lever * 300., 300. + 0 * state.v,
+                                                        state.mass * planet.cp_dry))
+    rates = jax.jacfwd(lambda x: jax.flatten_util.ravel_pytree(tendency(tree(x * size), config, planet, column)[0])[0]
+                       / size)
+    z = float(max_stable_dt(state, config, planet, column, safety=1.)) * np.linalg.eigvals(jax.jit(rates)(flat / size))
+    growth = abs(1 + z + z**2 / 2 + z**3 / 6) / np.exp(np.maximum(z.real, 0))
+    print(f"{polar_filter}: largest growth in a step over the exact one {growth.max():.4f}")
+    assert growth.max() < 1.001
 
 
 def test_any_one_input_may_be_traced():
