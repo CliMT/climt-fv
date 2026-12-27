@@ -102,7 +102,7 @@ def _noisy_wind(shape, lattice, along=(20., 20., 0.), **choices):
     """(config, state, column, limit): 10 layers of equal mass under a lid at 10 hPa, 288 K, cells of 1 km, a wind of
     20 m/s along x and y (on hexagons the third direction is the second less the first) with noise of 1e-6 m/s. The
     ``limit`` is that of the wind without the noise, with no margin. ``along`` holds other winds, one per direction."""
-    config = DycoreConfig(shape, 1e3, lattice, n_acoustic=4, **choices)
+    config = DycoreConfig(shape, 1e3, lattice, **{"n_acoustic": 4, **choices})
     interfaces = np.linspace(1e3, 1e5, shape[0] + 1)[:, None, None]
     column = Column(1e3, np.full((shape[0], 1, 1), 1 / shape[0]))
     zero = np.zeros(shape)
@@ -137,6 +137,15 @@ def _growth_of_the_noise(shape, lattice, factor, steps, **choices):
 @on_the_noise_boxes
 def test_noise_does_not_grow_at_the_limit(shape, lattice):
     assert _growth_of_the_noise(shape, lattice, 1., 400) < 1
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("n_acoustic, sound_damping", ((2, .05), (4, .5)))
+def test_noise_does_not_grow_where_the_sub_step_sets_the_limit(n_acoustic, sound_damping):
+    """The damping makes the longest stable sub-step shorter, by sqrt(1 + 4 sound_damping). At rest, as a wind brings a
+    margin of its own."""
+    assert _growth_of_the_noise((10, 1, 12), "squares", 1., 400, along=(0.,), n_acoustic=n_acoustic,
+                                sound_damping=sound_damping) < 1
 
 
 @pytest.mark.slow

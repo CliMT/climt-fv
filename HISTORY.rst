@@ -26,6 +26,7 @@ Unreleased
   ``DycoreConfig.sound_damping``, 0.05 by default, damps it in every sub-step.
   Runs with ``n_acoustic`` change a little and lose a little more energy while
   they ring with sound; ``sound_damping=0`` gives the results of before.
+  With 2 sub-steps the longest step is 9 % shorter.
   ``docs/acoustic_substeps.md``, section 3, has the numbers.
 * **Added** — ``SphereConfig(polar_filter="fluxes")`` in
   ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
