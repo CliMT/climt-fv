@@ -129,8 +129,9 @@ def dilute_and_full(e_ref, lapse):
 
 
 def test_dilute_differs_in_proportion_to_vapour():
-    """From a start of 6.5 K/km. The 9 K/km of the other gates came first and misses this bar (29 %, not 20 %):
-    https://github.com/CliMT/climt-fv/issues/21.
+    """From a start of 6.5 K/km. The 9 K/km of the other gates came first and misses this bar (29 %, not 20 %): there
+    condensation speeds up the updraughts more, the more vapour there is, and the lift of the vapour then changes
+    dilute air itself more per unit of vapour (https://github.com/CliMT/climt-fv/issues/21).
 
     An error in proportion to the vapour cancels in the ratio of the two values, so each must also be near
     4.9 K per unit of vapour. That was measured with this code (4.84 and 4.93): it guards against a change and is no
