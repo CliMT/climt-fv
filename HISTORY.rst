@@ -78,6 +78,24 @@ Unreleased
   ``tracer_positive`` too, as ``run`` does.
 * **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
   array that is not one per level, (levels, 1, 1).
+* **Fixed** — ``climt_fv.dycore.sphere.max_stable_dt`` counts the turning of the
+  planet, and the Courant number that ``scalar_scheme`` allows. Without the
+  first the step was too long for a planet that turns faster than sound crosses
+  two cells, and the run blew up; on Earth the limit hardly changes. The second
+  counts only where the wind sets the step.
+* **Fixed** — ``climt_fv.dycore.sphere.run`` works under ``jax.vmap`` over the
+  ground, the planet or the column without tracers too, and its ``step`` takes
+  a list of tracers, as ``run`` does.
+* **Fixed** — the gradient of ``dycore.cases.simple_physics`` is finite in calm
+  air.
+* **Fixed** — ``dycore.sources``, ``dycore.budgets`` and ``dycore.motion`` work
+  when JAX traces one of their inputs alone, such as ``planet.g0``, and refuse
+  float32 sources of tracers as they refuse other float32 fields.
+* **Changed** — ``climt_fv.latlon_transport.no_more_than`` takes further axes in
+  front, such as one of tracers. It and the box's cut leave a hair in a cell
+  that would be drained exactly, as in one that would be drained by more.
+  ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
+  number of columns, or fewer than 3 rows or columns.
 
 0.4.1
 -----
