@@ -2,8 +2,8 @@
 History
 =======
 
-0.4.1
------
+Unreleased
+----------
 
 * **Fixed** — ``LatLonGrid.courant_y`` divides the swept area by the area of
   the cell it was swept from. Where the wind changes sign between a face and
@@ -30,6 +30,10 @@ History
   ``tracer_positive`` too, as ``run`` does.
 * **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
   array that is not one per level, (levels, 1, 1).
+
+0.4.1
+-----
+
 * **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
   ``mix_column`` took ends, columns and fields of a wrong length or shape and
   gave wrong numbers without an error. They now refuse them, as without numba,
