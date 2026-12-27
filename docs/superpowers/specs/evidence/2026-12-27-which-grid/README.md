@@ -4,6 +4,8 @@ The tests of [the design for hexagons](../../2026-12-26-hexagonal-sphere-design.
 
 **They need the library as it was at commit `a42edd0`,** from which this branch starts. Later versions moved the face values and the bound on water out of `dycore/sphere.py`, and `repair.py` stops there with an `AttributeError`. The library's own form of the repair is `SphereConfig(polar_filter="fluxes")` (pull request 138).
 
+**Since then the library has a new force beside the poles** (`climt_fv/angular_momentum.py`, commit `796ad7f`). The fixture of the library's test is now made by `golden.py` on `a42edd0` with that one file replaced. The longest steps with "flux" stay at 710 and 344 s. Today's filter allows 117 s at 96 rows, not 115: `latlon.py fastest` asks for only 8 eigenvalues at a tolerance of 1e-3, and 60 at 1e-4 give the better number. With 8 it can also miss the wave that limits today's filter at 48 rows (383 s), which is about the 30th in size.
+
 **Verdict.** The repaired latitude–longitude filter passes all of its marks: at 96 rows, with 60 m/s over the pole, its longest step is 344 s where today's filter allows 115 s. On hexagons, noise grows on air that should rest, and faster on the finer grid: about 1 per day at 10 242 cells without a filter and 0.4 to 0.5 with one of 6 h. So latitude–longitude is the cheaper way to 1.4°, and hexagons can wait.
 
 | Command (`PYTHONPATH=<this repository> python …`) | Result |
