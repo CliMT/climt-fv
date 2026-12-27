@@ -26,6 +26,8 @@ Unreleased
 * **Fixed** — ``angular_momentum.advect`` where mass and wind next to a pole
   alternate so strongly from cell to cell that the filtered wind carries mass
   against the wind: it adds no force there, where it added one of any size.
+* **Fixed** — ``shallow_water.sphere.step`` takes a list of tracers with
+  ``tracer_positive`` too, as ``run`` does.
 * **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
   array that is not one per level, (levels, 1, 1).
 
@@ -393,7 +395,6 @@ Unreleased
   without JAX, on pull requests; the slow tests daily and on demand.
 * **Added** — the dycore's equation set (``docs/superpowers/specs``) and sympy
   tests of its reductions and conservation laws. ``docs/dycore_equations.md``
-  derives them step by step; its code blocks run in the tests.
   derives them step by step; its code blocks run in the tests. No model code
   yet.
 * **Fixed** — ``LatLonGrid.faces_from_centres`` returns the mean of the wind over
