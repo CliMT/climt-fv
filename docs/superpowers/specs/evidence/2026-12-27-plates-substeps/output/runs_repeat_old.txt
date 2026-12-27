@@ -1,0 +1,7 @@
+limits (s): {'sound': 0.4981, 'viscosity': 1.1967}
+old sub-step, held, 0.30 of the limit, dt 0.1494 s: runs 1200 s, largest |w| 10.831 m/s
+old sub-step, held, 0.40 of the limit, dt 0.1992 s: runs 1200 s, largest |w| 10.831 m/s
+old sub-step, held, 0.50 of the limit, dt 0.2490 s: fails at 505 s
+old sub-step, held, 0.60 of the limit, dt 0.2988 s: fails at 344 s
+old sub-step, held, 0.70 of the limit, dt 0.3486 s: fails at 371 s
+old sub-step, held, 0.80 of the limit, dt 0.3985 s: fails at 312 s

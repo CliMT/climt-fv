@@ -45,6 +45,15 @@ class Sources(NamedTuple):
         return cls(zero, tuple(zero for _ in state.water), tuple(zero for _ in state.wind), zero, zero)
 
 
+class Forces(NamedTuple):
+    """What acts on the air without bringing mass, water or tracers, such as conduction and viscosity: fields of
+    :class:`Sources`, with the same meaning. For ``model.step_with_forces``."""
+
+    momentum: tuple     # per lattice direction, on the faces, N/m2
+    energy: object      # per layer, W/m2
+    force_w: object     # on the interfaces 0 ... nz - 1, N/m2
+
+
 class Fallen(NamedTuple):
     """What reaches the ground per column and time, (ny, nx)."""
 

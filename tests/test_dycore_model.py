@@ -6,12 +6,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from climt_fv._xp import tree_map
 from climt_fv.dycore.budgets import totals
 from climt_fv.dycore.config import DycoreConfig
 from climt_fv.dycore.energy import balanced_heights, slopes, total_energy
-from climt_fv.dycore.model import max_stable_dt, run, step, tendency
+from climt_fv.dycore.model import max_stable_dt, run, step, step_with_forces, tendency
 from climt_fv.dycore.motion import _mass_fluxes, motion
-from climt_fv.dycore.sources import Sources, source_rates
+from climt_fv.dycore.sources import Forces, Sources, source_rates
 from climt_fv.dycore.state import Column, DycoreState
 from climt_fv.dycore.thermo import mixture, pressure_temperature, sigma
 from climt_fv.planet import Planet
@@ -200,6 +201,48 @@ def test_step_is_ws_rk3_with_the_sources_held(hydrostatic):
     for a, b in zip(fields(got), fields(in_balance(advance(rates, dt), config, column)), strict=True):
         np.testing.assert_allclose(a, b, rtol=1e-14)
     assert returned == pytest.approx(heat.sum(axis=0).mean(), rel=1e-14)
+
+
+def drag(state):
+    """(Forces, booked) that follow the state: drag on all winds and cooling by its entropy."""
+    momentum = tuple(-2e-3 * state.mass * u for u in state.wind)
+    return Forces(momentum, -1e-3 * state.entropy, -1e-3 * state.mass * state.w), {"wind": state.wind[0]}
+
+
+@pytest.mark.parametrize("hydrostatic", (False, True))
+def test_forces_act_at_every_stage(hydrostatic):
+    """Without held sources a stage has the tendency with the forces at its own state; booked is that of the last."""
+    config = DycoreConfig((4, 3, 5), 2e3, hydrostatic=hydrostatic)
+    state, column = rough_state(config, PLANET, 1)
+    state = in_balance(state, config, column)
+    dt = max_stable_dt(state, config, PLANET)
+    stage = state
+    for length in (dt / 3, dt / 2, dt):
+        acting, booked = drag(stage)
+        everything = Sources.zero(stage)._replace(**acting._asdict())
+        rates, heat = tendency(stage, config, PLANET, column, everything)
+        stage = in_balance(tree_map(lambda a, r: a + length * r, state, rates), config, column)
+    got, returned, last = step_with_forces(state, config, PLANET, column, dt, drag)
+    for a, b in zip(fields(got), fields(stage), strict=True):
+        np.testing.assert_allclose(a, b, rtol=1e-13, atol=1e-13 * np.max(np.abs(b)))
+    np.testing.assert_allclose(last["wind"], booked["wind"], rtol=1e-13)
+    assert returned == pytest.approx(heat.sum(axis=0).mean(), rel=1e-12)
+
+
+@pytest.mark.parametrize("n_acoustic", (None, 4))
+def test_forces_of_nothing_change_nothing(n_acoustic):
+    """Beside held sources, which stay what they are in ``step``, tracers included."""
+    config = DycoreConfig((4, 3, 5), 2e3, n_acoustic=n_acoustic)
+    state, column = rough_state(config, PLANET, 1)
+    state = state._replace(tracers=np.stack([.1 * state.mass]))
+    source = held_source(state)._replace(tracers=(1e-3,))
+    dt = max_stable_dt(state, config, PLANET, column=column)
+    want, returned = step(state, config, PLANET, column, dt, source)
+    nothing = Forces(tuple(0. for _ in state.wind), 0., 0.)
+    got, same, booked = step_with_forces(state, config, PLANET, column, dt, lambda s: (nothing, 7), source)
+    for a, b in zip([*fields(got), got.tracers], [*fields(want), want.tracers], strict=True):
+        np.testing.assert_array_equal(a, b)
+    assert same == returned and booked == 7
 
 
 @pytest.mark.parametrize("shape, lattice, inverse_squares", [((4, 1, 6), "squares", 1.),
@@ -505,3 +548,12 @@ def test_snapshots_and_totals():
         on_faces = .5 * (state.mass + np.roll(state.mass, shift, (-2, -1)))
         assert total == pytest.approx((on_faces * u).sum(axis=0).mean(), rel=1e-12)
     assert got.energy == total_energy(state, config, PLANET, column)
+
+
+def test_forces_that_would_bring_mass_are_refused():
+    """``Sources`` have the fields of ``Forces`` and more, and those would be dropped or booked twice."""
+    config = DycoreConfig((4, 3, 5), 2e3)
+    state, column = rough_state(config, PLANET, 1)
+    for wrong in (Sources.zero(state), None):
+        with pytest.raises(TypeError, match=r"forces\(state\).*\(Forces, booked\).*sources="):
+            step_with_forces(state, config, PLANET, column, 1., lambda at, wrong=wrong: (wrong, None))

@@ -1,0 +1,1 @@
+cells 4 x as wide, viscosity's limit 1.12 of sound's, held: 0.2: -0.0000, 0.3: -0.0000, 0.4: +0.0000, 0.5: +0.0000, 0.6: -0.0000, 0.8: +0.0046 (2.7 cells, turn 2.00), 1: +0.0061 (4.0 cells, turn 2.17)

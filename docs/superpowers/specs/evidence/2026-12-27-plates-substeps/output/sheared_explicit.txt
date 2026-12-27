@@ -1,0 +1,5 @@
+Ra 1e+06, contrast .1, 24 levels, centred2, wind +-20 m/s, explicit, dt 0.0825 s: ln growth per step of sound -0.00181 (1115 modes), of the rest +0.00000; wind turns 0.08
+Ra 1e+06, contrast .1, 24 levels, centred2, wind +-30 m/s, explicit, dt 0.0804 s: ln growth per step of sound -0.00173 (1111 modes), of the rest +0.00000; wind turns 0.12
+Ra 1e+06, contrast .1, 24 levels, centred2, wind +-45 m/s, explicit, dt 0.0774 s: ln growth per step of sound -0.00173 (1104 modes), of the rest +0.00000; wind turns 0.17
+Ra 100000, contrast .1, 24 levels, centred2, wind +-45 m/s, explicit, dt 0.0774 s: ln growth per step of sound -0.00331 (1105 modes), of the rest +0.00000; wind turns 0.17
+Ra 1e+06, contrast .3, 24 levels, centred2, wind +-45 m/s, explicit, dt 0.2195 s: ln growth per step of sound -0.00346 (1091 modes), of the rest +0.00097; wind turns 0.16

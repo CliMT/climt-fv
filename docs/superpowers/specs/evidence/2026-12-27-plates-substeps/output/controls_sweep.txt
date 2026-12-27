@@ -1,0 +1,8 @@
+held, 2 sub-steps: 112 of 216 boxes grow within the limits; first at the share 0.65 (Ra 1000, contrast 0.1, 24 cells, 1 x as wide); largest ln amplification 0.3435
+held, 4 sub-steps: 119 of 216 boxes grow within the limits; first at the share 0.4 (Ra 1000, contrast 0.1, 24 cells, 2 x as wide); largest ln amplification 0.3326
+held, 6 sub-steps: 129 of 216 boxes grow within the limits; first at the share 0.4 (Ra 10000, contrast 0.3, 24 cells, 16 x as wide); largest ln amplification 0.3368
+held, 8 sub-steps: 133 of 216 boxes grow within the limits; first at the share 0.25 (Ra 100000, contrast 0.3, 48 cells, 4 x as wide); largest ln amplification 0.3397
+stages, 2 sub-steps: 0 of 216 boxes grow within the limits
+stages, 4 sub-steps: 0 of 216 boxes grow within the limits
+stages, 6 sub-steps: 0 of 216 boxes grow within the limits
+stages, 8 sub-steps: 0 of 216 boxes grow within the limits
