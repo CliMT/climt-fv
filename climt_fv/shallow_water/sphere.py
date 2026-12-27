@@ -201,6 +201,8 @@ def step(state, config, planet, dt, ground=0.):
 
     ``flux`` is that of the last stage, so the depth changes by -dt times the net outflow of ``flux`` over the area of a
     cell, r^2 cos(phi) dphi dlambda, to round-off."""
+    if not tracers.none(state.tracers):
+        state = state._replace(tracers=tracers.prepared(state.tracers, (config.rows, config.columns)))
     room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
     return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground, tracer_room=room), dt)
 
