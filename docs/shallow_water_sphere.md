@@ -53,8 +53,34 @@ assert abs(turn.sum()) < 1e-13 * abs(turn).sum()                                
 - **Volume and angular momentum** also keep to round-off over a time step.
 - **Energy** changes over a step at third order in Δt.
 - **The upwind part removes kinetic energy, and it is lost.** Shallow water has no heat to put it in; `StepFlux.removed` says how much, cell by cell. The 3-D model will return it as heat. `upwind=0` turns it off, and
-  then grid-scale noise fills the flow. How much of it climate runs need is not known.
+  then grid-scale noise fills the flow. For climates a quarter of it is enough on 64 rows (next section).
 - **Potential enstrophy** is not conserved.
+
+## How much upwinding a climate needs
+
+The water is drawn towards the unstable jet of Galewsky et al. (80 m/s) with a time scale of 10 or 30 days, so that eddies grow for ever. Averages leave out the first 100 days and cover 300 days (200 on 128 rows). "Eddies" is their kinetic energy over the sphere, "waves 8–31" the variance of the winds in these zonal wavenumbers between 25 and 65° N, both in m²/s². *Measured*:
+
+| rows | `upwind` | eddies, 10 days | eddies, 30 days | waves 8–31, 10 days | waves 8–31, 30 days | lost a day, 10 / 30 days |
+|---|---|---|---|---|---|---|
+| 128 | 1 | 16.6 | 14.0 | 2.9 | 1.6 | 0.21 / 0.14 % |
+| 128 | 0.25 | 17.3 | 16.2 | 4.0 | 3.2 | 0.07 / 0.05 % |
+| 64 | 1 | 13.4 | 9.2 | 2.4 | 0.8 | 1.00 / 0.56 % |
+| 64 | 0.5 | 15.4 | 11.6 | 3.3 | 1.8 | 0.66 / 0.40 % |
+| 64 | 0.25 | 16.3 | 13.7 | 3.9 | 2.8 | 0.43 / 0.27 % |
+| 64 | 0.125 | 17.6 | 15.0 | 6.5 | 4.1 | 0.27 / 0.18 % |
+| 64 | 0.0625 | 17.3 | 15.6 | 8.6 | 6.0 | 0.18 / 0.12 % |
+| 64 | 0 | 18.3 | 15.3 | 14.6 | 51.7 | 0 |
+| 32 | 1 | 3.8 | 1.6 | 0.4 | 0.1 | 2.7 / 1.2 % |
+| 32 | 0.25 | 9.4 | 5.9 | 5.6 | 1.4 | 1.8 / 0.9 % |
+| 32 | 0 | 14.4 | 15.5 | 43.5 | 70.6 | 0 |
+
+- **On 64 rows use `upwind=.25`.** It gives the small waves of the 128-row run with the same share to 15 %, and its eddies are 6 % (10 days) and 15 % (30 days) weaker. An eighth brings the eddies closer in the slow case (7 %), but makes the small waves 30 to 60 % too strong.
+- **The full share, the default, is too much on 64 rows:** the eddies are 23 and 43 % weaker. The weaker the forcing, the more it matters.
+- **None is too little:** variance piles up in the short waves, and with 30 days the jet falls from about 50 to 45 m/s.
+- **32 rows are too coarse** for this jet: no share gives both the eddies and the small waves.
+
+*Does not show:* that 128 rows are converged, since there too the full share weakens the eddies by 4 and 14 %; nor what the 3-D model needs, where the energy comes back as heat and the scheme is another.
+Runs: `upwind_climate.py` and `results/upwinding-climates.txt` in `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/`.
 
 ## Scores
 
