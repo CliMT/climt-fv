@@ -384,7 +384,8 @@ def _plates(air, layers, config, params):
     mu, depth = params.viscosity, layers.depth
     conductivity = mu * params.planet.cp_dry / params.prandtl
     heat, lid_heat, ground_heat = _between_plates(layers.T, conductivity, depth, params.t_lid, params.t_ground, config)
-    momentum = tuple(_between_plates(u, mu, depth, 0., 0., config)[0] for u in air.wind)
+    momentum = tuple(_between_plates(u, mu, .5 * (depth + behind(depth, shift)), 0., 0., config)[0]
+                     for u, shift in zip(air.wind, config.geometry.shifts, strict=True))
 
     force_w = 0 * air.w
     if not config.hydrostatic:

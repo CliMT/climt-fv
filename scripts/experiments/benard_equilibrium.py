@@ -28,8 +28,8 @@ state of the block before.
 A line holds, as means over the block: sensible and latent heat and radiation in W/m2; rain in kg/m2/s; every exchange
 and production of the entropy budget in W/m2/K; the change of the energy of air and slab and the energy gap (W/m2),
 the entropy gap (W/m2/K) and the mass and water gaps (kg/m2) of ``box.budget``. From 6 snapshots per block (every hour
-for blocks of 6 h): the largest horizontal wind and w (m/s; w only if not hydrostatic), the most negative mass
-fraction of vapour and the box mean of the negative vapour mass (kg/m2).
+for blocks of 6 h): the largest horizontal wind and w (m/s; w only if not hydrostatic), and for vapour and for rain the
+most negative mass fraction and the box mean of the negative mass (kg/m2).
 
 --table A-B prints the means of the blocks that end after day A and by day B, and of their first and second half: heat
 in W/m2, exchanges and productions times a temperature, also W/m2. It exits unless the lines hold each block of days
@@ -104,6 +104,13 @@ def advance(state, config, params, column, block, longest=None):
             steps *= 2
 
 
+def below_zero(water, mass):
+    """(most negative mass fraction or 0, box mean in kg/m2 of the negative part) of a water; both (time, level, y, x)
+    in kg/m2."""
+    water, mass = np.asarray(water), np.asarray(mass)
+    return float(min((water / mass).min(), 0.)), float(np.minimum(water, 0.).sum(axis=1).mean())
+
+
 def measure(before, result, config, params, column, block):
     """The means of the block of ``block`` seconds from ``before``, whose ledger is zero, to ``result``."""
     after = result.state
@@ -132,11 +139,13 @@ def measure(before, result, config, params, column, block):
         "largest_w": None if config.dycore.hydrostatic else float(abs(air.w).max()),
         "min_vapour": None,
         "negative_vapour_mass": None,
+        "min_rain": None,
+        "negative_rain_mass": None,
     }
     if config.kind != "dry":
-        vapour, mass = np.asarray(air.water[0]), np.asarray(air.mass)          # (time, level, y, x), kg/m2
-        line["min_vapour"] = float(min((vapour / mass).min(), 0.))
-        line["negative_vapour_mass"] = float(np.minimum(vapour, 0.).sum(axis=1).mean())
+        vapour, rain = air.water
+        line["min_vapour"], line["negative_vapour_mass"] = below_zero(vapour, air.mass)
+        line["min_rain"], line["negative_rain_mass"] = below_zero(rain, air.mass)
     return line
 
 
