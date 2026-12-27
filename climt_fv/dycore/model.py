@@ -62,6 +62,11 @@ def _split(state, config, *, positive=False):
     return state._replace(tracers=()), passive.prepared(state.tracers, config.shape, positive=positive)
 
 
+def _joined(air, tracers, given):
+    """``air`` with ``tracers``; without any, with ``given`` itself, as a JAX scan must get back the kind it gave."""
+    return air._replace(tracers=given if passive.none(given) else tracers)
+
+
 def _add(rates, held):
     return rates if held is None else tree_map(lambda a, b: a + b, rates, held)
 
@@ -88,7 +93,7 @@ def tendency(state, config, planet, column, sources=None):
     mass_source, held, brought = _held(sources, air, tracers, slope, config)
     rates, heat, parts = motion_and_parts(air, slope, mass_source, config, planet, column)
     moved = tracer_rates(tracers, air.mass, parts.fluxes.across, mass_source, brought, config, column)
-    return _add(rates, held)._replace(tracers=moved), heat
+    return _joined(_add(rates, held), moved, state.tracers), heat
 
 
 def step(state, config, planet, column, dt, sources=None):
@@ -138,7 +143,7 @@ def step(state, config, planet, column, dt, sources=None):
     split = {} if config.n_acoustic is None else {"fast_step": fast_step, "n_substeps": config.n_acoustic}
     (air, tracers_after), moved = ws_rk3((air, tracers), rhs, dt, after_stage=move_tracers, **split)
     xp = namespace(moved.heat)
-    return (_balanced(air, config, planet, column)._replace(tracers=tracers_after),
+    return (_joined(_balanced(air, config, planet, column), tracers_after, state.tracers),
             xp.mean(xp.sum(moved.heat, axis=0)))
 
 
