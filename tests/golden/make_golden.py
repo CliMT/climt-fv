@@ -18,7 +18,6 @@ from pathlib import Path
 import numpy as np
 
 from climt_fv.dycore.config import DycoreConfig
-from climt_fv.dycore.model import max_stable_dt as dycore_max_stable_dt
 from climt_fv.dycore.model import step as dycore_step
 from climt_fv.dycore.model import tendency as dycore_tendency
 from climt_fv.integrate import ssp_rk3, ws_rk3
@@ -202,6 +201,10 @@ DYCORE_CASES = {
                               limiter="monotone"), 2),
     "hydrostatic": (DycoreConfig((6, 5, 8), 2e3, hydrostatic=True), 1),
 }
+# The steps (s) the fixture was made with, half of ``max_stable_dt`` then. The rule for a hydrostatic run has changed
+# since.
+DYCORE_STEPS = {"slice": 0.850970606364299, "squares_dry": 0.7636116473363062, "hexagons": 0.9195929796951654,
+                "hydrostatic": 1.3323963800665206}
 
 
 def _state_arrays(prefix, state):
@@ -220,7 +223,7 @@ def dycore():
         state, column = rough_state(config, planet, species, hills=200.)
         sources = held_source(state)
         rates, heat = dycore_tendency(state, config, planet, column, sources)
-        dt = .5 * dycore_max_stable_dt(state, config, planet)
+        dt = DYCORE_STEPS[name]
         new, returned = dycore_step(state, config, planet, column, dt, sources)
         arrays = {**_state_arrays("tend", rates), "heat": heat, **_state_arrays("step", new),
                   "returned": np.asarray(returned, dtype=np.float64)}

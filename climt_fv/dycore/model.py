@@ -154,16 +154,18 @@ def _largest_share_passed(state, config, column):
     xp = namespace(state.mass, *state.wind)
     if column is None:
         column = Column(None, xp.sum(state.mass, axis=(1, 2), keepdims=True) / xp.sum(state.mass))
+    xp = namespace(state.mass, *state.wind, column.shares)
     fluxes, _ = _mass_fluxes(state, 0 * state.mass, config.geometry, column)
     return xp.max(xp.abs(fluxes.down[1:-1]) / xp.minimum(state.mass[1:], state.mass[:-1]))
 
 
 def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
-    """``safety`` times the longest stable RK3 step of ``dt`` in s: 1.73 / (2 (c + |wind|) sqrt(sum 1/dx2 + 1/dz2)).
+    """``safety`` times the longest stable RK3 step of ``dt`` in s: 1.73 / (2 (c + |wind|) sqrt(sum 1/dx2 + 1/dz2)),
+    and in a hydrostatic run 1 / dt = 2 (c + |wind|) sqrt(sum 1/dx2) / 1.73 + max(|exchange| / mass).
 
     c is the largest sound speed, sqrt(cp / (cp - R) R T), of the layers' mixtures at the heights of ``state.z`` (which
     a hydrostatic run should have balanced), |wind| the largest magnitude among the wind components and, in a
-    non-hydrostatic run, w. dz is the smallest layer depth; a hydrostatic run has no vertical term. sum 1/dx2 is a
+    non-hydrostatic run, w. dz is the smallest layer depth; a hydrostatic run has no vertical sound. sum 1/dx2 is a
     quarter of the largest eigenvalue of the lattice's Laplacian, which is 4/d2 on a slice, 8/d2 on squares and 9 x
     2/(3 d2) = 6/d2 on hexagons. An estimate, not a guarantee: a run's guard catches what it misses. Under JAX the
     result may be a tracer.
@@ -172,11 +174,13 @@ def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
 
         1 / dt = (c + |wind|) sqrt(sum 1/dx2) / min(n_acoustic, 2.8) + max(|exchange| / mass)
 
-    |wind| is then the largest horizontal component, without w. The depth of the layers no longer limits sound. It still
-    enters the second term: exchange is the flux of mass between two layers (kg/m2/s) and mass the smaller of theirs,
-    so the term is larger for thinner layers. Vertical advection stays explicit, and the flux through any one interface
-    may not carry a layer's whole mass in one step. Vertical motion enters only here. The exchange needs ``column``;
-    None takes each layer's share of the box's mass. Without ``n_acoustic`` ``column`` is not read.
+    |wind| is then the largest horizontal component, without w. The depth of the layers no longer limits sound.
+
+    exchange is the flux of mass between two layers (kg/m2/s) and mass the smaller of theirs, so the term is larger for
+    thinner layers. Vertical advection is explicit, and the flux through any one interface may not carry a layer's
+    whole mass in one step. In a hydrostatic run and with ``n_acoustic`` vertical motion enters only here. The exchange
+    needs ``column``; None takes each layer's share of the box's mass. The explicit step without hydrostatic balance
+    does not read ``column``.
     """
     xp = namespace(state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, *planet)
     depth = state.z[:-1] - state.z[1:]
@@ -194,8 +198,10 @@ def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
     if split:
         along = (sound + wind) * xp.sqrt(inverse_squares) / min(config.n_acoustic, _SPLIT_COURANT)
         return safety / (along + _largest_share_passed(state, config, column))
-    if not config.hydrostatic:
-        inverse_squares = inverse_squares + 1 / xp.min(depth)**2
+    if config.hydrostatic:
+        along = 2 * (sound + wind) * xp.sqrt(inverse_squares) / _RK3_IMAGINARY
+        return safety / (along + _largest_share_passed(state, config, column))
+    inverse_squares = inverse_squares + 1 / xp.min(depth)**2
     return safety * _RK3_IMAGINARY / (2 * (sound + wind) * xp.sqrt(inverse_squares))
 
 
@@ -258,9 +264,8 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     needs. ``vmap`` over :func:`step` works for all of them.
 
     Raises ValueError before stepping if the shapes of the state, the column or the sources are not those of
-    ``config``, if with ``config.tracer_positive`` a tracer is negative somewhere, or if ``dt`` exceeds
-    ``max_stable_dt(..., safety=1)`` of the initial state (with ``config.n_acoustic`` the limit of the sub-steps, with
-    this ``column``), and
+    ``config``, if with ``config.tracer_positive`` a tracer is negative somewhere, if the column's shares do not sum to
+    1, or if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state with this ``column``, and
     FloatingPointError("step n: ...") if a check (at step 0 and at least every ``check_every`` steps) finds a field
     that is not finite or a layer without mass or depth; at step 0 it is the initial state that is at fault.
     """
@@ -270,9 +275,15 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
     air, tracers = _split(state, config, positive=config.tracer_positive)
     state = _balanced(air._replace(tracers=tracers), config, planet, column)
+    wrong, = _health(namespace(state.mass, state.z, state.entropy, *state.wind), state)
+    if wrong != 0:          # before the limit on dt, which a wind that is not finite would make 0
+        _guard(0, dt, wrong)
+    whole = column.shares.sum()
+    if not abs(whole - 1) < 1e-6:
+        raise ValueError(f"the column's shares must sum to 1, got {_text(whole)}: divide them by their sum")
     limit = max_stable_dt(state, config, planet, safety=1., column=column)
     if dt > limit:
-        given = "" if config.n_acoustic is None else ", column=column"
+        given = ", column=column" if config.hydrostatic or config.n_acoustic is not None else ""
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, "
                          f"safety=1{given}) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
     return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
