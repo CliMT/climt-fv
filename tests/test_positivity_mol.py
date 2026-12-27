@@ -76,3 +76,12 @@ def test_positivity_d2(scheme, c1d, c2d, integrator):
             # measured worst min q/max q over all cases: -4.8e-17 (weno5z ws_rk3 2-D)
             assert tm.min() >= -1e-14 * tm.max()
         np.testing.assert_allclose(tm.sum(), total0, rtol=1e-13)  # measured <= 1.1e-16
+
+
+def test_a_sink_inside_the_cell_shares_the_cut():
+    """The first cell holds 1 and would lose 3 through its face and 1 inside: both are divided by 4."""
+    held, flux = np.array([1.0, 5.0, 5.0]), np.array([0.0, 3.0, 1.0])
+    inside = np.array([1.0, 1.0, 0.0])
+    (kept,), sink = renormalise_outflow(held, (flux,), 1.0, axes=(-1,), periodic=(True,), sink=inside)
+    np.testing.assert_allclose(kept, [0.0, 0.75, 1.0], rtol=1e-15)
+    np.testing.assert_allclose(sink, [0.25, 1.0, 0.0], rtol=1e-15)

@@ -12,12 +12,15 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from climt_fv import tracers
 from climt_fv.cgrid import CGridMetrics
 from climt_fv.grids.cartesian import CartesianGrid
+from climt_fv.reconstruct import SCHEMES
 
 _WINDS = ("single", "double", "none")
 _WALLS = ("no-slip", "free-slip")
 _PV_SCHEMES = ("energy", "enstrophy")
+_TRACER_LIMITERS = (None, "monotone", "colella_sekora")
 _COMPONENTS = ("x", "y")
 _TIMES = ("step", "sin")
 _FLATS = ("none", "west", "east")
@@ -123,6 +126,9 @@ class SWParams:
     winds: tuple = ()
     y0: float | None = None
     sponges: tuple = ()
+    scalar_scheme: str = "upwind3"          # of the face values of the tracers' concentration
+    tracer_limiter: str | None = "monotone"
+    tracer_positive: bool = False           # no tracer falls below 0; not for one that may be negative
 
     def __post_init__(self):
         if self.wind not in _WINDS:
@@ -131,6 +137,9 @@ class SWParams:
             raise ValueError(f"walls must be one of {_WALLS}, got {self.walls!r}")
         if self.pv_scheme not in _PV_SCHEMES:
             raise ValueError(f"pv_scheme must be one of {_PV_SCHEMES}, got {self.pv_scheme!r}")
+        if self.scalar_scheme not in SCHEMES:
+            raise ValueError(f"scalar_scheme must be one of {SCHEMES}, got {self.scalar_scheme!r}")
+        tracers.check_options(self.tracer_limiter, self.tracer_positive, _TRACER_LIMITERS)
         for name in ("H", "gprime", "Lx", "Ly", "rho0"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0, got {getattr(self, name)!r}")
@@ -184,11 +193,14 @@ def resolve_phys(p, phys):
 
 
 class SWState(NamedTuple):
-    """Prognostic fields: u (ny, nxu), v (nyv, nx), h (ny, nx)."""
+    """Prognostic fields: u (ny, nxu), v (nyv, nx), h (ny, nx), and any number n of passive tracers, (n, ny, nx).
+
+    ``tracers`` holds amounts per area, h times the concentration; ``()`` is none."""
 
     u: Any
     v: Any
     h: Any
+    tracers: Any = ()
 
 
 class SWGeometry(NamedTuple):
