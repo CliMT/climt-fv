@@ -275,7 +275,9 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
     air, tracers = _split(state, config, positive=config.tracer_positive)
     state = _balanced(air._replace(tracers=tracers), config, planet, column)
-    _guard(0, dt, *_health(namespace(state.mass, state.z, state.entropy, *state.wind), state))
+    wrong, = _health(namespace(state.mass, state.z, state.entropy, *state.wind), state)
+    if wrong != 0:          # before the limit on dt, which a wind that is not finite would make 0
+        _guard(0, dt, wrong)
     whole = column.shares.sum()
     if not abs(whole - 1) < 1e-6:
         raise ValueError(f"the column's shares must sum to 1, got {_text(whole)}: divide them by their sum")
