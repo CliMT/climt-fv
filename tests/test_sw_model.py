@@ -246,3 +246,46 @@ def test_forcing_sees_stage_times():
     # and the same through run (t carried by the loop)
     res = run(rest_state(p), p, dt, 1, forcing=forcing)
     np.testing.assert_array_equal(res.state.h, new.h)
+
+
+def test_run_names_the_field_of_a_wrong_shape():
+    p = SWParams(nx=12, ny=10)
+    s = rest_state(p)
+    for name, bad in (("u", s.u[:, :1]), ("v", s.v[:-1]), ("h", s.h[:1])):
+        with pytest.raises(ValueError, match=f"{name} must have the shape"):
+            run(s._replace(**{name: bad}), p, max_stable_dt(p), 2)
+
+
+def test_run_refuses_flow_through_a_wall():
+    """No tendency acts on a wall face, so a velocity there would stay, and carry water through the wall."""
+    p = SWParams(nx=12, ny=10, wind="none")
+    s = rest_state(p)
+    u, v = s.u.copy(), s.v.copy()
+    u[3, -1], v[0, 5] = 0.1, 0.1
+    for bad, side in ((s._replace(u=u), "u"), (s._replace(v=v), "v")):
+        with pytest.raises(ValueError, match=f"{side} is not 0 on"):
+            run(bad, p, max_stable_dt(p), 2)
+    x = geometry(p).x_f
+    run(s._replace(u=np.tile(np.sin(np.pi * x / p.Lx), (10, 1))), p, max_stable_dt(p), 2)       # sin(π) = 1e-16
+    q = SWParams(nx=12, ny=10, wind="none", periodic_x=True)
+    run(rest_state(q)._replace(u=np.full((10, 12), 0.1)), q, max_stable_dt(q), 2)   # no wall in x
+
+
+def test_a_negative_h_is_refused_unless_allowed():
+    """In the linear model h ≤ 0 breaks no equation. The guard stays, because there the linear model no longer holds
+    for a layer; ``positive_h=False`` is for an h that only stands for a pressure."""
+    p = SWParams(nx=12, ny=10, wind="none")
+    s = rest_state(p)
+    h = s.h.copy()
+    h[3, 4] = -1.0
+    dt = max_stable_dt(p)
+    with pytest.raises(FloatingPointError, match="step 0"):
+        run(s._replace(h=h), p, dt, 5)
+    assert np.isfinite(run(s._replace(h=h), p, dt, 5, positive_h=False).state.h).all()
+    h[3, 4] = np.nan
+    with pytest.raises(FloatingPointError, match="step 0"):
+        run(s._replace(h=h), p, dt, 5, positive_h=False)
+    with pytest.raises(ValueError, match="positive_h"):
+        run(s, SWParams(nx=12, ny=10, nonlinear=True), dt, 5, positive_h=False)
+    with pytest.raises(ValueError, match="positive_h"):
+        run(s._replace(tracers=s.h[None]), p, dt, 5, positive_h=False)
