@@ -30,6 +30,8 @@ Unreleased
   ``tracer_positive`` too, as ``run`` does.
 * **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
   array that is not one per level, (levels, 1, 1).
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
 0.4.0
 -----
