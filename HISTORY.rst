@@ -11,6 +11,15 @@ Unreleased
   on coarse cells its coldest air warms more (``docs/vertical_slice.md``,
   section 4). ``limiter=None`` gives the results of before. The cases of
   ``climt_fv.benard`` name their limiter and do not change.
+* **Added** — ``SphereConfig(polar_filter="fluxes")`` in
+  ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
+  entropy, waters and tracers and the whole acceleration, where the default,
+  ``"winds"``, smooths the winds that carry the mass. Wind over a pole then no
+  longer shortens the step: with 60 m/s at 96 rows it is 344 s instead of 117 s.
+  The budgets close as before. Tracers can leave their range a little near the
+  poles. The default is unchanged but for rounding. ``docs/dycore_sphere.md``
+  compares the two. New: ``climt_fv.latlon_transport.mending`` and
+  ``climt_fv.dycore.sphere.POLAR_FILTERS``, the names of the two.
 * **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
   condensation does to saturation (issue 71): in "dilute" and "full" air the
   longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and

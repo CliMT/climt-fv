@@ -23,6 +23,7 @@ class Model(NamedTuple):
     area: Any               # of the cells, a scalar or an array that broadcasts to them
     step: Callable          # step(state, limiter, positive) -> state after one time step
     tapered_ends: bool = False      # whether it moves tracers with ``dycore.config.tracer_levels``; levels come first
+    ranged_rows: slice = slice(None)    # the rows in which a limiter keeps the range: a filter of fluxes breaks it
 
 
 def ratios(model, n=3, seed=0):
@@ -122,7 +123,7 @@ def limited(model, steps=30):
     tapered ends, of which there must be six layers or more, they may leave it further."""
     def outside(state):
         """How far the ratios leave their range: in all cells, or (inside, in the two layers at each end)."""
-        ratio = np.asarray(state.tracers / model.air(state))
+        ratio = np.asarray(state.tracers / model.air(state))[..., model.ranged_rows, :]
         out = np.maximum(-ratio, ratio - 1)
         parts = (out[:, 2:-2], out[:, [0, 1, -2, -1]]) if model.tapered_ends else (out,)
         return np.array([part.max() for part in parts])

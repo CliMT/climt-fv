@@ -20,6 +20,7 @@ def test_jax_gives_the_numbers_of_numpy():
         for face, flow in ((lt.face_x, x), (lt.face_y, y)):
             np.testing.assert_allclose(jax.jit(face, static_argnums=(2, 3))(c, flow, scheme, limiter),
                                        face(c, flow, scheme, limiter), rtol=0, atol=1e-13)
+    np.testing.assert_allclose(jax.jit(lt.mending)(x), lt.mending(x), rtol=0, atol=1e-13)
     for got, want in zip(jax.jit(lt.no_more_than)(c, x, y, down), lt.no_more_than(c, x, y, down)):
         np.testing.assert_allclose(got, want, rtol=0, atol=1e-13)
 
@@ -35,3 +36,4 @@ def test_the_gradient_is_finite_however_little_there_is(amount):
         return sum((factor**2).sum() for factor in cut)
 
     assert jnp.isfinite(jax.grad(leaves)(jnp.full(x.shape, amount))).all()
+    assert jnp.isfinite(jax.grad(lambda left: (lt.mending(left)**2).sum())(amount * jnp.asarray(x))).all()
