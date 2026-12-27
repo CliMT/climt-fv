@@ -307,7 +307,7 @@ def _guard_any_h(n, dt, finite, hmin, carried):
 
 
 def _check_state(state, p):
-    """``state`` must have the shapes of ``p``'s grid and no flow through its walls but for rounding: sin(π) is not 0."""
+    """``state`` must have the shapes of ``p``'s grid, and no flow through its walls beyond rounding."""
     g = _geometry(p)
     for name, shape in (("u", (p.ny, g.x_f.size)), ("v", (g.y_f.size, p.nx)), ("h", (p.ny, p.nx))):
         if np.shape(getattr(state, name)) != shape:
