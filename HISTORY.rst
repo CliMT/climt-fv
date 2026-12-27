@@ -5,9 +5,6 @@ History
 Unreleased
 ----------
 
-* **Added** — ``climt_fv.tracers``, what the models need to carry any number of
-  passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
-  and ``check_options``.
 * **Added** — passive tracers in the planar shallow-water model: the last field
   ``SWState.tracers``, amounts per area (n, ny, nx), empty by default, and
   ``SWParams.scalar_scheme``, ``tracer_limiter`` and ``tracer_positive``.
@@ -24,6 +21,18 @@ Unreleased
   state into six names now fails:** read its fields by name.
 * **Added** — ``climt_fv.positivity.renormalise_outflow(sink=...)``, a loss
   inside the cells that shares the cut.
+
+0.3.0
+-----
+
+* **Added** — ``climt_fv.column_diffusion`` (in ``climt_fv.diffusion``), one
+  implicit step of diffusion along the first axis for every column, with NumPy
+  or JAX arrays. It returns the new values and the fluxes through every
+  interface, so that each layer's change is the difference of two of them.
+  Each end may exchange implicitly with a target value.
+* **Added** — ``climt_fv.tracers``, what the models need to carry any number of
+  passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
+  and ``check_options``. No model carries tracers yet.
 * **Added** — ``climt_fv.dycore.config.level_value(tapered_ends=True)``, which
   keeps the slope of the layers beside the lid and the ground only as far as
   the profile goes on beside them, and ``tracer_levels``, which does so under
