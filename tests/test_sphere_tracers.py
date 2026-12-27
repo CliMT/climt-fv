@@ -46,22 +46,21 @@ def test_the_other_limiters_keep_the_total(limiter):
 
 @pytest.mark.parametrize("positive", [False, True])
 def test_a_filter_of_the_fluxes_lets_a_tracer_leave_its_range_a_little(positive):
-    """In half a day of 60 m/s over the poles, a cap of 1 over 0 with a sharp edge, and a smooth ring beside it.
-    Measured on 48 rows in a day: -0.085 for the cap, -0.0002 for the ring. Here the ring is three rows wide and its
-    largest ratio 1.013."""
+    """In 36 hours of 60 m/s over the poles, a cap of 1 over 0 with a sharp edge, and a smooth ring beside it. Measured:
+    from -0.130 to 1.008 for the cap and from -0.051 to 1.034 for the ring; in four days the cap comes to 1.038."""
     config, planet, column, state = dycore_sphere_helpers.over_the_poles(24, 60., polar_filter="fluxes",
                                                                          tracer_positive=positive)
     lat = config.latitudes[:, None] * np.ones(config.columns)
     cap, ring = 1. * (lat > np.radians(60)), np.exp(-((lat - np.radians(70)) / .25)**2)
     state = state._replace(tracers=np.stack([cap * state.mass, ring * state.mass]))
     dt, least = float(hydrostatic.max_stable_dt(state, config, planet, column)), np.zeros(2)
-    for _ in range(int(43200 / dt)):
+    for _ in range(int(1.5 * 86400 / dt)):
         state, _ = hydrostatic.step(state, config, planet, column, dt)
         ratio = state.tracers / state.mass
         least = np.minimum(least, ratio.min((1, 2, 3)))
-        assert (ratio.max((1, 2, 3)) < 1.03).all()
+        assert (ratio.max((1, 2, 3)) < 1.05).all()
     print("least ratios:", least)
-    assert (least == 0).all() if positive else (-.15 < least[0] < 0 and -.01 < least[1])
+    assert (least == 0).all() if positive else ((least < -.01) & (least > -.15)).all()
 
 
 def test_a_tracer_equal_to_the_vapour_follows_it():

@@ -118,8 +118,8 @@ assert fast["fluxes"][1] > 2.5 * fast["winds"][1]
 
 **What to know before choosing "fluxes":**
 
-- **Tracers can leave their range in the filtered rows,** because S does not know the limiter. With 60 m/s over the poles on 48 rows a cap of 1 over 0 with a sharp edge went down to −0.085 in a day, a smooth ring to −0.0002. `tracer_positive=True`
-  keeps them at or above 0, and a tag and the rest still add up without it. Waters with a limiter never become negative.
+- **Tracers can leave their range in the filtered rows,** because S does not know the limiter. With 60 m/s over the poles on 48 rows and tracers between 0 and 1, a cap with a sharp edge went down to −0.085 and a smooth ring, 14° wide, to −0.04 when they
+  crossed a pole; on 24 rows to −0.13 and −0.05, and it did not go on growing: in four days the largest ratio was 1.04. With "winds" they kept their range. `tracer_positive=True` keeps them at or above 0, and a tag and the rest still add up without it. Waters with a limiter never become negative.
 - **The bound that keeps water positive is looser there.** Several cells' worth of air may pass a narrow cell in a step, so a bound for each cell would cut flows that are right. In the filtered rows it holds for the row, and a flow along the row mends the
   cells that would end below 0, at the expense of the others.
 - **It costs more transforms:** three for each water and tracer in each stage.
