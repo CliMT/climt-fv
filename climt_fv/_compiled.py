@@ -29,6 +29,11 @@ def numpy_only(*values):
     return not others or all(issubclass(kind, (int, np.number)) for kind in others)
 
 
+def single(*values):
+    """Whether each value is one number. The kernels take a constant only so, not one value for every column."""
+    return all(type(x) is float or np.ndim(x) == 0 for x in values)
+
+
 def ready(x, shape):
     """``x`` as the kernels take it: float64, contiguous, writeable, of ``shape``. It is copied only if it is not."""
     if type(x) is np.ndarray and x.dtype is _FLOAT64 and x.shape == shape and x.flags.carray:

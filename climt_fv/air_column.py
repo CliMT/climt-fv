@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from climt_fv import tracers as _tracers
-from climt_fv._compiled import kernels, numpy_only, ready
+from climt_fv._compiled import kernels, numpy_only, ready, single
 from climt_fv._xp import namespace
 from climt_fv.diffusion import column_diffusion
 
@@ -81,7 +81,7 @@ def air_column(T, q, p, p_int, ps, Rd, g, eps_v):
     one, where the pressure may be zero, is as far above the top layer as the interface below is under it.
     """
     given = (T, q, p, p_int, ps, Rd, g, eps_v)
-    if numpy_only(*given) and np.ndim(T) == 2 and kernels() is not None:
+    if numpy_only(*given) and np.ndim(T) == 2 and single(Rd, g, eps_v) and kernels() is not None:
         return _air_column_compiled(*given)
     xp = namespace(*given)
     lowest = _depth(T[0], q[0], ps, p[0], Rd, g, eps_v, xp)
@@ -135,7 +135,7 @@ def mix_column(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag, 
     tracers = _tracers.prepared(tracers, np.shape(T))
     known = [flux for flux in mixing[3:] if flux is not None]
     given = (T, q, u, v, *column, *mixing[:3], *known, *heat_end, *vapour_end, drag, cp, g, dt)
-    if (numpy_only(*given) and (_tracers.none(tracers) or numpy_only(tracers)) and T.ndim == 2 and np.ndim(dt) == 0
+    if (numpy_only(*given) and (_tracers.none(tracers) or numpy_only(tracers)) and T.ndim == 2 and single(cp, g, dt)
             and kernels() is not None):
         return _mix_column_compiled(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag,
                                     float(cp), float(g), float(dt), bool(friction_heating))

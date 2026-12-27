@@ -192,6 +192,27 @@ def test_one_layer_changes_by_its_surface_flux(path):
     np.testing.assert_allclose(mixed.u, x["u"], rtol=1e-14)
 
 
+@pytest.mark.parametrize("name", ("Rd", "g", "eps_v"))
+def test_geometry_with_a_constant_for_every_column(path, name):
+    x = [path(GOT[key]) for key in ("T", "q", "p", "p_int", "ps")]
+    constants = {"Rd": RD, "g": G, "eps_v": EPS_V}
+    varied = air_column(*x, **{**constants, name: path(np.where(np.arange(80) < 40, 1., 1.1) * constants[name])})
+    for first, factor in ((0, 1.), (40, 1.1)):
+        alone = air_column(*x, **{**constants, name: factor * constants[name]})
+        for field, one, other in zip(varied._fields, varied, alone):
+            same(one[:, first:first + 40], other[:, first:first + 40], field)
+
+
+@pytest.mark.parametrize("name", ("cp", "g", "dt"))
+def test_mixing_with_a_constant_for_every_column(path, name):
+    args = golden(convert=path)
+    varied = mix_column(**{**args, name: path(np.where(np.arange(80) < 40, 1., 1.1) * args[name])})
+    for first, factor in ((0, 1.), (40, 1.1)):
+        alone = fields(mix_column(**{**args, name: factor * args[name]}))
+        for field, value in fields(varied).items():
+            same(value[..., first:first + 40], alone[field][..., first:first + 40], field)
+
+
 def test_no_columns(path):
     args = golden(ncol=1, convert=path)
     x = {name: args[name][:, :0] for name in ("T", "q", "u", "v")}

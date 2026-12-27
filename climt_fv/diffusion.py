@@ -3,7 +3,7 @@
 import numpy as np
 
 from climt_fv import tridiagonal
-from climt_fv._compiled import kernels, numpy_only, ready
+from climt_fv._compiled import kernels, numpy_only, ready, single
 from climt_fv._xp import namespace
 
 
@@ -64,7 +64,7 @@ def column_diffusion(c, mass, conductance, flux, dt, first=(0., 0.), last=(0., 0
 
 def _fits(c, mass, conductance, flux, dt, *ends):
     """Whether the kernel can take these arguments; the array code broadcasts the rest, or refuses it."""
-    if not numpy_only(c, mass, conductance, flux, dt, *ends) or np.ndim(c) not in (1, 2) or np.ndim(dt) != 0:
+    if not numpy_only(c, mass, conductance, flux, dt, *ends) or np.ndim(c) not in (1, 2) or not single(dt):
         return False
     n, columns = c.shape[0], c.shape[1:]
     if not (c.shape == np.shape(mass) and np.shape(conductance) == (n - 1, *columns)
