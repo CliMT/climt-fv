@@ -69,12 +69,14 @@ assert abs(turn.sum()) < 1e-13 * abs(turn).sum()                                
 | The jet with its bump, 6 days: share of short waves in u | 64 | 2×10⁻⁶ | 10⁻⁴ † |
 | the same, largest vorticity | 64 | 13.4×10⁻⁵ s⁻¹ | none; 13.9 in Thuburn et al. (2014) |
 | Test 5, the mountain, 15 days: rms difference between the two | 32, 64 | 9.7×10⁻³ | 1.1×10⁻² † |
+| the same | 64, 128 | 3.2×10⁻³ | 3.7×10⁻³ † |
 | Test 6, the Rossby–Haurwitz wave, 14 days: angular momentum; share in wavenumbers 4, 8, … | 64 | round-off; 1.0000 | 10⁻¹²; 0.999 |
 | Noise, 100 days: share of short waves | 32 | 3×10⁻⁷ | 10⁻³ † |
 
 Test 2 along the equator is exact by construction, so it shows no accuracy; the flow over the poles does. Energy lost, over the initial kinetic energy: 4.1 % in 6 days of the unstable jet, 1.1 % in 15 days of the mountain and 2.6 % in 14 days of the wave, all at 64 rows, and 31 % in 100 days of noise at 32.
 
-**Not shown yet:** convergence of the mountain case, which needs 128 rows or more.
+**The mountain case converges:** each doubling of the rows cuts the difference to the next grid by 3.0 in rms and 3.1 at the largest, between first and second
+order. The energy lost falls from 5.7 % of the kinetic energy at 32 rows to 1.1 % at 64 and 0.16 % at 128.
 
 ## Limits
 

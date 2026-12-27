@@ -54,23 +54,31 @@ def test_steady_flow_along_the_equator():
     assert cases.height_error(_run(case, 5)[0].h, case.state.h, case.config)[2] < 1e-13
 
 
-def test_mountain():
-    """Test 5 at 32 and 64 rows. Bars measured: 9.7e-3 between the two; energy -5.7 % and -1.1 %."""
-    surfaces = []
-    for rows, bar in ((32, .065), (64, .013)):
-        case = cases.mountain(rows)
-        end, lost, _ = _run(case, 15)
-        assert -bar < lost < 0
-        surfaces.append(end.h + case.ground)
-    fine = .5 * (surfaces[1][::2] + surfaces[1][1::2])[:, ::2]      # centres coincide along rows
-    error = cases.height_error(surfaces[0], fine, cases.SphereConfig(32))
-    print(error)
-    assert error[1] < 1.1e-2
+def _mountain(rows):
+    """(surface height after 15 days of test 5, change of the energy over the kinetic energy of the start)"""
+    case = cases.mountain(rows)
+    end, lost, _ = _run(case, 15)
+    return end.h + case.ground, lost
 
 
-@pytest.mark.skip(reason="convergence of the mountain case needs a run at 128 rows or more, on a free machine")
+def _between(coarse, fine):
+    """The errors of a surface against that on twice the rows."""
+    fine = .5 * (fine[::2] + fine[1::2])[:, ::2]                    # centres coincide along rows
+    return cases.height_error(coarse, fine, cases.SphereConfig(len(coarse)))
+
+
 def test_mountain_converges():
-    raise NotImplementedError
+    """Test 5 at 32, 64 and 128 rows. Bars measured: rms 9.7e-3 between the first two and 3.2e-3 between the last two;
+    energy -5.7 %, -1.1 % and -0.16 %."""
+    surfaces = []
+    for rows, bar in ((32, .065), (64, .013), (128, .002)):
+        surface, lost = _mountain(rows)
+        assert -bar < lost < 0
+        surfaces.append(surface)
+    first, second = _between(*surfaces[:2]), _between(*surfaces[1:])
+    print(first, second)
+    assert first[1] < 1.1e-2
+    assert second[1] < 3.7e-3 and second[2] < first[2]
 
 
 def test_jet_stays_balanced():
