@@ -537,7 +537,8 @@ assert abs(gaps["mass"]) < 1e-9 and abs(gaps["water"]) < 1e-9
 For longer runs, turn the state into JAX arrays, `jax.tree.map(jax.numpy.asarray, start)`, with 64-bit numbers switched on; `box.run` then compiles
 the steps. `hydrostatic=True` chooses the other model and allows steps more than twice as long. So do the acoustic sub-steps of
 [the dycore](dycore_box.md#how-long-a-step-may-be) without hydrostatic balance: replace `config.dycore` by one with `n_acoustic=4`. They remove a
-little energy, which `box.budget` then shows. Plates refuse them.
+little energy, which `box.budget` then shows. Between plates conduction and viscosity are then evaluated at every stage of the step, because held over it they make sound grow
+([why, with the numbers](superpowers/specs/evidence/2026-12-27-plates-substeps/README.md)). In the thin layer at Ra 10⁴ on 24 × 24 cells the step is 4.6 times the explicit one and a second of the run costs less than half the processor time.
 
 **Which kind of air.** `"dry"`; `"dilute"`, to compare with models whose vapour has no weight; `"full"` otherwise. Dilute air is checked against
 "full" air over 300 s from the same start, with less vapour than here (saturation pressures at 300 K of 250 and 1000 Pa; the default is 3533).

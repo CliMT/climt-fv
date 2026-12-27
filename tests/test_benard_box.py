@@ -124,13 +124,6 @@ def test_the_cloud_physics_sees_each_water_under_its_name(monkeypatch):
     assert _fall_rate(three._replace(water=(vapour, vapour, 0 * rain)), "three", cloud, PARAMS) == 0.
 
 
-def test_plates_refuse_acoustic_sub_steps():
-    dycore_config = DycoreConfig((6, 1, 6), 1000., n_acoustic=4)
-    assert box.BoxConfig(dycore_config, surface="slab").dycore.n_acoustic == 4
-    with pytest.raises(ValueError, match="n_acoustic.*plates"):
-        box.BoxConfig(dycore_config, surface="plates")
-
-
 def test_one_step_books_what_the_processes_bring():
     config, column, state = start("full", params=STRONG, wind=5., rain=2e-3, humidity=1.)
     planet = air_planet("full", STRONG.planet)

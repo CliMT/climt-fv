@@ -2,8 +2,8 @@
 
 import climt_fv.dycore as dycore
 
-NAMES = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
-         "totals", "per_dry_air", "balanced_heights", "namespace",
+NAMES = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "Forces", "tendency", "step",
+         "step_with_forces", "run", "max_stable_dt", "totals", "per_dry_air", "balanced_heights", "namespace",
          "ahead", "behind", "energy", "sources", "thermo", "cases"]
 
 

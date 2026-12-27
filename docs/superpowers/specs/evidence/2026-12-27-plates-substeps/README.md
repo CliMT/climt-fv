@@ -1,6 +1,7 @@
 # Why the box between plates is unstable with acoustic sub-steps
 
-Issue 113. The library is unchanged; the scripts here take the steps that it refuses. Two-dimensional slices, NumPy,
+Issue 113. **The recommended cure is now in the package** ([last section](#in-the-package)). Everything before that section
+is from commit 3538583, when the library still refused these steps and the scripts here took them. Two-dimensional slices, NumPy,
 4 sub-steps unless said otherwise. "Share" is dt over the longest step that the dycore gives for sub-steps, 0.498 s in the
 issue's case (Ra 10⁴, contrast 0.1, 24 × 24 cells).
 
@@ -98,8 +99,45 @@ cannot show this for conduction: without viscosity they fail at 425 to 437 s wit
 - `modes.py` leaves out real positive eigenvalues as convection. They grow at the same rate per second at every step length
   (`controls.py real`), so no sound hides among them.
 
+## In the package
+
+`box.step` evaluates the conduction and viscosity of plates at every stage if `n_acoustic` is set. Radiation is held, as
+all sources are over other surfaces. Nothing mixes tracers between the plates, so nothing of theirs moved to the stages, and
+air between plates has no water. The heat through the plates, the slab's energy and the entropy budget are booked from the
+last stage. Of the held radiation, the entropy is booked with the temperature of the last stage, an error of first order.
+
+*Without `n_acoustic`* the outputs are those of the commit before, bit for bit (68 arrays, `tests/golden/benard_box.npz`).
+
+*Three dimensions.* Growth per step at the step of `max_stable_dt`, Ra 1000, 8 cells in every direction
+(`tests/test_benard_plates_substeps.py`; "none" is round-off):
+
+| | slice | squares | hexagons |
+|---|---|---|---|
+| held | 0.034 | 0.054 | 0.044 |
+| at the stages | none | none | none |
+
+*Against the explicit box* (`package.py`, the issue's case, 300 s, each at 0.8 of its limit). Errors are against explicit steps
+of 0.022 s with held sources, whose own error is of the size of the last row, so that row is an upper bound:
+
+| | Step | Error of w | Error of the heat through the lid | Energy not accounted for |
+|---|---|---|---|---|
+| explicit | 0.087 s | 1.8e-4 | 1.4e-4 | 0.22 W/m² |
+| 4 sub-steps | 0.398 s | 7.0e-5 | 3.7e-6 | 0.010 W/m² |
+
+The heat through the lid is 23 800 W/m² (the viscosity is that of Ra 10⁴, 600 m²/s). Processor time per second of the run, one thread, medians on a busy machine:
+
+| | explicit | 4 sub-steps | faster |
+|---|---|---|---|
+| slice of 24 × 24, NumPy | 157 ms | 69 ms | 2.3 × |
+| slice of 24 × 24, JAX | 35 ms | 12 ms | 2.9 × |
+| 24 × 24 × 24, NumPy | 2374 ms | 1122 ms | 2.1 × |
+| 24 × 24 × 24, JAX | 2003 ms | 710 ms | 2.8 × |
+
+*Rerunning the scripts.* `plates.py` has its own step, so they still run; but `runs.py check` compares held sources with
+`box.step`, and with 4 sub-steps the two now differ, as they should.
+
 ## Files
 
 `plates.py` the step, `estimate.py` one wave, `waves.py` all waves with the coded sub-step, `modes.py` the model's matrix,
-`runs.py` whole runs, accuracy and cost, `controls.py` the checks, `run_all.sh` everything (about 45 minutes on six
+`runs.py` whole runs, accuracy and cost, `controls.py` the checks, `package.py` the package against the explicit box, `run_all.sh` everything (about 45 minutes on six
 efficiency cores), `output/` what they printed.

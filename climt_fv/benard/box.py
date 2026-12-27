@@ -1,7 +1,9 @@
 """The compressible Rayleigh-Bénard box: air on the dycore, a slab under it and a ledger of what came and went.
 
 A step evaluates the processes of :mod:`climt_fv.benard.physics` once, at its start, and holds them through the
-dycore's step; the slab and the ledger go forward with the same rates. With ``BoxConfig(entropy=True)`` the ledger also
+dycore's step; the slab and the ledger go forward with the same rates. The conduction and viscosity of plates are the
+exception if the dycore takes acoustic sub-steps: they are evaluated at every Runge-Kutta stage, and the slab and the
+ledger go forward with those of the last, whose rates are the step's. With ``BoxConfig(entropy=True)`` the ledger also
 holds the entropy budget of :mod:`climt_fv.benard.entropy`. "cloudy" air is then brought to saturation, which nothing
 holds over a step. Arrays are (level, y, x), level 0 at the top, as in the
 dycore (the Boussinesq model has level 0 at the bottom).
@@ -23,10 +25,11 @@ from climt_fv._xp import tree_map
 from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
 from climt_fv.benard.entropy import total as total_entropy
 from climt_fv.benard.physics import (_KINDS, _SURFACES, Cloud, Slab, _balanced, _check_cloud, _check_waters, _fall_rate,
-                                     air_planet, physics, saturated)
+                                     air_planet, between_plates, in_air, physics, saturated)
 from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
-# Rate x dt of the fastest mode of conduction or viscosity, held over a step, must not exceed this.
+# Rate x dt of the fastest mode of conduction or viscosity must not exceed this: the limit where they are held over a
+# step, and a margin where they are not.
 _DECAY_LIMIT = 2.
 
 
@@ -38,9 +41,9 @@ class BoxConfig:
     or, for dry air only, "plates". ``entropy`` keeps the entropy budget in the ledger, which costs one more evaluation
     of the motion per step; it is not for "dilute".
 
-    The acoustic sub-steps of the dycore, ``DycoreConfig(n_acoustic=4)``, allow longer steps over a slab or a fixed
-    ground. "plates" refuses them: conduction and viscosity are held over a step, and with sub-steps a run between
-    plates blew up at half the dycore's limit.
+    The acoustic sub-steps of the dycore, ``DycoreConfig(n_acoustic=4)``, allow longer steps. Between "plates"
+    conduction and viscosity are then evaluated at every stage of a step: held over it, as they are without sub-steps,
+    they would make sound grow.
 
     ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how rain evaporates and falls, and in "cloudy" air how it
     forms and how much vapour condenses; "full" and "cloudy" need it, the others take None. Parameters of its own go
@@ -60,9 +63,6 @@ class BoxConfig:
             raise ValueError(f"surface must be one of {_SURFACES}, got {self.surface!r}")
         if self.surface == "plates" and _KINDS[self.kind].waters:
             raise ValueError(f'surface="plates" is for dry air only, got kind={self.kind!r}; use "slab" or "fixed"')
-        if self.surface == "plates" and self.dycore.n_acoustic is not None:
-            raise ValueError(f"n_acoustic={self.dycore.n_acoustic} is not for surface=\"plates\", where acoustic "
-                             "sub-steps are unstable with conduction and viscosity; use n_acoustic=None")
         if self.entropy and _KINDS[self.kind].dilute:
             raise ValueError('entropy=True is not for kind="dilute", whose entropy budget is not closed; use "dry" or '
                              '"full" or "cloudy", or entropy=False')
@@ -164,18 +164,37 @@ def step(state, config, params, column, dt):
     _check(state, config)
     planet = air_planet(config.kind, params.planet)
     air = _balanced(state.air, config.dycore, planet, column)
-    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
+    if config.surface == "plates" and config.dycore.n_acoustic is not None:
+        new, returned, air, out, ground = _step_between_plates(air, config, params, column, dt)
+    else:
+        out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
+        new, returned = dycore.step(air, config.dycore, planet, column, dt, dycore.sources.add(*out.values()))
     entropy = state.ledger.entropy
     if config.entropy:
         rates = _from_sources(air, state.slab, out, ground, config, params, column)
         entropy = tree_map(lambda total, rate: total + dt * rate, entropy, rates)
     xp = namespace(air.mass, air.entropy, *ground)
-    air, returned = dycore.step(air, config.dycore, planet, column, dt, dycore.sources.add(*out.values()))
     slab = Slab(state.slab.energy + dt * ground.energy, state.slab.water + dt * ground.water)
     brought = (xp.mean(xp.sum(out["radiation"].energy, axis=0)), xp.mean(ground.lid_heat), xp.mean(ground.rain),
                xp.mean(ground.evaporation), returned)
     ledger = Ledger(*(total + dt * rate for total, rate in zip(state.ledger[:-1], brought)), entropy)
-    return _to_saturation(BoxState(air, slab, ledger), config, params, column)
+    return _to_saturation(BoxState(new, slab, ledger), config, params, column)
+
+
+def _step_between_plates(air, config, params, column, dt):
+    """(air after the step, returned heat, air at the last stage, {process: Sources}, Ground) of a step in which the
+    plates act at every stage and radiation is held. The last two are the rates of the step: those of the plates are
+    from the last stage."""
+    held, _ = in_air(air, config.kind, config.dycore, params, config.cloud, dt)
+
+    def forces(stage):
+        acting, ground = between_plates(stage, config.kind, config.dycore, params)
+        both = dycore.sources.add(*acting.values())
+        return dycore.Forces(both.momentum, both.energy, both.force_w), (stage, acting, ground)
+
+    new, returned, (stage, acting, ground) = dycore.step_with_forces(
+        air, config.dycore, params.planet, column, dt, forces, dycore.sources.add(*held.values()))
+    return new, returned, stage, held | acting, ground
 
 
 def _limits(air, config, params, column):
@@ -216,7 +235,8 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
     A hydrostatic run is taken at balanced heights. An estimate, not a guarantee. Under JAX the result may be a tracer.
 
     The 2 is the limit of a forward Euler step, not that of RK3, because conduction and viscosity are held over the
-    step; c is there because heat from a source warms air of fixed volume (cp/cv as fast) without hydrostatic balance.
+    step; with acoustic sub-steps, where they are not, it is a margin. c is there because heat from a source warms air
+    of fixed volume (cp/cv as fast) without hydrostatic balance.
 
     Between plates raises ValueError unless ``viscosity``, ``prandtl`` and ``t_lid`` are > 0.
     """
