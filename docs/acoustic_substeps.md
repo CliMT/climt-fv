@@ -9,7 +9,7 @@ This page explains the scheme and keeps the measurements of the prototype from w
 6 s with cells of 1 km (64 times the explicit step) and 60 s with cells of 10 km (680 times). **In three dimensions the limit is lower,** about 4.5 s per km with the package's margin of 0.8, and more sub-steps do not raise it (section 3). Two choices were open in the design:
 
 - **Off-centring:** 0.1 in the vertical solve is needed: without it sound grows in wind. In cells of 1 km and wider it is also enough, except on one extremely uneven grid. On climt's layers with cells of 250 m sound still grows a little,
-  0.02 e-foldings per hour at rest.
+  0.02 e-foldings per hour at rest; the damping stops that too.
 - **Damping of the divergence:** 0.05, needed in wind with shear (section 3, "Sound in wind with shear"). The prototype had no shear and did without. In the usual form, pressure extrapolated in time, it makes gravity waves grow unless off-centring offsets it.
 
 ## 1. The step
@@ -121,7 +121,7 @@ The columns are (off-centring, damping). At 100 km only damping without off-cent
 - *The extremely uneven grid* still fails, by 0.3 per hour at 250 m whatever the choice. The sub-steps do not cure it.
 
 **In the package** the same scan of whole steps gave the prototype's growth to three digits while the package pushed the winds once, at 0, 20 and 60 m/s (`tests/test_dycore_acoustic_stability.py`): at most 1.6×10⁻⁵ per hour on climt's layers, and 0.9×10⁻⁵ with half before and half after, and nothing above round-off on 10 equal layers or with the top or the lowest of them split into 4.
-On the extremely uneven grid, at rest and with cells of 1 km, a whole step of 6 s grows by 0.10 per hour. The 0.19 of the first table is for sub-steps alone, at other lengths.
+On the extremely uneven grid, at rest and with cells of 1 km, a whole step of 6 s grows by 0.10 per hour without damping, and not with the package's 0.05; with cells of 250 m it grows by 0.30 with either. The 0.19 of the first table is for sub-steps alone, at other lengths.
 
 ## 3. The longest step
 
@@ -178,6 +178,8 @@ in e-foldings per hour:
 - *Which waves:* those of sound that turn through half a circle per step. In the growing cases above the eigenvalue sits at 0.97 to 1.00 π. A conjecture for the reason: sound going east and sound going west then both just change sign, the terms held over the stage cannot tell them apart, and the shear lets one feed the other.
 - *The damping* is a field of the configuration, `sound_damping`: the second push of a sub-step takes the new pressure p and adds 2 × `sound_damping` × (p − the pressure before the sub-step). The change of pressure in a sub-step is minus the convergence of the air times its stiffness, so this pushes against convergence, that is against sound, and hardly against slow motion.
 - *Why 0.05:* 0.02 is too little for twice the shear, and with 0.2 long waves begin to grow. With 0.05 no wave grew with cells of 0.5 to 100 km, 2 to 8 sub-steps, `upwind3` or `upwind5`. With `centred2` the fastest grows by 0.04 per hour, and without off-centring by 0.06.
+- *What else it cures:* sound at rest on climt's layers with cells of 250 m, from 0.02 per hour to 3×10⁻⁵.
+- *What it does not change:* the difference between two runs with other noise grows slowly in a wind of 20 m/s over a hill of 1000 m, 9 times in 3.9 hours with the damping and without. With the explicit step it does so at much the same rate, so it belongs to the flow. In still air over the hill the noise rose to 7 times its start and fell again without damping, and stays near its start with it.
 - *In a run,* noise of 10⁻⁶ m/s in the slice grew 7×10⁴ times in an hour without damping and fell to 0.28 of itself with it (`tests/test_dycore_acoustic_jax.py`).
 
 *What it costs.* The damping takes energy out of the motion, and like that of the off-centring it does not come back as heat:

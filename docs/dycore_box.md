@@ -339,7 +339,7 @@ The model should leave air at rest alone. *Measured* with a linear calculation o
 middle or at the lid. Of 22 grids, 8 of them random, in isothermal air, a troposphere, and a troposphere below a warm stratosphere, one fails: 14 random layers with the lid at 2 hPa, in which one of 127 hPa lies on one of 11 hPa. There noise grows by 0.4 to 8
 e-foldings per hour in the non-hydrostatic model. Two other random grids have neighbours that differ 10 times in thickness and are quiet, so this is no sharp limit.
 
-The acoustic sub-steps do not cure it: at rest, with cells of 1 km and steps of 6 s, a mode still grows by 0.10 e-foldings per hour on these 14 layers.
+The acoustic sub-steps cure it only in wide cells. *Measured* at rest on these 14 layers, with steps of 6 s per km: with cells of 1 km no mode grows since the sub-steps damp sound (before, one grew by 0.10 e-foldings per hour), and with cells of 250 m one still grows by 0.30.
 
 The numbers and the reason are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` and `tests/test_dycore_acoustic_stability.py` hold the case that fails.
 

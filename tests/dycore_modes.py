@@ -41,11 +41,12 @@ class Modes:
     each, in units of about their size. ``wave`` must fit the ``columns`` cells of the box.
     """
 
-    def __init__(self, p, spacing, wind=0., *, T=288., scheme="upwind3", columns=12, off_centring=.1):
+    def __init__(self, p, spacing, wind=0., *, T=288., scheme="upwind3", columns=12, off_centring=.1,
+                 sound_damping=.05):
         p = np.asarray(p, float)
         self.nz, self.columns = p.size - 1, columns
         self.config = DycoreConfig((self.nz, 1, columns), spacing, scalar_scheme=scheme, momentum_scheme=scheme,
-                                   off_centring=off_centring)
+                                   off_centring=off_centring, sound_damping=sound_damping)
         self.column = Column(p[0], (np.diff(p) / (p[-1] - p[0]))[:, None, None])
         zero = np.zeros(self.config.shape)
         mass = np.diff(p)[:, None, None] / PLANET.g0 + zero
