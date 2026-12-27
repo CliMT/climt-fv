@@ -2,8 +2,8 @@
 History
 =======
 
-Unreleased
-----------
+0.4.1
+-----
 
 * **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
   ``mix_column`` took ends, columns and fields of a wrong length or shape and
