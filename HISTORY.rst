@@ -2,8 +2,8 @@
 History
 =======
 
-Unreleased
-----------
+0.4.0
+-----
 
 * **Added** — ``climt_fv.air_column``, the numerics of a boundary layer, with
   NumPy or JAX arrays: ``air_column`` (heights, densities and masses of the
