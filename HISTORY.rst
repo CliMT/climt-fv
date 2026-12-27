@@ -5,8 +5,6 @@ History
 Unreleased
 ----------
 
-* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
-  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 * **Changed** — ``climt_fv.benard.box.max_stable_dt`` counts what the heat of
   condensation does to saturation (issue 71): in "dilute" and "full" air the
   longest step is ``tau`` over 4 to 5 at 298 K, where it was ``tau``, and
@@ -30,6 +28,20 @@ Unreleased
 * **Changed** — the Bénard boxes refuse, by name, parameters and options out of
   range that they took before, and ``cases.compressible_box`` gives Earth's
   rain to Earth only: "full" air on another planet needs its ``cloud``.
+
+0.4.1
+-----
+
+* **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
+  ``mix_column`` took ends, columns and fields of a wrong length or shape and
+  gave wrong numbers without an error. They now refuse them, as without numba,
+  and take what broadcasts. Arguments of the right shapes give the same results.
+* **Fixed** — ``mix_column`` gives empty tracers back in the form it got them, so
+  that ``jax.lax.scan`` accepts the state; ``air_column`` computes in float64
+  from float32 NumPy arrays without numba too, and gives all its fields as JAX
+  arrays when any argument is one.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 
 0.4.0
 -----
