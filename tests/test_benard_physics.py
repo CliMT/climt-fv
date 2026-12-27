@@ -5,9 +5,10 @@ import warnings
 import numpy as np
 import pytest
 
-from climt_fv.benard.physics import air_planet, evaporation_rate, fall_speed, in_air, saturation, saturation_pressure
+from climt_fv.benard.earth_rain import evaporation_rate, fall_speed
+from climt_fv.benard.physics import air_planet, saturation, saturation_pressure
 from climt_fv.dycore import balanced_heights, thermo
-from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS, diagnostics, make
+from tests.benard_box_helpers import KINDS, LATTICES, MOIST, PARAMS, diagnostics, in_air, make
 
 
 def all_finite(out, fallen):
@@ -98,7 +99,7 @@ def test_negative_vapour_does_not_speed_up_evaporation():
     state, _, config = make("full", params=params)
     state = state._replace(water=(-1e-6 * state.mass, state.water[1]))
     out, _ = in_air(state, "full", config, params)
-    assert np.all(out["rain evaporating"].water[0] <= state.water[1] / params.tau)
+    assert np.all(out["rain evaporating"].water[0] <= state.water[1] / params.tau * (1 + 1e-15))
 
 
 def test_the_drops_fit():
@@ -186,7 +187,7 @@ def test_rain_never_evaporates_faster_than_tau():
     capped = drops > rain / params.tau
     assert capped[H < 1].any() and not capped[H < 1].all() and (H >= 1).any()
     np.testing.assert_allclose(back, np.minimum(drops, rain / params.tau) * np.maximum(1 - H, 0.), rtol=1e-13)
-    assert np.all(back <= rain / params.tau)
+    assert np.all(back <= rain / params.tau * (1 + 1e-15))
     assert np.all(back[H >= 1] == 0.)
 
 

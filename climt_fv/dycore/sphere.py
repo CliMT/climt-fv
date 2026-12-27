@@ -26,7 +26,7 @@ from ..integrate import ws_rk3
 from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, tracer_levels, with_ends
 from .model import _text
 from .motion import by_height, by_mass
-from .thermo import balanced_temperature, enthalpies, gibbs, mixture, sigma
+from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water, sigma
 
 
 @functools.lru_cache(maxsize=32)
@@ -137,7 +137,7 @@ class SphereState(NamedTuple):
     angular_momentum: Any   # mass of a u-cell times R (u + Omega R), on the west faces, kg/s
     v: Any                  # on the row edges between the poles, (levels, rows - 1, columns), m/s
     entropy: Any            # mass x sigma, J/K/m2
-    water: tuple = ()       # (), (vapour,) or (vapour, condensate), kg/m2
+    water: tuple = ()       # (), (vapour,) or (vapour, *condensates), kg/m2
     tracers: Any = ()       # mass x mixing ratio of passive tracers, (n, levels, rows, columns)
 
 
@@ -184,9 +184,6 @@ def _check_shapes(config, column=None, **fields):
 
 
 def _check(state, config, column=None):
-    if len(state.water) > 2:
-        raise ValueError(f"the state has {len(state.water)} waters, but its water must be (), (vapour,) or (vapour, "
-                         "condensate): leave the others out")
     _check_shapes(config, column, **dict(zip(state._fields[:4], state)),
                   **{f"water[{n}]": water for n, water in enumerate(state.water)})
     tracers.prepared(state.tracers, config.shape)       # for its message
@@ -299,8 +296,8 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
         cut = latlon.no_more_than(room * area, F * on_x, G * on_y, down[1:-1] * levels * area)
         return on_x * cut[0], on_y * cut[1], levels * cut[2]
 
-    slopes = (at.T, *(g - g_dry for g, _ in zip(g_water, state.water)))
-    for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes)):     # 0 is entropy
+    slopes = (at.T, *(g - g_dry for g in per_water(*g_water, state.water)))
+    for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes, strict=True)):    # 0 is entropy
         c, limiter = total / mass, config.limiters[n > 0]
         on_x, on_y = latlon.face_x(c, F, scheme, limiter), latlon.face_y(c, G, scheme, limiter)
         levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
@@ -498,7 +495,7 @@ def totals(state, config, planet, column):
     gas = mixture(state.mass, state.water, planet)[0]
     h_dry, *h_water = enthalpies(at.T, planet)
     rest = state.mass * (planet.g0 * layer_mean(at.z) + h_dry - gas * at.T)
-    rest = rest + sum(m * (h - h_dry) for m, h in zip(state.water, h_water))
+    rest = rest + sum(m * (h - h_dry) for m, h in zip(state.water, per_water(*h_water, state.water), strict=True))
     return Totals(xp.sum(state.mass * rows.area), tuple(xp.sum(w * rows.area) for w in state.water),
                   xp.sum(m_u * rows.R * u), planet.omega * xp.sum(m_u * rows.R**2),
                   .5 * (xp.sum(m_u * u**2) + xp.sum(m_v * state.v**2)),

@@ -1,0 +1,21 @@
+fixed volume
+  2 iterations: largest error 1.8e-01 g/kg
+  3 iterations: largest error 2.8e-03 g/kg
+  4 iterations: largest error 7.0e-07 g/kg
+  5 iterations: largest error 4.3e-14 g/kg
+  6 iterations: largest error 4.5e-14 g/kg
+  8 iterations: largest error 4.5e-14 g/kg
+  cloudy after it: 0.57; |H - 1| there 1.2e-14; largest H elsewhere 0.999899; lowest cloud 0.0e+00
+  energy 2.0e-10 J/kg; entropy made -2.8e-13 to 6.3e+00 J/kg/K
+hydrostatic
+  2 iterations: largest error 5.3e-02 g/kg
+  3 iterations: largest error 1.6e-04 g/kg
+  4 iterations: largest error 1.4e-09 g/kg
+  5 iterations: largest error 5.0e-14 g/kg
+  6 iterations: largest error 5.3e-14 g/kg
+  8 iterations: largest error 5.4e-14 g/kg
+  cloudy after it: 0.57; |H - 1| there 1.2e-14; largest H elsewhere 0.999543; lowest cloud 0.0e+00
+  energy 2.4e-10 J/kg; entropy made -3.7e-13 to 7.3e+00 J/kg/K
+vapour to 4 x saturation: largest error after 5, 6, 7 iterations 2e-06, 3e-13, 8e-14 g/kg
+cloud to 30 g/kg in air of half humidity: largest error after 5, 6, 7 iterations 9e-05, 7e-10, 5e-14 g/kg
+both, from 50 hPa: largest error after 5, 6, 7 iterations 3e-05, 7e-11, 1e-13 g/kg

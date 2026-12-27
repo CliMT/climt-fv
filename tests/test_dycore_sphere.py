@@ -43,7 +43,7 @@ OPTIONS = [dict(), dict(upwind=0., scalar_scheme="centred2", limiter=None), dict
            dict(limiter="colella_sekora")]
 
 
-@pytest.mark.parametrize("water", [0, 1, 2])
+@pytest.mark.parametrize("water", [0, 1, 2, 3])
 @pytest.mark.parametrize("options", OPTIONS, ids=str)
 def test_budgets_in_space(options, water):
     """Energy, angular momentum less the ground's torque, mass and water, with the outflow of many cells cut."""
@@ -256,12 +256,6 @@ def test_shapes_that_do_not_fit_are_refused(name):
     for call in (lambda: tendency(state, config, PLANET, column), lambda: run(state, config, PLANET, column, 1., 1)):
         with pytest.raises(ValueError, match=name.replace("[", r"\[") + r" has shape .* needs \("):
             call()
-
-
-def test_three_waters_are_refused():
-    config, state, column = random_state(water=2)
-    with pytest.raises(ValueError, match="3 waters"):
-        tendency(state._replace(water=(*state.water, state.water[0])), config, PLANET, column)
 
 
 def test_run_refuses_a_step_beyond_the_limit_and_names_the_step_that_fails():

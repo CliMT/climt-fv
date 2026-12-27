@@ -9,7 +9,10 @@ The change and what comes from outside are computed; the production is what is l
 productions: "scheme: returned heat", the heat that the dycore returns over T, and "scheme: mixing", the rest of its
 change, of either sign. Design, section 6.1.
 
-For dry and "full" air: the budget of dilute air is not closed (design, choice 9). Arrays are (level, y, x), level 0 at
+In "cloudy" air "condensation" is no process of the step but what follows it: its production is the difference of
+:func:`total` across it, which the box books, and :func:`terms` has 0 for it.
+
+For all but dilute air, whose budget is not closed (design, choice 9). Arrays are (level, y, x), level 0 at
 the top. No function divides by the vapour, which transport can leave slightly negative: there it counts as none, and
 its logarithm is that of _SHARE_FLOOR. In such cells this floor sets the size of "scheme: mixing" and of "rain
 evaporating", and it can set the sign of the first.
@@ -18,11 +21,12 @@ evaporating", and it can set the sign of the first.
 from typing import Any, NamedTuple
 
 from climt_fv import dycore
-from climt_fv.benard.physics import _balanced, _check_waters, physics, saturation_pressure, slab_temperature
+from climt_fv.benard.physics import (_KINDS, _balanced, _check_waters, physics, saturation_pressure,
+                                     slab_temperature)
 from climt_fv.dycore import namespace
 
 _SCHEME = ("scheme: returned heat", "scheme: mixing")
-_DILUTE = 'the entropy budget of dilute air is not closed (design, choice 9): use kind="dry" or "full"'
+_DILUTE = 'the entropy budget of dilute air is not closed (design, choice 9): use kind="dry", "full" or "cloudy"'
 # The smallest share of the molecules whose logarithm is taken. It is far below the round-off of a share (1e-16), so a
 # vapour that the run carries is not changed by it, and only none or less is: there the air counts as very dry, and what
 # evaporates into it produces, as the second law needs.
@@ -37,10 +41,12 @@ class Entropy(NamedTuple):
 
 
 def _zeros(kind):
-    """The :class:`Entropy` of nothing for dry or "full" air."""
-    moist = kind == "full"
-    names = ("radiation", *(("condensation", "rain evaporating", "falling rain") if moist else ()), "sensible heat",
-             "friction", *(("evaporation",) if moist else ()))
+    """The :class:`Entropy` of nothing for air of ``kind``, which is not dilute."""
+    air = _KINDS[kind]
+    names = ("radiation", *(("condensation",) if air.waters else ()),
+             *(("cloud to rain",) if air.clouds else ()),
+             *(("rain evaporating", "falling rain") if air.rains else ()), "sensible heat", "friction",
+             *(("evaporation",) if air.waters else ()))
     return Entropy({name: 0. for name in names}, {name: 0. for name in (*names, *_SCHEME)})
 
 
@@ -67,19 +73,18 @@ def _slopes(air, params):
         return by_mass, ()
     constant = planet.latent_ref / planet.t_ref + planet.r_vap * xp.log(params.e_ref / planet.p_ref)
     vapour = -planet.r_vap * _log(q[0] * planet.r_vap / R) + constant
-    return by_mass, (vapour - by_mass, -by_mass)
+    return by_mass, (vapour - by_mass, *(-by_mass for _ in q[1:]))      # the vapour first, then what is liquid
 
 
-def total(air, params):
-    """Box mean of the entropy of the air (a ``DycoreState``), J/m2/K.
-
-    ``air`` is dry without water and "full" with vapour and rain; dilute air, with vapour alone, raises ValueError.
-    """
-    if len(air.water) == 1:
+def total(air, params, kind):
+    """Box mean of the entropy of the air (a ``DycoreState``) of ``kind``, J/m2/K. Raises ValueError for dilute air and
+    for air without the waters of ``kind``."""
+    if _KINDS[kind].dilute:
         raise ValueError(_DILUTE)
+    _check_waters(air, kind)
     xp = namespace(air.mass, air.entropy, *air.water, params.e_ref, *params.planet)
     by_mass, by_water = _slopes(air, params)
-    layers = by_mass * air.mass + air.entropy + sum(x * w for x, w in zip(by_water, air.water))
+    layers = by_mass * air.mass + air.entropy + sum(x * w for x, w in zip(by_water, air.water, strict=True))
     return xp.mean(xp.sum(layers, axis=0))
 
 
@@ -97,9 +102,11 @@ def _from_sources(air, slab, out, ground, config, params, column):
         return xp.mean(xp.sum(f, axis=0))
 
     def change(mass, entropy, water):
-        return mean(by_mass * mass + entropy + sum(x * w for x, w in zip(by_water, water)))
+        return mean(by_mass * mass + entropy + sum(x * w for x, w in zip(by_water, water, strict=True)))
 
     exchange = {name: 0. for name in out}
+    if _KINDS[config.kind].clouds:
+        exchange["condensation"] = 0.
     exchange["radiation"] = mean(out["radiation"].energy / T)
     if config.surface == "plates":
         exchange["sensible heat"] = (xp.mean(-ground.energy) / params.t_ground
@@ -107,16 +114,17 @@ def _from_sources(air, slab, out, ground, config, params, column):
     else:
         T_s = slab_temperature(slab, config.kind, params) if config.surface == "slab" else params.t_ground
         exchange["sensible heat"] = mean(out["sensible heat"].energy / T_s)
-    if config.kind == "full":
+    if _KINDS[config.kind].rains:
         # Rain leaves with the temperature of the lowest layer.
         exchange["falling rain"] = -xp.mean(ground.rain * planet.cp_cond * xp.log(T[-1] / planet.t_ref))
+    if _KINDS[config.kind].waters:
         # Vapour arrives at the ground's temperature, saturated there.
         e_ground = saturation_pressure(T_s, config.kind, params)
         brought = (planet.cp_vap * xp.log(T_s / planet.t_ref) - planet.r_vap * xp.log(e_ground / params.e_ref)
                    + planet.latent_ref / planet.t_ref)
         exchange["evaporation"] = xp.mean(ground.evaporation * brought)
 
-    production = {}
+    production = {"condensation": 0.} if _KINDS[config.kind].clouds else {}
     for name, one in out.items():
         rates = dycore.sources.source_rates(one, air, slope, config.dycore)
         production[name] = change(one.mass, rates.entropy, one.water) - exchange[name]
@@ -136,9 +144,9 @@ def terms(state, config, params, column, dt):
     """The :class:`Entropy` (W/m2/K) of the processes and the motion at ``state``, a ``BoxState`` of the ``BoxConfig``
     ``config``; ``dt`` is the step that the processes are taken for. Raises ValueError for dilute air and for air
     without the waters of ``config.kind``."""
-    if config.kind == "dilute":
+    if _KINDS[config.kind].dilute:
         raise ValueError(_DILUTE)
     _check_waters(state.air, config.kind)
     air = _balanced(state.air, config.dycore, params.planet, column)
-    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params)
+    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
     return _from_sources(air, state.slab, out, ground, config, params, column)

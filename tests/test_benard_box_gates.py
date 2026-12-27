@@ -6,6 +6,7 @@ source is wrong.
 docs/superpowers/specs/evidence/2026-12-25-benard-box/README.md, last part.
 """
 
+import dataclasses
 import functools
 
 import numpy as np
@@ -207,7 +208,7 @@ def _step_with_mistakes(carry, t, dt, traced, static):
     """``box.step`` of non-hydrostatic "full" air over a slab, with each of ``MISTAKES`` made to the extent of its
     weight, 0 or 1; carried on: what they left out, J/m2, box means. The slab loses and gains what is right."""
     (state, left_out), (params, column, weights), (config,) = carry, traced, static
-    out, ground = physics(state.air, state.slab, dt, config.kind, config.surface, config.dycore, params)
+    out, ground = physics(state.air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
     wrong = dict(out)
     xp = namespace(state.air.mass)
     for weight, (process, energy, missing) in zip(weights, _mistaken(state, out, ground, config, params)):
@@ -223,18 +224,18 @@ def _step_with_mistakes(carry, t, dt, traced, static):
     return (box.BoxState(air, slab, ledger), left_out), ()
 
 
-def _health(xp, carry):
-    return box._health(xp, carry[0])
+def _health(xp, carry, traced, static):
+    return box._health(xp, carry[0], traced[:2], static)
 
 
 @functools.lru_cache(maxsize=None)
 def with_mistakes(weights):
     """(energy gap of a run of 200 s with the mistakes of ``weights``, what they left out), W/m2."""
     config, params, column, state = developed("full", False)
-    config = box.BoxConfig(config.dycore, kind="full")
+    config = dataclasses.replace(config, entropy=False)
     state = state._replace(ledger=on_jax(box.zero_ledger(config)))
     result = driver.run(_step_with_mistakes, (state, on_jax(0.)), .8, round(TIME / .8), health=_health,
-                        guard=box._guard, traced=(params, column, weights), static=(config,))
+                        guard=box._guard, traced=(params, column, weights), static=(config,), health_takes_inputs=True)
     after, left_out = result.state
     return float(box.budget(state, after, config, params, column, TIME)["energy"]), float(left_out) / TIME
 

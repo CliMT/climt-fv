@@ -1,0 +1,8 @@
+Earth: air 0.44 to 1.17 kg/m3, rain 0.0092 to 4.1 g/m3, N0 8.0e+06 1/m4
+  fall speed, m/s                 21.9 content^0.191 density^-0.380, within 8 %; from 2.3 to 9.7
+  evaporation x (F_k + F_d)   4.42e+03 content^0.674 density^+0.194, within 3 %; from 1.6 to 1.1e+02
+  cloud swept up, 1/s             4.02 content^0.959 density^-0.363, within 8 %; from 7.1e-05 to 0.02
+Titan: air 1.32 to 5.16 kg/m3, rain 0.022 to 20 g/m3, N0 4.8e+05 1/m4
+  fall speed, m/s                 5.03 content^0.106 density^-0.475, within 13 %; from 0.77 to 2.7
+  evaporation x (F_k + F_d)   2.96e+03 content^0.680 density^+0.215, within 3 %; from 2.1 to 2.9e+02
+  cloud swept up, 1/s             0.89 content^0.878 density^-0.458, within 12 %; from 5.2e-05 to 0.014

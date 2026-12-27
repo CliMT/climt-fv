@@ -17,11 +17,11 @@ import numpy as np
 from .. import tracers
 from .._xp import namespace
 from .config import ahead, face_mean, layer_mean, to_layers
-from .energy import kinetic
+from .energy import balanced_heights, kinetic
 from .state import DycoreState, interface_mass
-from .thermo import enthalpies, pressure_temperature
+from .thermo import enthalpies, mixture, pressure_temperature, temperature_after
 
-_SPECIES = ("dry", "(vapour,)", "(vapour, condensate)")
+_SPECIES = ("dry", "(vapour,)", "(vapour, condensate)")   # what to give the state
 
 
 class Sources(NamedTuple):
@@ -65,6 +65,25 @@ def _need(state, species, process, hint=""):
         needed = ("vapour", "condensate")[species - 1]
         raise ValueError(f"{process} needs {needed}, but the state's water is {_SPECIES[len(state.water)]}; "
                          f"give the state water = {_SPECIES[species]}{hint}")
+
+
+def _condensate(state, which, name):
+    """The index of a condensate among the waters of ``state``: ``which``, or the only one if that is None. ``name`` is
+    that of the caller's argument."""
+    condensates = len(state.water) - 1
+    if which is None:
+        if condensates > 1:
+            raise ValueError(f"the state has {condensates} condensates: say which one, {name}=1 to {condensates}")
+        return 1
+    if which not in range(1, condensates + 1):
+        raise ValueError(f"{name} must be 1 to {condensates}, the place of a condensate in the state's water, got "
+                         f"{which!r}")
+    return which
+
+
+def _placed(state, changes):
+    """The rates ``changes`` {index of a water: rate} as one entry per water of ``state``, the others 0."""
+    return tuple(changes.get(n, 0 * state.mass) for n in range(len(state.water)))
 
 
 def _check_directions(first, second, what_first, what_second):
@@ -216,14 +235,61 @@ def _enthalpy_and_kinetic(state, config, planet):
     return enthalpies(T, planet)[2] + kinetic(state, config)
 
 
-def condensation(rate, state):
+def conversion(rate, state, out_of, into):
+    """The water ``out_of`` becomes the water ``into`` at ``rate``, both given by their place in the state's water.
+
+    Nothing arrives from outside, so mass, momentum and energy are those of the air before. From one condensate to
+    another nothing changes but the two.
+    """
+    _need(state, 2, "conversion")
+    waters = range(len(state.water))
+    if out_of not in waters or into not in waters or out_of == into:
+        raise ValueError(f"out_of and into must be two different waters of the state, 0 to {len(state.water) - 1}, got "
+                         f"{out_of!r} and {into!r}")
+    rate = _per_layer(rate, state)
+    return Sources.zero(state)._replace(water=_placed(state, {out_of: -rate, into: rate}))
+
+
+def condensation(rate, state, into=None):
     """Vapour becomes condensate, which stays, at ``rate``; negative evaporates.
 
-    Nothing arrives from outside, so mass, momentum and energy are those of the air before.
+    ``into`` is the place of the condensate in the state's water; None is for a state with only one. Nothing arrives
+    from outside, so mass, momentum and energy are those of the air before.
     """
     _need(state, 2, "condensation", ", or use leaving or raining_out, which keep no condensate")
-    rate = _per_layer(rate, state)
-    return Sources.zero(state)._replace(water=(-rate, rate))
+    return conversion(rate, state, 0, _condensate(state, into, "into"))
+
+
+def condensed(amount, state, config, planet, column, into=None):
+    """``state`` once ``amount`` (kg/m2 per layer) of its vapour has become condensate, at once and not over a step;
+    below 0 condensate evaporates. ``into`` is as in :func:`condensation`.
+
+    Every layer keeps its mass, winds and energy, whatever ``amount`` is: without hydrostatic balance also its volume,
+    with it its pressure, and the heights are balanced again. More than the vapour leaves negative vapour. Where
+    ``amount`` is 0 the entropy keeps its bits.
+    """
+    _need(state, 2, "condensed")
+    into = _condensate(state, into, "into")
+    xp = namespace(state.mass, state.entropy, *state.water, state.z, amount, *planet)
+    amount = _per_layer(amount, state, "amount")
+    mass, depth = state.mass, state.z[:-1] - state.z[1:]
+    p, T = pressure_temperature(mass, state.entropy, state.water, depth, planet)
+    R, cp = mixture(mass, state.water, planet)
+    changes = _placed(state, {0: -amount, into: amount})
+    water = tuple(w + change for w, change in zip(state.water, changes, strict=True))
+    R_new, cp_new = mixture(mass, water, planet)
+    # The change of sigma, each term of which is 0 without ``amount``. The new sigma instead of the old one where
+    # amount is not 0 would have no gradient where it is, and many cloudy layers are saturated already.
+    warm = temperature_after(amount, mass, state.water, T, config.hydrostatic, planet)
+    log_T = xp.log1p((warm - T) / T)
+    log_p = 0. if config.hydrostatic else xp.log(R_new / R) + log_T
+    change = (cp_new * log_T + (cp_new - cp) * xp.log(T / planet.t_ref)
+              - R_new * log_p - (R_new - R) * xp.log(p / planet.p_ref))
+    entropy = state.entropy + mass * change
+    state = state._replace(entropy=entropy, water=water)
+    if not config.hydrostatic:
+        return state
+    return state._replace(z=balanced_heights(mass, entropy, water, state.z[-1], planet, column))
 
 
 def _rain(out, state, config, planet):
@@ -250,21 +316,24 @@ def _rain(out, state, config, planet):
     return above(out) - out, tuple(momentum), above(energy_out) - energy_out, fallen
 
 
-def falling(flux, state, config, planet):
+def falling(flux, state, config, planet, which=None):
     """(sources, :class:`Fallen`) of condensate falling with ``flux`` (kg/m2/s, positive down) through the nz + 1
-    interfaces; the flux at the lid, ``flux[0]``, is 0 and is not read.
+    interfaces; the flux at the lid, ``flux[0]``, is 0 and is not read. ``which`` is the place of the condensate in the
+    state's water; None is for a state with only one.
 
     Mass, horizontal momentum and energy go down the column and what leaves it is in ``Fallen``: with it they are
     conserved. w momentum is not: mass that arrives takes the w it finds.
     """
     _need(state, 2, "falling", ", or use raining_out, which keeps no condensate")
+    which = _condensate(state, which, "which")
     nz, ny, nx = np.shape(state.mass)
     if not _spreads(flux, nz + 1, state):
         raise ValueError(f"flux must be three-dimensional, {(nz + 1, ny, nx)} as (nz + 1, ny, nx); got shape "
                          f"{np.shape(flux)}: a profile is flux[:, None, None]")
     mass, momentum, energy, fallen = _rain(flux[1:] + 0 * state.mass, state, config, planet)
     sources = Sources.zero(state)
-    return sources._replace(mass=mass, water=(sources.water[0], mass), momentum=momentum, energy=energy), fallen
+    water = _placed(state, {which: mass})
+    return sources._replace(mass=mass, water=water, momentum=momentum, energy=energy), fallen
 
 
 def raining_out(rate, state, config, planet):

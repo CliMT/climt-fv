@@ -5,10 +5,10 @@ between the plates is 1. u and v sit on the western and southern faces, shape (n
 levels between cells, both plates included, and is 0 on them.
 
 The compressible box of ``box``, with ``BoxParams``, is on the dycore, with level 0 at the top; ``entropy`` has its
-entropy budget.
+entropy budget. How its rain falls and evaporates is an argument, a ``Cloud``; ``earth_rain`` has that of Earth.
 """
 
-from climt_fv.benard import box, cases, entropy
+from climt_fv.benard import box, cases, earth_rain, entropy
 from climt_fv.benard.boussinesq import (
     BoussinesqLedger,
     BoussinesqParams,
@@ -23,7 +23,7 @@ from climt_fv.benard.boussinesq import (
     tendency,
 )
 from climt_fv.benard.config import BoussinesqConfig
-from climt_fv.benard.physics import BoxParams
+from climt_fv.benard.physics import BoxParams, Cloud
 from climt_fv.benard.pressure import divergence, project
 
 __all__ = [
@@ -32,10 +32,12 @@ __all__ = [
     "BoussinesqParams",
     "BoussinesqState",
     "BoxParams",
+    "Cloud",
     "box",
     "budget",
     "cases",
     "divergence",
+    "earth_rain",
     "entropy",
     "kinetic_energy",
     "max_stable_dt",

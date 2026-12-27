@@ -17,6 +17,44 @@ Unreleased
   ``column_diffusion`` run compiled on NumPy arrays, from 64 columns on in
   parallel. The first call loads numba, and the first ever compiles for some
   seconds.
+* **Changed** — an acoustic sub-step of ``climt_fv.dycore`` pushes the
+  horizontal winds half before and half after the rest, the second time with
+  the new pressure, where it pushed them once, before. A cloud that forms no
+  longer gains energy that nothing brings (issue 125). Runs with
+  ``DycoreConfig.n_acoustic`` change a little; runs without it do not.
+  ``docs/acoustic_substeps.md`` compares the two.
+* **Added** — ``BoxConfig(kind="cloudy")`` in ``climt_fv.benard.box``
+  (experimental): vapour, cloud that moves with the air, and rain that falls and
+  evaporates on its way. After every step vapour and cloud are at saturation.
+  How much condenses and how fast rain forms, evaporates and falls is said by a
+  ``benard.physics.Cloud`` of two functions that you give; the budgets do not
+  depend on them. ``benard.physics.saturated``, ``cases.moist_bubble`` (Bryan
+  and Fritsch 2002) and ``cases.equivalent_temperature``. New page
+  ``docs/cloudy_box.md``.
+* **Changed** — the physics of cloud and rain is an argument of the compressible
+  Bénard box, ``climt_fv.benard.Cloud``: functions that return amounts and
+  speeds, given as ``BoxConfig.cloud``. They get the whole ``BoxParams``, whose
+  new field ``cloud`` is for parameters of their own. **"Full" air now needs
+  one:** ``BoxConfig(kind="full", cloud=earth_rain.EARTH)`` gives the rain of
+  0.3.0, and the ready-made cases take it by default. ``fall_speed``,
+  ``evaporation_rate`` and their fitted constants moved from
+  ``climt_fv.benard.physics`` to the new ``climt_fv.benard.earth_rain``.
+* **Added** — ``climt_fv.driver.run(health_takes_inputs=True)``, for a health
+  check that needs the parameters and the configuration of the run.
+* **Added** — ``cases.compressible_box`` takes ``planet`` and ``t_rad``, so that
+  the box can hold another atmosphere, such as methane over Titan. Without them it
+  is on Earth, as before.
+* **Added** — ``climt_fv.dycore.sources.condensed``: the state after an amount
+  of vapour has condensed at once, or condensate evaporated, with the energy of
+  every layer kept whatever the amount; ``thermo.temperature_after``.
+* **Added** — several condensates in ``climt_fv.dycore`` and its sphere: a
+  state's water may be ``(vapour, *condensates)``, such as (vapour, cloud,
+  rain), where before it held two waters at most. All are the same liquid, so
+  the air sees their sum. ``sources.condensation(into=)`` and
+  ``sources.falling(which=)`` say which condensate forms or falls, and must
+  with more than one; ``sources.conversion`` turns one water into another;
+  ``thermo.per_water``. Runs with up to two waters give the same results as
+  before, bit for bit.
 * **Added** — ``climt_fv.latlon_transport``: ``face_x``, ``face_y`` and
   ``no_more_than``, the faces of a scalar on a latitude-longitude grid with flow
   across the poles, and the bound that lets no cell lose more than it holds.
