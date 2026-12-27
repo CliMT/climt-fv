@@ -28,12 +28,25 @@ def noisy(case, size=1.):
     return config, params, column, state._replace(air=air)
 
 
+def split(state):
+    """What moves (the winds, w and the heat of their friction) and the rest of ``state``.
+
+    The winds are small beside sound, so rounding is larger in them: two NumPy runs of 10 steps, from starts that differ
+    in the last digit, differ by up to 1.3e-12 of the largest wind and by 1e-14 of the other fields.
+    """
+    air, ledger = state.air, state.ledger
+    rest = state._replace(air=air._replace(wind=(), w=0. * air.w), ledger=ledger._replace(returned=0.))
+    return (air.wind, air.w, ledger.returned), rest
+
+
 @pytest.mark.parametrize("lattice", LATTICES)
 def test_numpy_and_jax_agree(lattice):
     config, params, column, state = noisy(layer(1e4, lattice))
     dt = float(box.max_stable_dt(state, config, params, column))
     got, expected = (box.run(s, config, params, column, dt, 10).state for s in (on_jax(state), state))
-    assert_tree_allclose(got, expected, rtol=1e-12, atol_scale=1e-12)
+    (moving, still), (his_moving, his_still) = split(got), split(expected)
+    assert_tree_allclose(moving, his_moving, rtol=1e-12, atol_scale=1e-11)
+    assert_tree_allclose(still, his_still, rtol=1e-12, atol_scale=1e-12)
 
 
 def test_numpy_and_jax_agree_on_the_entropy_budget():
