@@ -1,0 +1,7 @@
+full limit 5.029022840035729 wind 12.224504833424966 w 6.773533232557347 (8, 6, 6) 1000.0
+full off 0.1 damping 0.0: energy gap W/m2 with 10, 20 steps: -2.48 -2.62
+full off 0.0 damping 0.05: energy gap W/m2 with 10, 20 steps: -3.88 -3.70
+full off 0.1 damping 0.02: energy gap W/m2 with 10, 20 steps: -4.79 -4.19
+full off 0.1 damping 0.05: energy gap W/m2 with 10, 20 steps: -6.98 -6.04
+full off 0.1 damping 0.1: energy gap W/m2 with 10, 20 steps: -8.84 -8.20
+full off 0.0 damping 0.0: energy gap W/m2 with 10, 20 steps: +2.79 +0.74

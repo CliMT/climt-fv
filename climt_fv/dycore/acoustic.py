@@ -18,15 +18,19 @@ the departures y - y*:
 
 A sub-step takes the wind half its way with the old pressure, then everything that the fluxes move with this wind, then
 w and the heights together, implicitly in the vertical, so that thin layers do not limit it, and then the wind the other
-half with the new pressure. Without off-centring this is symmetric in time. With the whole push at the start instead, a
-sub-step would keep not the energy but the energy plus half a sub-step times the work of the pressure on the winds, and
-whatever makes this work jump, such as condensation, would leave energy behind. What L leaves out is in F(y*), one value
-per stage.
+half with the new pressure. Without off-centring and damping this is symmetric in time. With the whole push at the
+start instead, a sub-step would keep not the energy but the energy plus half a sub-step times the work of the pressure
+on the winds, and whatever makes this work jump, such as condensation, would leave energy behind. What L leaves out is
+in F(y*), one value per stage.
 
 Mass and water are exact, and over flat ground the pressure of the departures pushes no net momentum. Momentum is not
 exact over a step all the same: the advection of the wind and of w is held over the stage, so the mass that the wind's
 departure moves does not take its momentum along. In a uniform wind this changes nothing. Energy is not exact over a
 step either, and the implicit part removes some if ``config.off_centring`` is more than 0.
+
+``config.sound_damping`` damps the convergence of the air, and with it sound: the second push takes the new pressure and
+twice that share of what the sub-step added to it. In wind with shear the terms held over a stage feed the waves of
+sound that turn half a circle per step, and nothing else stops these (docs/acoustic_substeps.md, section 3).
 """
 
 from typing import NamedTuple
@@ -146,11 +150,13 @@ def sub_step(y, slow, frozen, dtau, config, planet, column):
     """
     s = frozen.state
 
-    def half_pushed(state):
-        """The winds of ``state`` after half a sub-step, its departure from the stage's state and that of p."""
+    def half_pushed(state, before=None):
+        """The winds of ``state`` after half a sub-step, its departure from the stage's state and that of p. With
+        ``before``, the departure of p before the sub-step, the push is damped."""
         departure = tree_map(lambda a, b: a - b, state, s)
         p = _pressure_departure(frozen, departure)
-        pushes = wind_departure(frozen, departure, p, config, planet, column)
+        pushing = p if before is None else p + 2 * config.sound_damping * (p - before)
+        pushes = wind_departure(frozen, departure, pushing, config, planet, column)
         wind = tuple(u + .5 * dtau * (rate + push) for u, rate, push in zip(state.wind, slow.wind, pushes))
         return wind, departure, p
 
@@ -172,6 +178,6 @@ def sub_step(y, slow, frozen, dtau, config, planet, column):
     above, below, m = stiff[:-2], stiff[1:-1], interface_mass(s.mass)
     w = solve(-above / m, 1 + (above + below) / m, -below / m, y.w + dtau * (slow.w - lift))
     state = DycoreState(wind, mass, entropy, water, free + dtau * new * with_ground(w), w)
-    state = state._replace(wind=half_pushed(state)[0])
+    state = state._replace(wind=half_pushed(state, p)[0])
     stage = frozen.parts.fluxes.across
     return state, Moved(tuple(a + b for a, b in zip(stage, across)), frozen.heat + heat)

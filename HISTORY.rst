@@ -2,6 +2,16 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Fixed** — sound no longer grows in wind with shear when
+  ``climt_fv.dycore`` runs with acoustic sub-steps (issue 136). The new
+  ``DycoreConfig.sound_damping``, 0.05 by default, damps it in every sub-step.
+  Runs with ``n_acoustic`` change a little and lose a little more energy while
+  they ring with sound; ``sound_damping=0`` gives the results of before.
+  ``docs/acoustic_substeps.md``, section 3, has the numbers.
+
 0.4.1
 -----
 

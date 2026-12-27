@@ -141,9 +141,10 @@ def test_a_sub_step_has_the_fluxes_and_the_heat_of_its_wind(shape, lattice):
 
 @on_all_lattices
 def test_a_sub_step_can_be_taken_back(shape, lattice):
-    """Without off-centring a sub-step is symmetric in time: one of -dtau undoes it. So its error in the energy does not
-    grow with what happens between the sub-steps, such as condensation (docs/acoustic_substeps.md, section 5)."""
-    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4, off_centring=0.)
+    """Without off-centring and damping a sub-step is symmetric in time: one of -dtau undoes it. So its error in the
+    energy does not grow with what happens between the sub-steps, such as condensation (docs/acoustic_substeps.md,
+    section 5)."""
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4, off_centring=0., sound_damping=0.)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     start, _ = rough_state(config, PLANET, 2, hills=100., seed=5)
     slow, frozen = stage_terms(state, config, PLANET, column)
@@ -175,11 +176,12 @@ def test_the_pressure_of_the_departures_pushes_no_net_momentum(shape, lattice):
 
 
 @on_all_lattices
-@pytest.mark.parametrize("off_centring, least", ((0., 6.), (.1, 3.5)))
-def test_short_split_steps_approach_explicit_ones(shape, lattice, off_centring, least):
+@pytest.mark.parametrize("off_centring, damping", ((0., 0.), (.1, 0.), (.1, .05)))
+def test_short_split_steps_approach_explicit_ones(shape, lattice, off_centring, damping):
     """The sub-steps are symmetric in time, so a split step differs from an explicit one by the third order of the step:
-    8 times less at half of it. Off-centring leaves the second order, in the heights and w: 4 times less."""
-    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4, off_centring=off_centring)
+    8 times less at half of it. Off-centring leaves the second order in the heights and w, 4 times less, and damping
+    leaves it in the winds."""
+    config = DycoreConfig(shape, 2e3, lattice, n_acoustic=4, off_centring=off_centring, sound_damping=damping)
     state, column = rough_state(config, PLANET, 2, hills=100.)
     dt = explicit_limit(state, config, safety=1.) / 16
     differences = []
@@ -188,8 +190,11 @@ def test_short_split_steps_approach_explicit_ones(shape, lattice, off_centring, 
         differences.append([np.abs(a - b).max() for a, b in zip(fields(split), fields(explicit), strict=True)])
     ratios = np.divide(*differences)
     print("differences fall by", ratios.round(2))
-    assert ratios.min() > least
-    assert ratios[:-2].min() > 6        # all but the heights and w, whatever the off-centring
+    winds = len(config.geometry.shifts)
+    third = np.ones(ratios.size, bool)
+    third[:winds], third[-2:] = damping == 0, off_centring == 0
+    assert ratios[third].min() > 6
+    assert ratios.min() > 3.5
 
 
 @on_all_lattices
@@ -310,11 +315,15 @@ def test_rest_over_a_hill_stays():
 @pytest.mark.parametrize("end", (0, -1), ids=("lid", "ground"))
 def test_the_limiter_keeps_a_dry_layer_nearly_dry(end):
     """The sub-steps change the mass and its fluxes after the limited face values are fixed, so the bound is not that
-    of the limiter alone. A dry layer at the lid or the ground, at the longest step, still stays dry to round-off."""
-    without, limited = [overturned(limiter, end, 0., .01, n_acoustic=4) for limiter in (None, "monotone")]
+    of the limiter alone. A dry layer at the lid or the ground, at the longest step, still stays dry to round-off
+    without damping, and to 4e-7 with it."""
+    without, limited, damped = [overturned(limiter, end, 0., .01, n_acoustic=4, sound_damping=damping)
+                                for limiter, damping in ((None, 0.), ("monotone", 0.), ("monotone", .05))]
     print(f"lowest mass fraction of vapour: without a limiter {without.min():.3e}, monotone {limited.min():.3e}")
     assert without.min() < -1e-4                        # the test can fail
+    print(f"monotone with damping {damped.min():.3e}")
     assert limited.min() > -1e-16
+    assert damped.min() > -1e-6
     assert np.abs(limited[-1][end]).max() > 1e-4        # moist air did arrive there
 
 
