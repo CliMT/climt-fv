@@ -55,14 +55,25 @@ def test_compiles_once_per_distinct_k():
 
 
 def test_jax_matches_numpy():
-    """Measured max difference 7e-14 of each field's maximum (p, u, v); bar 1e-6."""
+    """The whole state in float64 (``book_frame`` rounds to float32): bar 1e-12 of each field's maximum."""
     d = Domain(0.0, 10.0, -5.0, 5.0, 0.5, "beta", open_east=True)
     w = d.wind("x", lon_m=5.0, dlon=6.0, lat_m=0.0, dlat=6.0)
     kw = dict(winds=(w,), frame_interval=DAY, n_frames=2)
-    a = run_modes(d, [MODE1], backend="jax", **kw)
-    b = run_modes(d, [MODE1], backend="numpy", **kw)
-    for key in ("p", "u", "v"):
-        assert isinstance(a.frames[0][key], np.ndarray)
-        np.testing.assert_allclose(a.frames[0][key], b.frames[0][key], rtol=1e-6,
-                                   atol=1e-6 * np.abs(b.frames[0][key]).max())
-    assert np.abs(b.frames[0]["u"]).max() > 0
+    a, b = (run_modes(d, [MODE1], backend=backend, snapshot=lambda s: s, **kw).frames[0]
+            for backend in ("jax", "numpy"))
+    for name, scale in (("u", None), ("v", None), ("h", MODE1.H)):
+        got, want = getattr(a, name), getattr(b, name)
+        assert isinstance(got, np.ndarray) and got.dtype == np.float64
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-12 * (scale or np.abs(want).max()))
+    assert np.abs(b.u).max() > 0
+
+
+def test_book_frame_is_the_same_from_both():
+    """In float32, so to 1e-6."""
+    d = Domain(0.0, 10.0, -5.0, 5.0, 0.5, "beta", open_east=True)
+    w = d.wind("x", lon_m=5.0, dlon=6.0, lat_m=0.0, dlat=6.0)
+    a, b = (run_modes(d, [MODE1], backend=backend, winds=(w,), frame_interval=DAY, n_frames=1).frames[0]
+            for backend in ("jax", "numpy"))
+    for key in ("p", "d", "u", "v"):
+        assert isinstance(a[key], np.ndarray)
+        np.testing.assert_allclose(a[key], b[key], rtol=1e-6, atol=1e-6 * np.abs(b[key]).max())

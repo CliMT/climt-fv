@@ -66,6 +66,12 @@ polar cell is twice as long as the cell is wide at its centre, and the edge at t
 - *A sum around the pole* (`horizontal_grids.md`): the cell holds ¼v₁², which leaves a spurious force ¼v₁² at each edge. It is replaced by
   v₁ Σ P·¼v₁² / Σ P v₁, with P the mass flux toward the pole and sums over longitude. That does the same work and vanishes for uniform flow.
 
+*Changed on 2026-12-27.* With the polar filter the force is spread like the wind that carries the mass, w = P/m, with m the mass of the cell of v: it
+is w Σ P·¼v₁² / Σ P w. Without the filter, w is v₁. With it, P is m times the filtered wind, and where mass and wind alternate from cell to cell
+Σ P v₁ can pass through zero, for example for m ∝ 1 ± 0.6 and v₁ ∝ 1 ∓ 5. The force then had any size. Σ P w = Σ P²/m is a sum of squares. By the inequality of
+Cauchy and Schwarz the force per mass is at most √(Σm/m) times the root of the mean of (¼v₁²)², weighted by mass, and the work is the same. In flow that is smooth
+around the pole the two forces agree. The tables on this page were made with the old one.
+
 **Weights leave a force with nowhere to go.** The advection of v along a row moves ¼v₁² per edge, but the weighted energy changes by ½v₁². The
 difference, ¼ ∂(v₁²)/∂x, is a zonal force. It is not a difference of fluxes, so it is a torque. In the 3-D prototype the torque is replaced by a flux
 form, and the work of the leftover force goes into the returned heat. For flow at speed W straight over the pole, u = −W sin λ and v = W cos λ in
@@ -172,6 +178,9 @@ In shallow water, with the wind filtered, the step is the one at which W crosses
 with 60 m/s over the pole that is 28 s. With the flux filtered the step falls as the spacing, to about 170 s there if the table is extrapolated. On hot Jupiters, where
 the day–night flow crosses the poles at km/s, the factor is 9 already at 96 rows. Filtering the advection as well but keeping M S(u) (`filtered="tendencies"`) gains almost
 nothing: the limit is in the mass equation.
+
+**Update (2026-12-27).** The hydrostatic model has the repair as `SphereConfig(polar_filter="fluxes")`: the fluxes of mass, of entropy and of all waters and tracers are filtered, and so is the acceleration. The heat is spread along each row
+([`dycore_sphere.md`](dycore_sphere.md), "Two polar filters").
 
 **In three dimensions heat can close the budget.** Filter the mass fluxes and the whole tendency of the two momenta. Each row keeps its sum,
 so there is still no torque. The work that the filter withholds from each edge goes into the entropy of the two cells beside it, as the other

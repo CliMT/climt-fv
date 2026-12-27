@@ -48,15 +48,19 @@ class BoussinesqConfig:
     tracer_positive: bool = False
 
     def __post_init__(self):
+        if isinstance(self.extrapolate, str):
+            raise ValueError(f"extrapolate must be a tuple of names out of {_FIELDS}, got {self.extrapolate!r}")
         for name in ("shape", "size", "slip", "extrapolate"):
             try:
                 object.__setattr__(self, name, tuple(getattr(self, name)))
             except TypeError:
                 raise ValueError(f"{name} must be a sequence, got {getattr(self, name)!r}") from None
-        if len(self.shape) != 3 or not all(isinstance(n, numbers.Integral) and n >= 1 for n in self.shape):
+        if len(self.shape) != 3 or not all(
+                isinstance(n, numbers.Integral) and not isinstance(n, bool) and n >= 1 for n in self.shape):
             raise ValueError(f"shape must be three integers (nz, ny, nx) >= 1, got {self.shape!r}")
-        if len(self.size) != 2 or not all(isinstance(length, numbers.Real) and length > 0 for length in self.size):
-            raise ValueError(f"size must be two lengths > 0 (x, y), got {self.size!r}")
+        if len(self.size) != 2 or not all(
+                isinstance(length, numbers.Real) and 0 < length < np.inf for length in self.size):
+            raise ValueError(f"size must be two finite lengths > 0 (x, y), got {self.size!r}")
         if len(self.slip) != 2 or not all(isinstance(free, (bool, np.bool_)) for free in self.slip):
             raise ValueError(f"slip must be two booleans (lower, upper), got {self.slip!r}")
         if not all(field in _FIELDS for field in self.extrapolate):

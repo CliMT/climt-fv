@@ -50,7 +50,7 @@ def test_dycore_golden():
     _check(make_golden.dycore(), _load("dycore"))
 
 
-@pytest.mark.parametrize("name", make_golden.NAMES)
+@pytest.mark.parametrize("name", sorted(path.stem for path in make_golden.HERE.glob("*.npz")))
 def test_fixtures_are_float64(name):
     for key, value in _load(name).items():
         assert value.dtype == np.float64, key

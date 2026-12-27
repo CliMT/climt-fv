@@ -247,3 +247,64 @@ def test_packet_peak_sea_level(build, ratio):
     s = build(d)
     peak = np.abs(p_from_h(s.h, MODE)).max() / G
     assert abs(peak / 0.10 - ratio) < 5e-3 * ratio
+
+
+# ------------------------------------------------------------------ the Yanai wave where k² = ω²/c²
+
+
+def test_yanai_wave_where_the_general_formula_is_0_over_0():
+    """At ω = (βc/2)^{1/2} (P = 13.2 d for mode 1) the Yanai wave has k = −ω/c, and the fields and group velocity of
+    the general j are 0/0. (8.25) has no singularity: u = i(ω/c)y v, p = cu, and c_g = cω²/(ω² + βc) = c/3."""
+    om = math.sqrt(0.5 * BETA_EQ * C)
+    k = waves.yanai_k(om, C, BETA_EQ)
+    assert waves.group_velocity(om, k, 0, C, BETA_EQ) == pytest.approx(C / 3, rel=1e-12)
+    y = np.linspace(-1.0e6, 1.0e6, 9)
+    u, v, p = waves.free_wave_fields(1.0e5, y, 0.0, 1.0, k, om, 0, C, BETA_EQ)
+    vh = waves.hermite_function(0, y / math.sqrt(C / BETA_EQ))
+    np.testing.assert_allclose(u, -om / C * y * vh * math.sin(k * 1.0e5), rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(p, C * u, rtol=1e-12)
+    np.testing.assert_allclose(v, vh * math.cos(k * 1.0e5), rtol=1e-12)
+
+
+def test_yanai_fields_are_continuous_in_the_period():
+    """1% to either side of that period the fields are those of the general j to 1e-10."""
+    y = np.linspace(-1.0e6, 1.0e6, 9)
+    for om in (0.99 * math.sqrt(0.5 * BETA_EQ * C), 1.01 * math.sqrt(0.5 * BETA_EQ * C)):
+        k = waves.yanai_k(om, C, BETA_EQ)
+        R0 = math.sqrt(C / BETA_EQ)
+        vh = waves.hermite_function(0, y / R0)
+        uh = (-1j * om * BETA_EQ * y * vh / C**2 - 1j * k * y / R0**2 * vh) / (k**2 - om**2 / C**2)
+        u, _, p = waves.free_wave_fields(3.0e5, y, 0.0, 1.0, k, om, 0, C, BETA_EQ)
+        want = (uh * np.exp(1j * k * 3.0e5)).real
+        np.testing.assert_allclose(u, want, rtol=1e-10, atol=1e-14)
+        np.testing.assert_allclose(p, C * want, rtol=1e-10, atol=1e-13)
+
+
+def test_the_general_dispersion_relation_refuses_the_yanai_wave():
+    """For j = 0 the cubic has the root ω = −ck, which is no wave: it grows with |y|."""
+    om = 2 * math.pi / (20 * DAY)
+    with pytest.raises(ValueError, match="yanai_k"):
+        waves.k_of_omega(om, 0, C, BETA_EQ, "long")
+    with pytest.raises(ValueError, match="yanai_k"):
+        waves.omega_of_k(-1.0e-6, 0, C, BETA_EQ, "rossby")
+    with pytest.raises(ValueError, match="yanai_packet"):
+        waves.rossby_packet(_cyclic(1.0, 60.0), MODE, j=0)
+    with pytest.raises(ValueError, match="k ≤ 0"):
+        waves.omega_of_k(1.0e-6, 1, C, BETA_EQ, "rossby")
+
+
+# ------------------------------------------------------------------ walls
+
+
+@pytest.mark.parametrize("build", [
+    lambda d: waves.rossby_packet(d, MODE, envelope=False),
+    lambda d: waves.yanai_packet(d, MODE, envelope=False),
+    lambda d: waves.equatorial_kelvin(d, MODE, 0.0, 40.0)], ids=["rossby", "yanai", "kelvin"])
+def test_no_flow_through_the_walls(build):
+    """The velocity through a closed wall is 0, not the unbounded wave's there (0.7 of the largest v for the Rossby
+    packet with walls at ±5°): the model would keep it for ever, and water would pass."""
+    s = build(Domain(0.0, 60.0, -5.0, 5.0, 0.5, "equatorial"))
+    assert np.all(s.v[[0, -1]] == 0) and np.all(s.u[:, [0, -1]] == 0)
+    assert np.abs(s.u[:, 1:-1]).max() > 0
+    cyclic = build(Domain(0.0, 60.0, -5.0, 5.0, 0.5, "equatorial", periodic_x=True))
+    assert np.all(cyclic.v[[0, -1]] == 0) and np.abs(cyclic.u[:, 0]).max() > 0

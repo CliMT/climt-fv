@@ -9,6 +9,8 @@ jax = pytest.importorskip("jax")
 pytestmark = pytest.mark.jax
 jax.config.update("jax_enable_x64", True)
 
+from climt_fv.dycore import sphere  # noqa: E402
+from climt_fv.dycore.cases import sphere as cases  # noqa: E402
 from tests import tracer_promises as promise  # noqa: E402
 from tests.sphere_tracer_models import MODELS  # noqa: E402
 
@@ -53,3 +55,22 @@ def test_a_compiled_run(name):
     for nothing in ((), jax.numpy.zeros(0)):
         assert run(model.state._replace(tracers=nothing), 2).state.tracers == ()
     promise.bad_value(model, run)
+
+
+def test_many_grounds_at_once():
+    """A run without tracers under ``jax.vmap`` over the ground: the health of the state is one traced number."""
+    jnp = jax.numpy
+    config, planet, column, state = cases.tropical_cyclone(8, 4)
+    state = jax.tree.map(jnp.asarray, state)
+    hill = 100. * np.random.default_rng(3).random((8, 16))
+    grounds = jnp.stack([jnp.zeros((8, 16)), jnp.asarray(hill)])
+
+    def end(ground):
+        return sphere.run(state, config, planet, column._replace(ground=ground), 100., 2).state
+
+    both = jax.vmap(end)(grounds)
+    per_area = np.cos(config.latitudes)[:, None]
+    np.testing.assert_allclose((both.mass * per_area).sum((1, 2, 3)), (state.mass * per_area).sum(), rtol=1e-12)
+    for i, ground in enumerate(grounds):
+        np.testing.assert_allclose(both.v[i], end(ground).v, rtol=0, atol=1e-10 * abs(both.v).max())
+    assert abs(both.v[1] - both.v[0]).max() > 1e-3 * abs(both.v).max()
