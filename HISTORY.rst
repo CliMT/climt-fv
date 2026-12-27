@@ -57,6 +57,8 @@ Unreleased
 * **Added** — ``after_stage`` of ``climt_fv.integrate.ws_rk3``: a function that
   runs at the end of each stage, with the stage's flux and length, and may
   change its result. Without it nothing changes.
+* **Added** — ``climt_fv.tracers.without_rounding``, which takes for 0 what a sink
+  of a whole tracer leaves below 0 by rounding.
 * **Added** — ``climt_fv.dycore.motion.no_more_than``, which cuts the flows of a
   tracer so that no cell loses more than it may, on squares and hexagons.
 
