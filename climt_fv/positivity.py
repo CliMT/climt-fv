@@ -19,7 +19,7 @@ def _scale_axis(xp, F, r, axis, periodic):
     else:
         Fi = Fm[..., 1:-1]
         inner = xp.where(Fi > 0.0, Fi * rm[..., :-1], Fi * rm[..., 1:])
-        zero = xp.zeros_like(inner[..., :1])
+        zero = xp.zeros_like(inner, shape=(*inner.shape[:-1], 1))
         G = xp.concatenate([zero, inner, zero], axis=-1)
     return xp.moveaxis(G, -1, axis)
 
@@ -61,7 +61,7 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic, sink=None):
     It triggers on uniform q whenever a cell's total outgoing Courant number
     exceeds 1. The update stays positive and conservative there, but accuracy
     in smooth flow drops for c > 1."""
-    xp = namespace(tracer_mass, *fluxes)
+    xp = namespace(tracer_mass, *fluxes, dt, sink)
     outflow = 0.0 if sink is None else dt * sink
     for F, axis, per in zip(fluxes, axes, periodic):
         outflow = outflow + dt * _outflow_axis(xp, F, axis, per)

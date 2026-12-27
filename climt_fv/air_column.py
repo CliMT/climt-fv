@@ -41,10 +41,11 @@ class Mixing(NamedTuple):
 
 
 class SurfaceEnd(NamedTuple):
-    """The flux from the ground into the lowest layer: ``flux + exchange (target - new value of the lowest layer)``.
+    """The flux from the ground into the lowest layer, each a number or one value for every column.
 
-    Each is a number or one value for every column, ``exchange`` in kg m-2 s-1. For heat ``flux`` is in W m-2 and
-    ``target`` in K; the lowest layer's value is ``T + g z / cp``. For vapour ``flux`` is in kg m-2 s-1."""
+    For vapour it is ``flux + exchange (target - new q)`` in kg m-2 s-1. For heat it is
+    ``flux + cp exchange (target - new (T + g z / cp))`` in W m-2, with ``target`` in K. ``exchange`` is in kg m-2 s-1
+    for both."""
 
     flux: Any = 0.
     exchange: Any = 0.
@@ -81,9 +82,10 @@ def air_column(T, q, p, p_int, ps, Rd, g, eps_v):
     one, where the pressure may be zero, is as far above the top layer as the interface below is under it.
     """
     given = (T, q, p, p_int, ps, Rd, g, eps_v)
-    if numpy_only(*given) and np.ndim(T) == 2 and single(Rd, g, eps_v) and kernels() is not None:
+    if numpy_only(*given) and single(Rd, g, eps_v) and _geometry_fits(T, q, p, p_int, ps) and kernels() is not None:
         return _air_column_compiled(*given)
     xp = namespace(*given)
+    T, q, p, p_int, ps = (xp.asarray(x, dtype=float) for x in (T, q, p, p_int, ps))
     lowest = _depth(T[0], q[0], ps, p[0], Rd, g, eps_v, xp)
     mean_T, mean_q = 0.5 * (T[:-1] + T[1:]), 0.5 * (q[:-1] + q[1:])
     z = xp.cumsum(xp.concatenate([lowest[None], _depth(mean_T, mean_q, p[:-1], p[1:], Rd, g, eps_v, xp)]), axis=0)
@@ -94,8 +96,17 @@ def air_column(T, q, p, p_int, ps, Rd, g, eps_v):
                      mass=(p_int[:-1] - p_int[1:]) / g, coupling=g * rho * rho / (p[:-1] - p[1:]))
 
 
+def _geometry_fits(T, q, p, p_int, ps):
+    """Whether the kernel can take these arguments; the array code broadcasts the rest, or refuses it."""
+    if np.ndim(T) != 2:
+        return False
+    n, ncol = shape = np.shape(T)
+    return (np.shape(q) == shape and np.shape(p) == shape and np.shape(p_int) == (n + 1, ncol)
+            and np.shape(ps) in ((), (ncol,)))
+
+
 def _air_column_compiled(T, q, p, p_int, ps, Rd, g, eps_v):
-    n, ncol = shape = T.shape
+    n, ncol = shape = np.shape(T)
     out = AirColumn(np.empty(shape), np.empty((n + 1, ncol)), np.empty((n - 1, ncol)), np.empty(shape),
                     np.empty((n - 1, ncol)))
     kernels().geometry(ncol)(ready(T, shape), ready(q, shape), ready(p, shape), ready(p_int, (n + 1, ncol)),
@@ -132,13 +143,19 @@ def mix_column(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag, 
     :class:`Mixing`, ``heat_end`` and ``vapour_end`` are :class:`SurfaceEnd`, and ``drag`` (kg m-2 s-1) times the
     lowest wind is the stress on the ground, 0 for none.
     """
-    tracers = _tracers.prepared(tracers, np.shape(T))
+    # each refuses another number of values, which the kernel could not tell from the right one
+    column, mixing = AirColumn._make(column), Mixing._make(mixing)
+    heat_end, vapour_end = SurfaceEnd._make(heat_end), SurfaceEnd._make(vapour_end)
+    given_tracers, tracers = tracers, _tracers.prepared(tracers, np.shape(T))
     known = [flux for flux in mixing[3:] if flux is not None]
     given = (T, q, u, v, *column, *mixing[:3], *known, *heat_end, *vapour_end, drag, cp, g, dt)
-    if (numpy_only(*given) and (_tracers.none(tracers) or numpy_only(tracers)) and T.ndim == 2 and single(cp, g, dt)
+    if (numpy_only(*given) and (_tracers.none(tracers) or numpy_only(tracers)) and single(cp, g, dt)
+            and _mixing_fits(T, (q, u, v, column.z, column.mass), (column.rho, column.coupling),
+                             (*mixing[:3], *known), (*heat_end, *vapour_end, drag))
             and kernels() is not None):
-        return _mix_column_compiled(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag,
-                                    float(cp), float(g), float(dt), bool(friction_heating))
+        mixed = _mix_column_compiled(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag,
+                                     float(cp), float(g), float(dt), bool(friction_heating))
+        return mixed._replace(tracers=given_tracers) if _tracers.none(tracers) else mixed
     xp = namespace(*given, *tracers)
     none = xp.zeros_like(T[:1])
 
@@ -159,16 +176,28 @@ def mix_column(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag, 
     heat, heat_flux = mix(heat, mixing.K_heat, heat_nonlocal, heat_end._replace(flux=heat_end.flux / cp))
     new_q, vapour = mix(q, mixing.K_scalar, vapour_nonlocal, vapour_end)
     return Mixed(T=heat - height, q=new_q, u=new_u, v=new_v,
-                 tracers=_tracers.each(lambda c: mix(c, mixing.K_scalar)[0], tracers),
+                 tracers=given_tracers if _tracers.none(tracers) else _tracers.each(
+                     lambda c: mix(c, mixing.K_scalar)[0], tracers),
                  sensible=cp * heat_flux, vapour=vapour, momentum_u=momentum_u, momentum_v=momentum_v)
+
+
+def _mixing_fits(T, on_layers, between_layers, of_scheme, at_ground):
+    """As ``_geometry_fits``. What a scheme gives may be one number, and so may each value at the ground."""
+    if np.ndim(T) != 2:
+        return False
+    n, ncol = shape = np.shape(T)
+    between = (n - 1, ncol)
+    return (all(np.shape(x) == shape for x in on_layers) and all(np.shape(x) == between for x in between_layers)
+            and all(np.shape(x) in (between, ()) for x in of_scheme)
+            and all(type(x) is float or np.shape(x) in ((ncol,), ()) for x in at_ground))
 
 
 def _mix_column_compiled(T, q, u, v, tracers, column, mixing, heat_end, vapour_end, drag, cp, g, dt,
                          friction_heating):
-    n, ncol = shape = T.shape
+    n, ncol = shape = np.shape(T)
     between, interfaces = (n - 1, ncol), (n + 1, ncol)
     ends = np.empty((7, ncol))
-    for end, value in zip(ends, (*heat_end, *vapour_end, drag)):
+    for end, value in zip(ends, (*heat_end, *vapour_end, drag), strict=True):
         end[:] = value
     closed = np.zeros(between)
     stack = np.empty((0, n, ncol)) if _tracers.none(tracers) else ready(tracers, tracers.shape)
@@ -179,7 +208,7 @@ def _mix_column_compiled(T, q, u, v, tracers, column, mixing, heat_end, vapour_e
         tuple(ready(x, shape) for x in (T, q, u, v)), stack, ready(column.z, shape), ready(column.rho, between),
         ready(column.mass, shape), ready(column.coupling, between), tuple(ready(K, between) for K in mixing[:3]),
         nonlocal_fluxes, ends, cp, g, dt, friction_heating, new, new_stack, fluxes)
-    return Mixed(*new, tracers if _tracers.none(tracers) else new_stack, *fluxes)
+    return Mixed(*new, new_stack, *fluxes)
 
 
 def air_response(column, K_heat, dt):

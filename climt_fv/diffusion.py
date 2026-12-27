@@ -39,10 +39,11 @@ def column_diffusion(c, mass, conductance, flux, dt, first=(0., 0.), last=(0., 0
     and the inputs are not changed. With NumPy arrays of one or two dimensions and numba installed, a compiled kernel
     does the same.
     """
-    if _fits(c, mass, conductance, flux, dt, *first, *last) and kernels() is not None:
-        return _compiled_step(c, mass, conductance, flux, dt, *first, *last)
-    xp = namespace(c, mass, conductance, flux, dt, *first, *last)
-    (first_exchange, first_target), (last_exchange, last_target) = first, last
+    (first_exchange, first_target), (last_exchange, last_target) = first, last      # refuses what is not a pair
+    given = (c, mass, conductance, flux, dt, first_exchange, first_target, last_exchange, last_target)
+    if _fits(*given) and kernels() is not None:
+        return _compiled_step(*given)
+    xp = namespace(*given)
     # one in the end layer, to add each end's terms there; with a single layer both ends are that layer
     bottom = xp.concatenate([xp.ones_like(c[:1], dtype=float), xp.zeros_like(c[1:], dtype=float)])
     top = bottom[::-1]
@@ -82,7 +83,7 @@ def _compiled_step(c, mass, conductance, flux, dt, *ends):
         c, mass, conductance, flux = c[:, None], mass[:, None], conductance[:, None], flux[:, None]
     n, ncol = c.shape
     by_column = np.empty((4, ncol))
-    for row, end in zip(by_column, ends):
+    for row, end in zip(by_column, ends, strict=True):
         row[:] = end
     new, fluxes = np.empty((n, ncol)), np.empty((n + 1, ncol))
     kernels().diffuse(ncol)(

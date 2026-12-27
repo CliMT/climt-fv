@@ -67,3 +67,10 @@ def _bar(value, better, tolerance="rel:1e-3"):
 ])
 def test_judge_rules(bar, ours, expected):
     assert judge(ours, bar) == expected
+
+
+def test_a_bar_of_exactly_100_allows_for_rounding():
+    """CAM-FV keeps the whole area above the lowest threshold in one run: a relative tolerance of its error is 0."""
+    bar = next(b for b in load_bars() if b.better == "toward100" and b.value == 100.0)
+    assert [judge(x, bar) for x in (100.0, 100.0 - 5e-14, 100.0 + 5e-14)] == ["pass"] * 3
+    assert [judge(x, bar) for x in (100.0 - 1e-9, 100.0 + 1e-9)] == ["fail"] * 2

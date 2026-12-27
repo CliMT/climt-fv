@@ -44,6 +44,25 @@ def test_the_other_limiters_keep_the_total(limiter):
         promise.conserved(make()[0], limiter=limiter, positive=True)
 
 
+@pytest.mark.parametrize("positive", [False, True])
+def test_a_filter_of_the_fluxes_lets_a_tracer_leave_its_range_a_little(positive):
+    """In 36 hours of 60 m/s over the poles, a cap of 1 over 0 with a sharp edge, and a smooth ring beside it. Measured:
+    from -0.130 to 1.008 for the cap and from -0.051 to 1.034 for the ring; in four days the cap comes to 1.038."""
+    config, planet, column, state = dycore_sphere_helpers.over_the_poles(24, 60., polar_filter="fluxes",
+                                                                         tracer_positive=positive)
+    lat = config.latitudes[:, None] * np.ones(config.columns)
+    cap, ring = 1. * (lat > np.radians(60)), np.exp(-((lat - np.radians(70)) / .25)**2)
+    state = state._replace(tracers=np.stack([cap * state.mass, ring * state.mass]))
+    dt, least = float(hydrostatic.max_stable_dt(state, config, planet, column)), np.zeros(2)
+    for _ in range(int(1.5 * 86400 / dt)):
+        state, _ = hydrostatic.step(state, config, planet, column, dt)
+        ratio = state.tracers / state.mass
+        least = np.minimum(least, ratio.min((1, 2, 3)))
+        assert (ratio.max((1, 2, 3)) < 1.05).all()
+    print("least ratios:", least)
+    assert (least == 0).all() if positive else ((least < -.01) & (least > -.15)).all()
+
+
 def test_a_tracer_equal_to_the_vapour_follows_it():
     config, state, column = dycore_sphere_helpers.random_state(5, 8, 12, water=1, limiter=None, tracer_limiter=None)
     state = state._replace(tracers=state.water[0][None])
@@ -109,6 +128,15 @@ def test_a_run_takes_any_kind_of_none_and_any_numbers(name):
         assert run(model.state._replace(tracers=nothing)).state.tracers == ()
     whole = np.ones((1, *np.shape(model.air(model.state))), dtype=int)
     assert run(model.state._replace(tracers=whole)).state.tracers.dtype == np.float64
+
+
+@pytest.mark.parametrize("positive", [False, True])
+def test_a_shallow_water_step_takes_a_list_of_tracers(positive):
+    config, state, ground = sphere_helpers.random_state(wind=5., tracer_positive=positive)
+    tracer = np.random.default_rng(2).random(state.h.shape)
+    listed, stacked = (shallow.step(state._replace(tracers=q), config, PLANET, 60., ground)[0].tracers
+                       for q in ([tracer, 2 * tracer], np.stack([tracer, 2 * tracer])))
+    np.testing.assert_array_equal(listed, stacked)
 
 
 def test_a_negative_tracer_is_refused_only_if_it_must_stay_positive():
