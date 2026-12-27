@@ -2,6 +2,15 @@
 History
 =======
 
+Unreleased
+----------
+
+* **Fixed** — friction between plates in the compressible Bénard box
+  (``surface="plates"``) takes the depth of the air at the faces, where the
+  wind lies, and not that of the cell to one side. Friction was not the same for
+  air and its mirror image where the depth of a layer varies: by 0.2 % in
+  convection at a Rayleigh number of 1e4.
+
 0.4.0
 -----
 
