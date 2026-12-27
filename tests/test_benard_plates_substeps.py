@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from climt_fv.benard import box, entropy
-from climt_fv.benard.physics import physics
+from climt_fv.benard.physics import between_plates, physics
 from climt_fv.dycore import DycoreConfig, totals
 from tests.benard_box_helpers import PARAMS, start
 from tests.benard_plates_helpers import LATTICES, box_step, growth, held_step, layer
@@ -143,3 +143,14 @@ def test_tracers_keep_their_amount_and_a_uniform_ratio():
     after = box.run(state, config, STRONG, column, 2., 30).state.air
     np.testing.assert_allclose(after.tracers[0], .3 * after.mass, rtol=1e-12)
     np.testing.assert_allclose(after.tracers[1].sum(), rough.sum(), rtol=1e-13)
+
+
+def test_between_plates_takes_dry_air_only():
+    config, column, state = stirred()
+    acting, ground = between_plates(state.air, config.dycore, STRONG)
+    everything, same = physics(state.air, state.slab, 1., "dry", "plates", config.dycore, STRONG)
+    for name in ("sensible heat", "friction"):
+        np.testing.assert_array_equal(acting[name].energy, everything[name].energy)
+    np.testing.assert_array_equal(ground.lid_heat, same.lid_heat)
+    with pytest.raises(ValueError, match="between plates must be dry.*1 water"):
+        between_plates(state.air._replace(water=(.01 * state.air.mass,)), config.dycore, STRONG)

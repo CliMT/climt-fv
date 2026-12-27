@@ -373,10 +373,13 @@ def _plates(air, layers, config, params):
             Ground(-ground_heat, zero, zero, zero, lid_heat))
 
 
-def between_plates(air, kind, config, params):
+def between_plates(air, config, params):
     """({process: Sources}, :class:`Ground`) of what the plates do to dry air: "sensible heat", which is conduction, and
-    "friction", which is viscosity. They bring no mass. The rest is as in :func:`physics`."""
-    return _plates(air, _layers(air, kind, params), config, params)
+    "friction", which is viscosity. They bring no mass. The rest is as in :func:`physics`. Raises ValueError for air
+    with water."""
+    if len(air.water):
+        raise ValueError(f"the air between plates must be dry, but the state has {len(air.water)} water(s)")
+    return _plates(air, _layers(air, "dry", params), config, params)
 
 
 def physics(air, slab, dt, kind, surface, config, params, cloud=None):

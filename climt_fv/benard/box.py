@@ -184,11 +184,12 @@ def step(state, config, params, column, dt):
 def _step_between_plates(air, config, params, column, dt):
     """(air after the step, returned heat, air at the last stage, {process: Sources}, Ground) of a step in which the
     plates act at every stage and radiation is held. The last two are the rates of the step: those of the plates are
-    from the last stage."""
+    from the last stage. The entropy that radiation brings is booked at the temperature of the last stage too, though
+    the step brings it at that of the start: the budget misses the difference, which is of first order in ``dt``."""
     held, _ = in_air(air, config.kind, config.dycore, params, config.cloud, dt)
 
     def forces(stage):
-        acting, ground = between_plates(stage, config.kind, config.dycore, params)
+        acting, ground = between_plates(stage, config.dycore, params)
         both = dycore.sources.add(*acting.values())
         return dycore.Forces(both.momentum, both.energy, both.force_w), (stage, acting, ground)
 

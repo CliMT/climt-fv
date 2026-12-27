@@ -494,3 +494,12 @@ def test_snapshots_and_totals():
         on_faces = .5 * (state.mass + np.roll(state.mass, shift, (-2, -1)))
         assert total == pytest.approx((on_faces * u).sum(axis=0).mean(), rel=1e-12)
     assert got.energy == total_energy(state, config, PLANET, column)
+
+
+def test_forces_that_would_bring_mass_are_refused():
+    """``Sources`` have the fields of ``Forces`` and more, and those would be dropped or booked twice."""
+    config = DycoreConfig((4, 3, 5), 2e3)
+    state, column = rough_state(config, PLANET, 1)
+    for wrong in (Sources.zero(state), None):
+        with pytest.raises(TypeError, match=r"forces\(state\).*\(Forces, booked\).*sources="):
+            step_with_forces(state, config, PLANET, column, 1., lambda at, wrong=wrong: (wrong, None))

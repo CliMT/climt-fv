@@ -19,7 +19,8 @@ def accuracy(seconds=300.):
 
     def end(case, share):
         config, params, column, state = case
-        n = int(np.ceil(seconds / (share * box.max_stable_dt(state, config, params, column, safety=1.))))
+        limit = box.max_stable_dt(state, config, params, column, safety=1.)
+        n = int(np.ceil(seconds / (share * limit)))
         now = box.run(state, config, params, column, seconds / n, n).state
         gaps = box.budget(state, now, config, params, column, seconds)
         return now.air.w, now.air.entropy / now.air.mass, float(now.ledger.lid_heat), gaps, seconds / n
@@ -28,8 +29,8 @@ def accuracy(seconds=300.):
     size = np.abs(s - s.mean(axis=2, keepdims=True)).max()
     for label, case, share in (("explicit", explicit, .8), ("4 sub-steps", split, .3), ("4 sub-steps", split, .8)):
         a, b, lid, gaps, dt = end(case, share)
-        print(f"{label}, dt {dt:.4f} s: error of w {np.abs(a - w).max() / np.abs(w).max():.1e}, of the entropy per mass "
-              f"{np.abs(b - s).max() / size:.1e}, of the heat through the lid {abs(lid / heat - 1):.1e}; "
+        print(f"{label}, dt {dt:.4f} s: error of w {np.abs(a - w).max() / np.abs(w).max():.1e}, of the entropy per "
+              f"mass {np.abs(b - s).max() / size:.1e}, of the heat through the lid {abs(lid / heat - 1):.1e}; "
               f"energy not accounted for {gaps['energy']:+.1e} W/m2 of {heat / seconds:.0f} through the lid, "
               f"mass {gaps['mass']:+.0e} kg/m2", flush=True)
 

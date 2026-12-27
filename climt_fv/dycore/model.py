@@ -16,7 +16,7 @@ from ..integrate import ws_rk3
 from .acoustic import Moved, frozen, sub_step
 from .energy import balanced_heights, slopes
 from .motion import _mass_fluxes, motion_and_parts, tracer_rates
-from .sources import Sources, source_rates
+from .sources import Forces, Sources, source_rates
 from .state import Column
 from .thermo import mixture, pressure_temperature
 
@@ -122,7 +122,8 @@ def step_with_forces(state, config, planet, column, dt, forces, sources=None):
 
     ``forces(state) -> (Forces, booked)`` gets the state of each stage, balanced in a hydrostatic run and without its
     tracers, and gives the :class:`climt_fv.dycore.sources.Forces` that act there. ``booked`` is anything, such as the
-    fluxes that belong to them; that of the last stage is returned. The step is the first state plus ``dt`` times the
+    fluxes that belong to them; that of the last stage is returned. Raises TypeError for anything but ``Forces``. The
+    step is the first state plus ``dt`` times the
     rates of the last stage, so ``dt`` times these fluxes is what the step brought.
 
     With ``config.n_acoustic`` strong damping, such as conduction and viscosity near their limit on ``dt``, belongs here
@@ -145,6 +146,9 @@ def _advanced(state, config, planet, column, dt, sources, forces):
         """The rates by ``forces`` at the state ``at`` of a stage. The integrator asks once per stage, the last last."""
         nonlocal booked
         acting, booked = forces(at)
+        if not isinstance(acting, Forces):
+            raise TypeError(f"forces(state) must return (Forces, booked), got a {type(acting).__name__} first; what "
+                            "brings mass, water or tracers is held over the step: give it as sources=")
         return source_rates(Sources.zero(at)._replace(**acting._asdict()), at, slope, config)
 
     def rhs(stage):
