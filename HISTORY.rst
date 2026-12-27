@@ -2,8 +2,8 @@
 History
 =======
 
-0.4.1
------
+Unreleased
+----------
 
 * **Fixed** — ``climt_fv.dycore.sphere.max_stable_dt`` counts the turning of the
   planet, and the Courant number that ``scalar_scheme`` allows. Without the
@@ -23,6 +23,10 @@ History
   that would be drained exactly, as in one that would be drained by more.
   ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
   number of columns, or fewer than 3 rows or columns.
+
+0.4.1
+-----
+
 * **Fixed** — with numba installed, ``column_diffusion``, ``air_column`` and
   ``mix_column`` took ends, columns and fields of a wrong length or shape and
   gave wrong numbers without an error. They now refuse them, as without numba,
