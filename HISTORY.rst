@@ -68,9 +68,12 @@ Unreleased
   below 0 there, and the gradient is finite. Such cells become flat.
 * **Fixed** — ``positivity.renormalise_outflow`` with a single cell between
   walls, and with a traced ``dt`` or ``sink`` alone.
-* **Fixed** — ``angular_momentum.advect`` where mass and wind next to a pole
-  alternate so strongly from cell to cell that the filtered wind carries mass
-  against the wind: it adds no force there, where it added one of any size.
+* **Changed** — ``angular_momentum.advect`` spreads the force beside a pole that
+  closes the energy like the filtered wind, not like the wind. Where mass and
+  wind alternate strongly from cell to cell the old force had any size; the new
+  one is bounded by the winds, and the energy closes in every state. Smooth flow
+  over the poles is pushed as before. Runs of ``shallow_water.sphere`` and
+  ``dycore.sphere`` change a little where there is noise beside the poles.
 * **Fixed** — ``shallow_water.sphere.step`` takes a list of tracers with
   ``tracer_positive`` too, as ``run`` does.
 * **Changed** — ``LatLonGrid`` refuses a radius that is not positive, or an
