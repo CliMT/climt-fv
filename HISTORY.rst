@@ -5,6 +5,14 @@ History
 Unreleased
 ----------
 
+0.3.0
+-----
+
+* **Added** — ``climt_fv.column_diffusion`` (in ``climt_fv.diffusion``), one
+  implicit step of diffusion along the first axis for every column, with NumPy
+  or JAX arrays. It returns the new values and the fluxes through every
+  interface, so that each layer's change is the difference of two of them.
+  Each end may exchange implicitly with a target value.
 * **Added** — ``climt_fv.tracers``, what the models need to carry any number of
   passive tracers in one array: ``none``, ``prepared``, ``each``, ``finite``
   and ``check_options``. No model carries tracers yet.
