@@ -186,13 +186,26 @@ Returning the loss as heat looks possible: the trapezoidal rule conserves the qu
 
 **In the package** the losses are the same: 315 J/m² at 400 m and 179 J/m² at 200 m in the density current, and 137 J/m² with rain, which halves at half the step. On climt's layers with cells of 10 km the loss is 356 J/m² in the first day, a mean of 0.004 W/m² over that day. That is about what the prototype lost in 5 days, which suggests that nearly all of it goes in the first day; the package was not run for longer. The package does not return the loss as heat, and whether it should is not decided.
 
+**The violent start with nearly pure vapour** (`test_nearly_pure_vapour`, 600 s) has an energy error that was suspected to be sound. It is not: it comes from the condensation, which is held over a step. *Measured* over a ground at 305 K, the energy that the budget does not account for, W/m²:
+
+| step | sub-steps | with condensation | without |
+|---|---|---|---|
+| 0.25 s | explicit | 6.2 | −0.06 |
+| 0.125 s | explicit | 3.1 | −0.01 |
+| 0.25 s | 4 | 5.2 | −0.65 |
+| 0.5 s | 4 | 10.6 | |
+| 1 s | 4 | 21.5 | |
+
+The error follows the length of the whole step, however finely sound moves. Over a ground at 320 K it is 10.7, 5.4, 8.5, 17.4 and 97 W/m², so there a step of 1 s is too long for the condensation.
+Script: `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/violent.py`.
+
 ## 6. Not tested
 
 - Water and hills in the linear scans.
 - The limit of section 3 in the full model in three dimensions with other winds than 20 m/s, and in any box with water, over hills, or with other schemes than `upwind3`.
 - The limiter on water beyond one case. The sub-steps change the mass and the fluxes after the limited face values are fixed, so nothing guarantees the bounds. In the one case tried in the package (`limiter="monotone"`, a dry layer at the lid or the ground beside vapour of 0.01, overturning wind, 40 steps at the longest step) the lowest mass
   fraction was 0, against −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground without a limiter.
-- Wind with shear. The violent start with nearly pure vapour, whose energy error the handover of 2026-12-24 suspects to be sound.
+- Wind with shear.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
 
 **An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 18 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a
