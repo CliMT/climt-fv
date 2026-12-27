@@ -123,8 +123,8 @@ def step_with_forces(state, config, planet, column, dt, forces, sources=None):
     ``forces(state) -> (Forces, booked)`` gets the state of each stage, balanced in a hydrostatic run and without its
     tracers, and gives the :class:`climt_fv.dycore.sources.Forces` that act there. ``booked`` is anything, such as the
     fluxes that belong to them; that of the last stage is returned. Raises TypeError for anything but ``Forces``. The
-    step is the first state plus ``dt`` times the
-    rates of the last stage, so ``dt`` times these fluxes is what the step brought.
+    step is the first state plus ``dt`` times the rates of the last stage, so ``dt`` times these fluxes is what the
+    step brought.
 
     With ``config.n_acoustic`` strong damping, such as conduction and viscosity near their limit on ``dt``, belongs here
     and not into ``sources``: held over a step, it makes sound grow that turns by more than half a turn in the step.
