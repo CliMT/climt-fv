@@ -140,9 +140,9 @@ def test_noise_does_not_grow_at_the_limit(shape, lattice):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("n_acoustic, sound_damping", ((2, .05), (4, .5)))
+@pytest.mark.parametrize("n_acoustic, sound_damping", ((2, .05), (4, 1.)))
 def test_noise_does_not_grow_where_the_sub_step_sets_the_limit(n_acoustic, sound_damping):
-    """The damping makes the longest stable sub-step shorter, by sqrt(1 + 4 sound_damping). At rest, as a wind brings a
+    """The damping makes the longest stable sub-step shorter, by sqrt(1 + 2 sound_damping). At rest, as a wind brings a
     margin of its own."""
     assert _growth_of_the_noise((10, 1, 12), "squares", 1., 400, along=(0.,), n_acoustic=n_acoustic,
                                 sound_damping=sound_damping) < 1

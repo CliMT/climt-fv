@@ -307,9 +307,9 @@ runs with nothing else of ours running. The ratio varies with the machine's load
 
 **The limit** with `n` sub-steps is
 
-    1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n / √(1 + 4 s), 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
+    1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n / √(1 + 2 s), 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
 
-s is `sound_damping`: the damping shortens the longest stable sub-step. That counts with 2 sub-steps, where the limit is 9 % shorter with the default 0.05, and not with 4 or more unless s is above 0.26. The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
+s is `sound_damping`: the damping shortens the longest stable sub-step. That counts with 2 sub-steps, where the limit is 5 % shorter with the default 0.05, and not with 4 or more unless s is above 0.52. The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
 along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.4 times the limit it still decays, and at 1.5 times the run blows up. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
 
 **More than 4 sub-steps gain nothing.** They shorten only the steps of sound. The advection is still held over a whole stage, and in a wind the longest step is then 2.8 in the units above, however many the sub-steps (*measured* in a model of one layer, [section 3](acoustic_substeps.md#3-the-longest-step) of the page on the

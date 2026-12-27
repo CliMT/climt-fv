@@ -348,16 +348,17 @@ def exchange_per_mass(state, config, shares):
                                                              ((4, 4, 6), "squares", 2.),
                                                              ((4, 6, 6), "hexagons", 1.5)])
 def test_the_limit_with_sub_steps(shape, lattice, inverse_squares):
-    """w does not count. Without the column, each layer's share is that of the box's mass."""
+    """w does not count. Without the column, each layer's share is that of the box's mass. The damping of sound counts
+    with 2 sub-steps, and with 4 only where it is strong."""
     explicit = DycoreConfig(shape, 2e3, lattice)
     state, column = rough_state(explicit, PLANET, 2, hills=100.)
     of_the_box = state.mass.sum(axis=(1, 2), keepdims=True) / state.mass.sum()
     sound, wind = largest_sound(state), max(np.abs(u).max() for u in state.wind)
-    for n in (2, 4):
-        config = replace(explicit, n_acoustic=n)
+    for n, damping, longest in ((2, 0., 2.), (2, .05, 2 / 1.1**.5), (4, .05, 2.8), (4, 1., 4 / 3**.5)):
+        config = replace(explicit, n_acoustic=n, sound_damping=damping)
         limits = []
         for given, shares in ((column, column.shares), (None, of_the_box)):
-            along = (sound + wind) * np.sqrt(inverse_squares) / 2e3 / min(n, 2.8)
+            along = (sound + wind) * np.sqrt(inverse_squares) / 2e3 / longest
             down = exchange_per_mass(state, config, shares)
             assert down > .01 * along       # the exchange counts
             want = 1 / (along + down)
