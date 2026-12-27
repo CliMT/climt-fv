@@ -310,7 +310,7 @@ runs with nothing else of ours running. The ratio varies with the machine's load
     1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n, 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
 
 The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
-along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.2 times the limit it grows in all three. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
+along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.4 times the limit it still decays, and at 1.5 times the run blows up. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
 
 **More than 4 sub-steps gain nothing.** They shorten only the steps of sound. The advection is still held over a whole stage, and in a wind the longest step is then 2.8 in the units above, however many the sub-steps (*measured* in a model of one layer, [section 3](acoustic_substeps.md#3-the-longest-step) of the page on the
 sub-steps). *Conjecture* for the reason: near this step the shortest wave of sound goes round once per step, so the held advection pushes it in step with itself.
@@ -321,10 +321,12 @@ hour in a wind of 60 m/s. But it makes the error first order in time. When cells
 | step | T′ | u | w |
 |---|---|---|---|
 | explicit, 0.37 s | 0.0072 | 0.0134 | 0.0380 |
-| 4 sub-steps, 1.5 s | 0.0090 | 0.0149 | 0.0453 |
-| 4 sub-steps, 0.75 s | 0.0077 | 0.0137 | 0.0383 |
+| 4 sub-steps, 1.5 s | 0.0101 | 0.0175 | 0.0492 |
+| 4 sub-steps, 0.75 s | 0.0081 | 0.0148 | 0.0400 |
+| 4 sub-steps, 0.375 s | 0.0073 | 0.0137 | 0.0372 |
+| 0.75 s, without the damping of sound | 0.0077 | 0.0137 | 0.0383 |
 
-With 10 and 20 layers the split step has no larger errors than the explicit one, at four times its length. **The margin with 40 layers is thin, and this is not settled:** the test asks for an error of u below 0.01375, and the split step gives 0.01374 at 0.75 s.
+With 10 and 20 layers the errors of the split step are at most 3 % above those of the explicit one, at four times its length. With 40 layers about three quarters of the extra error of u at 0.75 s comes from the damping of sound, `sound_damping`, which is needed in wind with shear.
 
 The sources of a process are held over the whole step, so a longer step makes their error larger too. A process that acts faster than the step needs a shorter one.
 
@@ -349,9 +351,9 @@ Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test
 
 | case | score | explicit | 4 sub-steps |
 |---|---|---|---|
-| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.088, 0.122, 0.264 (6 s) |
-| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.026, 0.047, 0.127 (3 s) |
-| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0077, 0.0137, 0.0383 (0.75 s) |
+| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.088, 0.124, 0.268 (6 s) |
+| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.026, 0.050, 0.132 (3 s) |
+| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0081, 0.0148, 0.0400 (0.75 s) |
 | air at rest over a 1000 m hill, 10 layers | largest false wind after 1 and 3 hours | 0.50, 0.54 m/s (1.3 s) | 0.50, 0.53 m/s (6 s) |
 | density current, 400 m | front after 900 s | 15 406 m (0.55 s) | 15 408 m (2.4 s) |
 | density current, 200 m | | 15 474 m (0.27 s) | 15 474 m (1.2 s) |

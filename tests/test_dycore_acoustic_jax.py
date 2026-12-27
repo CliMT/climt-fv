@@ -142,9 +142,9 @@ def test_noise_does_not_grow_at_the_limit(shape, lattice):
 @pytest.mark.slow
 @on_the_noise_boxes
 def test_noise_grows_beyond_the_limit(shape, lattice):
-    """Negative control, through ``step``, as ``run`` refuses such a step. The noise first shrinks, so 50 steps are too
-    few to see it grow; at 1.75 x the limit the run has blown up by then."""
-    assert _growth_of_the_noise(shape, lattice, 1.5, 200) > 10
+    """Negative control, through ``step``, as ``run`` refuses such a step. With the damping of sound the noise still
+    shrinks at 1.4 x the limit, and at 1.5 x the run blows up."""
+    assert not _growth_of_the_noise(shape, lattice, 1.5, 200) < 10       # not a number is growth too
 
 
 # From 60 m/s in the top layer to -20 m/s in the lowest. The lowest Richardson number is 3.6: the air itself is stable.

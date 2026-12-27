@@ -180,6 +180,8 @@ in e-foldings per hour:
 - *Why 0.05:* 0.02 is too little for twice the shear, and with 0.2 long waves begin to grow. With 0.05 no wave grew with cells of 0.5 to 100 km, 2 to 8 sub-steps, `upwind3` or `upwind5`. With `centred2` the fastest grows by 0.04 per hour, and without off-centring by 0.06.
 - *What else it cures:* sound at rest on climt's layers with cells of 250 m, from 0.02 per hour to 3×10⁻⁵.
 - *What it does not change:* the difference between two runs with other noise grows slowly in a wind of 20 m/s over a hill of 1000 m, 9 times in 3.9 hours with the damping and without. With the explicit step it does so at much the same rate, so it belongs to the flow. In still air over the hill the noise rose to 7 times its start and fell again without damping, and stays near its start with it.
+- *The longest step:* in the uniform wind of the table above, noise shrinks over 400 steps at 1.4 times the limit, in the slice, on squares and on hexagons, where without damping it grows from 1.2 times on. At 1.5 times the limit a run now blows up within 50 steps, where it grew slowly. `max_stable_dt` has not been changed.
+- *What it costs the waves* of section 4: nothing that shows with 10 layers, up to 5 % with 20, and with 40 layers and steps of 0.75 s the errors of T′, u and w rise from 0.0077, 0.0137 and 0.0383 to 0.0081, 0.0148 and 0.0400. This is an error in time: with steps of 0.375 s they are 0.0073, 0.0137 and 0.0372, and the explicit step has 0.0072, 0.0134 and 0.0380.
 - *In a run,* noise of 10⁻⁶ m/s in the slice grew 7×10⁴ times in an hour without damping and fell to 0.28 of itself with it (`tests/test_dycore_acoustic_jax.py`).
 
 *What it costs.* The damping takes energy out of the motion, and like that of the off-centring it does not come back as heat:
@@ -219,7 +221,7 @@ Mass changes by round-off where there is no rain. A split step with 4 sub-steps 
 earlier pairs of runs. The whole run was 1.5 times faster in the first case and 1.9 to 2.8 times in the others. The ratio varies this much with the machine's load, so these times do not show whether a split step costs more in the package than in the prototype. The gain is large only where layers are much thinner than the cells are wide.
 
 **In the package, waves with 40 layers** and cells of 250 m, which the prototype's table lacks, show the price of a long step. At 1.5 s the errors of T′, u and w are 0.0090, 0.0149 and 0.0453, against 0.0072, 0.0134 and 0.0380 with the explicit step, and T′ falls by only 2.9 from 20 layers. Off-centring makes the error first order in time.
-When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0077, 0.0136 and 0.0408, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0077, 0.0137 and 0.0383. The test uses this step. Its bar for u is 0.01375 and the error 0.01374, so it passes with no margin, and this is not settled.
+When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0077, 0.0136 and 0.0408, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0077, 0.0137 and 0.0383. The test uses this step. These numbers are without the damping of sound (section 3), which raises them; the test has bars of its own for 40 layers.
 
 **climt's 28 layers,** 16 cells, `upwind3`, from random noise in the wind:
 
