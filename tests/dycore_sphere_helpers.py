@@ -26,6 +26,28 @@ def random_state(levels=6, rows=10, columns=12, *, water=0, seed=0, wind=30., **
     return config, from_winds(mass, u, v, T, waters, config, PLANET, column), column
 
 
+def over_the_poles(rows, W, levels=4, **options):
+    """(config, planet, column, state): air that turns as a solid at W about an axis in the plane of the equator, on a
+    planet that does not turn. Exact and steady: the temperature is the same on every pressure surface, so the wind that
+    is the same at all heights is balanced if the ground's pressure balances it. Vapour is uniform on the surfaces."""
+    config, planet = SphereConfig(levels, rows, **options), PLANET._replace(omega=0.)
+    lat, lon = config.latitudes[:, None], config.longitudes[None]
+    u = -W * np.sin(lat) * np.cos(lon - np.pi / config.columns)
+    v = W * np.sin(lon) * np.ones((rows - 1, 1))
+    lapse, T_0 = .0065, 288.
+    half = .5 * W**2 * (1 - (np.cos(lat) * np.cos(lon))**2)
+    p_s = 1e5 * (1 + lapse * half / planet.g0 / T_0)**(planet.g0 / planet.r_dry / lapse)
+    share = np.linspace(0, 1, levels + 1)[:, None, None]
+    p_i = 1e4 + share * (p_s - 1e4)
+    p, mass = .5 * (p_i[1:] + p_i[:-1]), np.diff(p_i, axis=0) / planet.g0
+    q = .015 * (p / 1e5)**3
+    T = np.maximum(T_0 * (p / 1e5)**(planet.r_dry * lapse / planet.g0), 210.)
+    T = T / (1 + (planet.r_vap / planet.r_dry - 1) * q)
+    column = SphereColumn(1e4, np.diff(share, axis=0), 0.)
+    wind = [np.broadcast_to(q, (levels, *q.shape)) for q in (u, v)]
+    return config, planet, column, from_winds(mass, *wind, T, (q * mass,), config, planet, column)
+
+
 def energy_rate(state, rates, config, column):
     """(rate of the total energy, sum of the sizes of its parts), by the chain rule: at balanced heights the energy does
     not change with the heights."""

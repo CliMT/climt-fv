@@ -34,8 +34,9 @@ def with_options(config, limiter, positive):
 
 def hydrostatic_model(wind=30., **options):
     config, state, column = dycore_sphere_helpers.random_state(6, 8, 12, water=1, wind=wind, **options)
+    filtered = int((abs(config.latitudes) > config.lat_cut).sum()) // 2 if config.polar_filter == "fluxes" else 0
     return _model(hydrostatic, state, lambda s: s.mass, config, dycore_sphere_helpers.PLANET, (column,), (),
-                  tapered_ends=True)
+                  tapered_ends=True, ranged_rows=slice(filtered, config.rows - filtered))
 
 
 def shallow_model(wind=30., **options):
@@ -43,4 +44,5 @@ def shallow_model(wind=30., **options):
     return _model(shallow, state, lambda s: s.h, config, sphere_helpers.PLANET, (), (ground,))
 
 
-MODELS = {"hydrostatic": hydrostatic_model, "shallow": shallow_model}
+MODELS = {"hydrostatic": hydrostatic_model, "shallow": shallow_model,
+          "hydrostatic, fluxes filtered": functools.partial(hydrostatic_model, polar_filter="fluxes")}
