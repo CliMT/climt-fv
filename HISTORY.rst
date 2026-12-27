@@ -5,6 +5,8 @@ History
 Unreleased
 ----------
 
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` takes
+  ``--water-limiter``, ``--n-acoustic`` and ``--longest-step``.
 * **Changed** — an acoustic sub-step of ``climt_fv.dycore`` pushes the
   horizontal winds half before and half after the rest, the second time with
   the new pressure, where it pushed them once, before. A cloud that forms no

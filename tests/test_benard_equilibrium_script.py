@@ -164,6 +164,31 @@ def test_other_arguments_do_not_go_on_from_a_state(script, tmp_path):
         assert sorted(os.listdir(tmp_path)) == found
 
 
+def test_the_options_of_the_scheme_reach_the_run(script, tmp_path, monkeypatch):
+    seen = {}
+
+    def run(state, config, params, column, dt, steps, **_):
+        seen.update(config=config.dycore, dt=dt)
+        raise SystemExit
+
+    monkeypatch.setattr(script.box, "run", run)
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic"))
+    assert seen["config"].limiters == (None, None) and seen["config"].n_acoustic is None and seen["dt"] > .05
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic", "--water-limiter", "monotone",
+                              "--n-acoustic", "4", "--longest-step", ".05"))
+    assert seen["config"].limiters == (None, "monotone") and seen["config"].n_acoustic == 4 and seen["dt"] <= .05
+
+
+@pytest.mark.parametrize("wrong, named", ((("--n-acoustic", "4"), "--non-hydrostatic"),
+                                          (("--longest-step", "0"), "positive")))
+def test_wrong_options_of_the_scheme_are_named(script, tmp_path, capsys, wrong, named):
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", *wrong))
+    assert named in capsys.readouterr().err
+
+
 def test_lines_without_a_state_are_not_added_to(script, tmp_path):
     (tmp_path / "blocks.jsonl").write_text('{"block": 1}\n')
     with pytest.raises(SystemExit) as stop:
