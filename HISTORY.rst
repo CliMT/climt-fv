@@ -11,6 +11,8 @@ Unreleased
   the forces, so that the budgets close as before. Results change a little near
   the poles: the largest error of a smooth flow over them rises by 10 to 26 %,
   the mean error does not. The ground pushes on the filtered depth there.
+* **Added** — ``scripts/experiments/benard_equilibrium.py`` reports negative rain
+  as it does negative vapour (issue 147).
 * **Added** — ``SphereConfig(polar_filter="fluxes")`` in
   ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
   entropy, waters and tracers and the whole acceleration, where the default,
@@ -111,6 +113,20 @@ Unreleased
   that would be drained exactly, as in one that would be drained by more.
   ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
   number of columns, or fewer than 3 rows or columns.
+* **Changed** — ``climt_fv.dycore.max_stable_dt`` of a hydrostatic run counts the
+  air that passes between two layers in a second over the mass of the lighter
+  one, as the sphere's does. Where air rushes through a thin layer the step it
+  gave was too long, in one case 22 times, and the run failed within a few
+  steps. Give it the ``column``. Steps of hydrostatic runs become shorter where
+  air passes between layers; other runs keep theirs.
+* **Fixed** — ``climt_fv.dycore.run`` names a wind that is not finite at the
+  start, where it asked for "dt <= 0 s", and refuses a column whose shares do
+  not sum to 1. ``max_stable_dt`` works with ``column.shares`` traced by JAX.
+* **Fixed** — friction between plates in the compressible Bénard box
+  (``surface="plates"``) takes the depth of the air at the faces, where the
+  wind lies, and not that of the cell to one side. Friction was not the same for
+  air and its mirror image where the depth of a layer varies: by 0.2 % in
+  convection at a Rayleigh number of 1e4.
 
 0.4.1
 -----

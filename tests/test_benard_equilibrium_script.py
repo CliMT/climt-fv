@@ -127,12 +127,22 @@ def test_a_line_holds_the_numbers_of_its_block(script, tmp_path, monkeypatch, ki
         assert line["largest_w"] is None
     else:
         assert line["largest_w"] == float(abs(np.asarray(air.w)).max()) > 0
-    if kind == "dry":
-        assert line["min_vapour"] is None and line["negative_vapour_mass"] is None
-    else:
-        vapour, mass = np.asarray(air.water[0]), np.asarray(air.mass)
-        assert line["min_vapour"] == min(float((vapour / mass).min()), 0.)
-        assert line["negative_vapour_mass"] == float(np.minimum(vapour, 0.).sum(axis=1).mean())
+    for i, name in enumerate(("vapour", "rain")):
+        if kind == "dry":
+            assert line[f"min_{name}"] is None and line[f"negative_{name}_mass"] is None
+        else:
+            water, mass = np.asarray(air.water[i]), np.asarray(air.mass)
+            assert line[f"min_{name}"] == min(float((water / mass).min()), 0.)
+            assert line[f"negative_{name}_mass"] == float(np.minimum(water, 0.).sum(axis=1).mean())
+
+
+def test_what_is_negative_of_a_water(script):
+    mass = np.full((2, 3, 1, 2), 10.)                                   # (time, level, y, x), kg/m2
+    water = np.zeros_like(mass)
+    assert script.below_zero(water, mass) == (0., 0.)
+    water[0, 1, 0, 0], water[1, 2, 0, 1], water[1, 0, 0, 1] = -.02, -.06, 5.
+    # Four columns in all, and the positive water of a column does not make up for the negative.
+    assert script.below_zero(water, mass) == pytest.approx((-.006, -.08 / 4), rel=1e-12)
 
 
 @pytest.mark.slow
