@@ -112,7 +112,7 @@ assert 1.9 < fast["fluxes"][0] / fast["fluxes"][1] < 2.1    # as the spacing
 assert fast["fluxes"][1] > 2.5 * fast["winds"][1]
 ```
 
-**The longest step with 60 m/s over the poles**, from the fastest eigenvalue of the prototype, with vapour: 383 s with "winds" and 710 s with "fluxes" at 48 rows, 115 and 344 s at 96. Air at rest gains nothing.
+**The longest step with 60 m/s over the poles**, from the fastest eigenvalue of the prototype, with vapour: 383 s with "winds" and 710 s with "fluxes" at 48 rows, 117 and 344 s at 96. Air at rest gains nothing.
 
 **The budgets close as before.** A row keeps its sums under S, so mass, water and angular momentum do too. The work that S withholds from the winds goes back as heat, spread over the row by mass. Left in the cells beside, it would shorten the step again.
 

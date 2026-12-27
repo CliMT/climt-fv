@@ -130,7 +130,7 @@ def test_the_wave_hardly_notices_which_polar_filter_there_is():
 
 
 def test_a_day_of_fast_wind_over_the_poles_at_the_longest_step():
-    """60 m/s on 96 rows, where the winds' filter allows 115 s (the prototype's fastest eigenvalue)."""
+    """60 m/s on 96 rows, where the winds' filter allows 117 s (the prototype's fastest eigenvalue)."""
     config, planet, column, state = case = over_the_poles(96, 60., polar_filter="fluxes")
     dt = float(max_stable_dt(state, config, planet, column, safety=1.))
     (u, v), _ = _days(case, 1, lambda state: winds(state, config, planet), dt=dt)
