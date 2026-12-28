@@ -335,7 +335,7 @@ def _rain(out, state, config, planet):
     it crosses. The vertical wind is not carried, though its kinetic energy is in K: mass that arrives takes the w it
     finds, and the difference in kinetic energy goes to heat, of either sign.
     """
-    namespace(out, state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, *planet)     # refuses float32
+    namespace(out, state.mass, state.entropy, *state.water, *state.wind, state.z, *planet)     # refuses float32
     mass, energy, to_ground = rain_column(out, _enthalpy_and_kinetic(state, config, planet), state.z, planet.g0)
     momentum, ground = [], []
     for u, shift in zip(state.wind, config.geometry.shifts, strict=True):
