@@ -467,3 +467,23 @@ def test_the_box_changes_by_what_is_stated(config):
     terms += [s * r for s, r in zip(slope.water, water, strict=True)]
     total = sum(t.sum() for t in terms) - sources.energy.sum()
     assert abs(total) < 1e-14 * (sum(np.abs(t).sum() for t in terms) + np.abs(sources.energy).sum())
+
+
+def test_rain_column_loses_what_reaches_the_ground():
+    k = np.random.default_rng(3)
+    out, carried = k.random((5, 3, 4)), 1e5 * k.standard_normal((5, 3, 4))
+    z = 1e3 * np.cumsum(k.random((6, 3, 4)), axis=0)[::-1]
+    mass, energy, to_ground = S.rain_column(out, carried, z, PLANET.g0)
+    assert abs(mass.sum(0) + out[-1]).max() <= 1e-13 * abs(mass).sum(0).max()
+    assert abs(energy.sum(0) + to_ground).max() <= 1e-13 * abs(energy).sum(0).max()
+    np.testing.assert_array_equal(to_ground, out[-1] * (carried[-1] + PLANET.g0 * z[-1]))
+
+
+def test_fields_on_faces_may_have_a_shape_of_their_own():
+    config = DycoreConfig((5, 6, 7), 2e3)
+    zero = S.Sources.zero(rough(config)[0])
+    on_faces = zero._replace(momentum=(zero.mass, zero.mass[:, 1:]))
+    S._check_fields(on_faces, (5, 6, 7), ((5, 6, 7), (5, 5, 7)))
+    for faces in (None, ((5, 6, 7), (5, 6, 7))):
+        with pytest.raises(ValueError, match=r"momentum\[1\] has shape \(5, 5, 7\)"):
+            S._check_fields(on_faces, (5, 6, 7), faces)
