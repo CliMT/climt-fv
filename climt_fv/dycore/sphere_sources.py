@@ -21,8 +21,8 @@ from .. import angular_momentum as am
 from .. import tracers
 from .._xp import namespace
 from .config import layer_mean
-from .sources import (Fallen, Sources, _check_at_ground, _condensate, _converted, _from_above, _need, _per_layer,
-                      _placed, _shapes, _sum, _through_bottoms, rain_column)
+from .sources import (Fallen, Sources, _check_at_ground, _check_is_sources, _condensate, _converted, _from_above, _need,
+                      _per_layer, _placed, _shapes, _sum, _through_bottoms, rain_column)
 from .sphere import air, kinetic, rows_of
 from .thermo import enthalpies, mixture
 
@@ -46,7 +46,7 @@ def zero(state):
 def add(first, *others):
     """The sum of the sources, which must be for the same waters, tracers and layers."""
     sources = (first, *others)
-    layers = "of the state"
+    layers = "of the state"         # for the message, if all are scalars
     for name, shape in (each for one in sources for each in _shapes(one)):
         if len(shape) == 3:
             levels, rows, columns = shape
@@ -133,7 +133,11 @@ def from_ground(rate, t_ground, state, config, planet, column):
     """Vapour from the ground into the lowest layer, at the ground's temperature ``t_ground`` (K) and height.
 
     ``rate`` (kg/m2/s) and ``t_ground`` are scalars or (rows, columns). The vapour is at rest on the ground, so it turns
-    with the planet: it brings the angular momentum omega R2 per mass, and slows the wind."""
+    with the planet: it brings the angular momentum omega R2 per mass, and slows the wind.
+
+    ``rate`` must not be negative, which is not checked. Vapour that settles as dew or frost has the wind and the
+    temperature of the air, not those of the ground: for it use :func:`leaving` in the lowest layer. A negative rate
+    here would leave its momentum behind, and speed the wind up."""
     _need(state, 1, "from_ground")
     _check_at_ground(state, rate=rate, t_ground=t_ground)
     xp, rows = namespace(state.mass, rate, t_ground), rows_of(config, planet)
@@ -180,6 +184,7 @@ def from_tendencies(dT_dt, dq_dt, state, config, planet, column):
 def brought(sources, config, planet):
     """The :class:`Brought` of ``sources``: their sums over the globe. A budget compares it with the change of the
     state's own sums."""
+    _check_is_sources(sources)
     area = rows_of(config, planet).area + np.zeros(config.shape)
 
     def total(field):

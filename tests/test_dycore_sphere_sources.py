@@ -477,3 +477,59 @@ def test_processes_act_in_the_step_and_the_forcing_after_it():
     assert not calls
     sphere.run(state, config, planet, column, 300., 3, processes=noted)
     assert calls[-3:] == [0., 300., 600.]
+
+
+# ------------------------------------------------------------------ from the review of the branch
+
+
+def test_makers_know_each_of_three_waters():
+    config, state, column = random_state(water=3)
+    rate, more = 1e-4 * np.random.default_rng(3).random(config.shape), (config, PLANET, column)
+    flux = np.concatenate([0 * rate[:1], np.cumsum(rate, axis=0)])
+    rain = sphere_sources.falling(flux, state, *more, which=2)[0]
+    assert not rain.water[0].any() and not rain.water[1].any() and rain.water[2].any()
+    # what is said to cross the lid is not read
+    lid = sphere_sources.falling(flux + np.eye(7)[0][:, None, None], state, *more, which=2)[0]
+    np.testing.assert_array_equal(lid.mass, rain.mass)
+    cloud = sphere_sources.condensation(rate, state, into=2)
+    assert not cloud.water[1].any() and cloud.water[2].any()
+    gone = sphere_sources.leaving(rate, state, *more)
+    assert gone.water[0].any() and not gone.water[1].any() and not gone.water[2].any()
+    got = sphere_sources.from_tendencies(0., (0., 0., -rate / state.mass), state, *more)
+    liquid = enthalpies(air(state, PLANET, column).T, PLANET)[2] + kinetic(state, config, PLANET)
+    liquid = liquid + PLANET.g0 * layer_mean(air(state, PLANET, column).z)
+    np.testing.assert_allclose(got.energy, -rate * liquid, rtol=1e-12)
+    for call in (lambda: sphere_sources.falling(flux, state, *more), lambda: sphere_sources.condensation(rate, state)):
+        with pytest.raises(ValueError, match="2 condensates: say which one"):
+            call()
+
+
+@both_filters
+def test_the_report_and_the_step_limit_with_sources(polar_filter):
+    """The report's heat is that of the motion: sources that bring energy alone do not change it."""
+    config, state, column = random_state(polar_filter=polar_filter)
+    warm, taken = nothing(state)._replace(energy=100.), np.zeros(config.shape)
+    _, without = tendency(state, config, PLANET, column)
+    _, report = tendency(state, config, PLANET, column, warm)
+    np.testing.assert_array_equal(report.heat, without.heat)
+    taken[3] = -10.
+    thin = max_stable_dt(state, config, PLANET, column, sources=nothing(state)._replace(mass=taken))
+    assert thin < .9 * max_stable_dt(state, config, PLANET, column)
+
+
+def test_the_pair_of_rain_is_refused_with_advice():
+    config, state, column = random_state(water=1)
+    pair = sphere_sources.raining_out(1e-5, state, config, PLANET, column)
+    for call in (lambda: tendency(state, config, PLANET, column, pair), lambda: sphere_sources.add(pair[0], pair),
+                 lambda: sphere_sources.brought(pair, config, PLANET),
+                 lambda: sphere.run(state, config, PLANET, column, 1., 1, processes=lambda *args: pair)):
+        with pytest.raises(TypeError, match=r"\(sources, fallen\): give the first"):
+            call()
+
+
+def test_advice_for_the_sphere_names_what_the_sphere_has():
+    config, state, column = random_state(water=1)
+    with pytest.raises(ValueError, match="sphere_sources.zero"):
+        tendency(state, config, PLANET, column, random_sources(state)._replace(water=()))
+    with pytest.raises(ValueError, match=r"a value per row is rate\[:, None\] \+ 0 \* state.mass\[-1\]"):
+        sphere_sources.from_ground(np.zeros(10), 300., state, config, PLANET, column)

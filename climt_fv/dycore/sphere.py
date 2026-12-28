@@ -26,8 +26,8 @@ from ..integrate import ws_rk3
 from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, tracer_levels, with_ends
 from .model import _text
 from .motion import by_height, by_mass
-from .sources import (Sources, _check_directions, _check_fields, _check_tracers, _check_waters, _tracer_rate,
-                      heat_left)
+from .sources import (Sources, _check_directions, _check_fields, _check_is_sources, _check_tracers, _check_waters,
+                      _tracer_rate, heat_left)
 from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water, sigma
 
 #: What the polar filter smooths, see :class:`SphereConfig`.
@@ -292,6 +292,7 @@ def _known_not_zero(field):
 
 def _fitted(sources, state, config):
     """``sources`` with every field in full shape and ``force_w`` 0; refuses those that do not fit ``state``."""
+    _check_is_sources(sources)
     _check_waters(state.water, sources.water, "the state", "the sources")
     faces = config.shape, (config.levels, config.rows - 1, config.columns)
     _check_directions(faces, sources.momentum, "the state", "the sources")
@@ -300,6 +301,7 @@ def _fitted(sources, state, config):
     if _known_not_zero(sources.force_w):
         raise ValueError("sources.force_w must be 0 on the sphere: it is hydrostatic, so there is no w to push")
     along_x, along_v = sources.momentum
+    namespace(state.mass, sources.mass, *sources.water, along_x, along_v, sources.energy, *sources.tracers)
     layers = 0 * state.mass
     return Sources(sources.mass + layers, tuple(water + layers for water in sources.water),
                    (along_x + layers, along_v + 0 * state.v), sources.energy + layers, 0.,
@@ -353,10 +355,10 @@ def tendency(state, config, planet, column, sources=None, *, room=None, tracer_r
     :class:`Report`.
 
     ``sources`` is None or a :class:`climt_fv.dycore.sources.Sources` whose ``momentum`` is (angular momentum per area
-    on the west faces, kg/s2, momentum per area on the row edges between the poles, N/m2) and whose ``force_w`` is 0;
-    :mod:`climt_fv.dycore.sphere_sources` makes them. The energy changes by ``sources.energy``: a layer warms by what
-    is left of it (:func:`climt_fv.dycore.sources.heat_left`). The polar filter does not act on what they do to the
-    winds.
+    on the west faces, kg/s2, momentum per area on the row edges between the poles, N/m2) and whose ``force_w`` is 0
+    (one whose value JAX does not know yet is ignored); :mod:`climt_fv.dycore.sphere_sources` makes them. The energy
+    changes by ``sources.energy``: a layer warms by what is left of it
+    (:func:`climt_fv.dycore.sources.heat_left`). The polar filter does not act on what they do to the winds.
 
     ``room`` holds, for each water, the most that may leave a cell, kg/m2/s; :func:`step` sets it. None is no bound,
     and it counts only with a limiter for the waters. ``tracer_room`` is the same for the tracers, one array like
@@ -629,7 +631,8 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, forcing=No
 
     Raises ValueError before stepping if a shape is not that of ``config``, if the column's shares do not sum to 1 or if
     ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state and its sources, for which ``processes`` is
-    called once more, and FloatingPointError("step n: ...") if a check, at step 0 and at least every ``check_every``
+    called once more before the first step (so ``jax.vmap`` of ``run`` over something they use fails; ``vmap`` over
+    :func:`step` works), and FloatingPointError("step n: ...") if a check, at step 0 and at least every ``check_every``
     steps, finds a field that is not finite or a layer without mass."""
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config, column)

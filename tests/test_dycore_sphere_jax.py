@@ -211,3 +211,18 @@ def test_the_gradient_of_the_kinetic_energy_to_the_rain_is_that_of_differences()
     difference = (kinetic_energy(1. + h) - kinetic_energy(1. - h)) / (2 * h)
     assert abs(difference) > 0
     np.testing.assert_allclose(jax.grad(kinetic_energy)(1.), difference, rtol=1e-5)
+
+
+def test_sources_of_single_precision_are_refused():
+    config, state, column = random_state(water=1)
+    single, more = jnp.full(config.shape, 1e-6, jnp.float32), (config, PLANET, column)
+    zero = sphere_sources.zero(state)
+    for sources in (zero._replace(mass=single), zero._replace(water=(single,)), zero._replace(energy=single)):
+        with pytest.raises(JaxPrecisionError):
+            step(state, *more, 1., sources)
+    for call in (lambda: sphere_sources.leaving(single, state, *more),
+                 lambda: sphere_sources.condensation(single, random_state(water=2)[1]),
+                 lambda: sphere_sources.from_tendencies(single, (0.,), state, *more),
+                 lambda: sphere_sources.from_tendencies(0., (single,), state, *more)):
+        with pytest.raises(JaxPrecisionError):
+            call()

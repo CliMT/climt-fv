@@ -70,7 +70,7 @@ Vapour is part of the air's mass, so rain makes the air lighter. A process there
 
     heat of a layer = energy brought − energy that this mass and water have in the layer as it is − work done on the winds
 
-To put it another way, whatever a process brings, the energy of the air changes by the energy it states. `run` calls `processes(state, t, config, planet, column)` once per step; `climt_fv.dycore.sphere_sources` makes what it returns:
+To put it another way, whatever a process brings, the energy of the air changes by the energy it states. `run` calls `processes(state, t, config, planet, column)` once per step, and once more before the first to check `dt`; `climt_fv.dycore.sphere_sources` makes what it returns:
 
 ```python
 from climt_fv.dycore import sphere_sources
@@ -98,6 +98,7 @@ assert abs(after.mass - before.mass - 3 * 600 * got.mass) < 1e-13 * before.mass 
 - **`from_tendencies` is slow near pure vapour.** The layer gets lighter as its vapour goes, so its share q changes by (1 − q) of the dq asked for. In air rich in vapour, solve for the mass that condenses and use `raining_out`.
 - **The polar filter does not act on what sources do to the winds.** Rain that alternates from cell to cell left noise in the winds beside the poles, but the same without that push, and as much near the equator: it comes from the uneven heating.
 - **Not checked:** a source that takes more water than there is leaves negative water. `run` checks `dt` against the sources of the first step only; `max_stable_dt(..., sources=...)` does it for any.
+- **Dew and frost are not negative evaporation.** `from_ground` brings vapour that is at rest on the ground. Vapour that settles has the wind of the air, so give it to `leaving` in the lowest layer, and cut the rate of a bulk formula at 0 for `from_ground`.
 - **The ground is yours.** `run` does not hand on what reaches it. A model with an ocean calls `step(..., sources=...)` itself.
 
 ## Tracers

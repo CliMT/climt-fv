@@ -1,6 +1,6 @@
 # Sources of mass, water, momentum and energy on the hydrostatic sphere: design
 
-**Status: approved by Joy on 28 December; not built yet.** The plan is [`../plans/2026-12-28-sphere-sources.md`](../plans/2026-12-28-sphere-sources.md). It answers issue 155 and covers issue 29. The equations were tried on a copy of the library; the trial and its output are in
+**Status: approved by Joy on 28 December and built on `feature/sphere-sources`.** The plan is [`../plans/2026-12-28-sphere-sources.md`](../plans/2026-12-28-sphere-sources.md). It answers issue 155 and covers issue 29. The equations were tried on a copy of the library; the trial and its output are in
 [`evidence/2026-12-28-sphere-sources/`](evidence/2026-12-28-sphere-sources/).
 
 ## 1. Why, and what for

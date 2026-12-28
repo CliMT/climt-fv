@@ -22,6 +22,8 @@ from .energy import balanced_heights, kinetic
 from .state import DycoreState, interface_mass
 from .thermo import enthalpies, mixture, pressure_temperature, temperature_after
 
+_BUILD = ("build the sources for this state, in the box with Sources.zero(state) or a constructor, on the sphere with "
+          "sphere_sources.zero(state) or another maker there")
 _SPECIES = ("dry", "(vapour,)", "(vapour, condensate)")   # what to give the state
 
 
@@ -66,7 +68,7 @@ class Fallen(NamedTuple):
 def _check_waters(first, second, what_first, what_second):
     if len(first) != len(second):
         raise ValueError(f"the water tuples differ in length: {len(first)} in {what_first}, {len(second)} in "
-                         f"{what_second}; build the sources for this state, with Sources.zero(state) or a constructor")
+                         f"{what_second}; {_BUILD}")
 
 
 def _need(state, species, process, hint=""):
@@ -99,11 +101,18 @@ def _placed(state, changes):
 def _check_directions(first, second, what_first, what_second):
     if len(first) != len(second):
         raise ValueError(f"the numbers of wind directions differ: {len(first)} in {what_first}, {len(second)} in "
-                         f"{what_second}; build the sources for this state, with Sources.zero(state) or a constructor")
+                         f"{what_second}; {_BUILD}")
+
+
+def _check_is_sources(given):
+    if not isinstance(given, Sources):
+        raise TypeError(f"expected Sources, got {type(given).__name__}. raining_out and falling return a pair, "
+                        "(sources, fallen): give the first")
 
 
 def _shapes(sources):
     """(name, shape) of all fields of ``sources``."""
+    _check_is_sources(sources)
     fields = [("mass", sources.mass), ("energy", sources.energy), ("force_w", sources.force_w),
               *((f"water[{i}]", field) for i, field in enumerate(sources.water)),
               *((f"momentum[{i}]", field) for i, field in enumerate(sources.momentum))]
@@ -152,6 +161,7 @@ def _sum(sources, layers, faces=None):
     """The sum of ``sources``, whose fields must be scalars or have the shapes of :func:`_check_fields`."""
     first = sources[0]
     for one in sources:
+        _check_is_sources(one)
         _check_waters(first.water, one.water, "one source", "another")
         _check_directions(first.momentum, one.momentum, "one source", "another")
         _check_fields(one, layers, faces)
@@ -249,6 +259,7 @@ def _spreads(c, levels, state):
 
 def _per_layer(rate, state, name="rate"):
     """``rate``, a scalar or per layer, on the layers of ``state``."""
+    namespace(rate, state.mass)     # refuses single precision under JAX
     layers = np.shape(state.mass)
     if np.shape(rate) != () and not _spreads(rate, layers[0], state):
         raise ValueError(f"{name} must be a scalar or three-dimensional, {layers} as (nz, ny, nx); got shape "
@@ -421,14 +432,16 @@ def _check_at_ground(state, **given):
     for name, value in given.items():
         if np.shape(value) not in ((), horizontal):
             raise ValueError(f"{name} must be a scalar or have the shape {horizontal} as (ny, nx); got shape "
-                             f"{np.shape(value)}: in a slice, {name}[None, :]")
+                             f"{np.shape(value)}: a value per row is {name}[:, None] + 0 * state.mass[-1]; in a "
+                             f"slice, {name}[None, :]")
 
 
 def from_ground(rate, t_ground, state, config, planet):
     """Vapour from the ground into the lowest layer: at rest, at the ground's temperature ``t_ground`` (K) and height.
 
     ``rate`` (kg/m2/s) and ``t_ground`` are scalars or (ny, nx). It brings mass, water and energy, which the air does
-    not conserve and the ground loses; no momentum.
+    not conserve and the ground loses; no momentum. ``rate`` must not be negative, which is not checked: dew is not at
+    rest, and the air would keep its momentum. For dew use :func:`leaving` in the lowest layer.
     """
     _need(state, 1, "from_ground")
     _check_at_ground(state, rate=rate, t_ground=t_ground)
