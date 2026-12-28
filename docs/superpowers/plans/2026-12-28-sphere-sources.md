@@ -31,6 +31,23 @@
 
 ---
 
+## Corrections from the review of 28 December, before any code
+
+They hold over the text of the tasks. Checks: `review.py` and `noise2.py` in the evidence folder.
+
+1. **Momentum along v of mass that keeps or finds its layer's wind** (Task 3: `raining_out`, `falling`, `leaving`, `from_tendencies`). Momentum on a row edge is per mean area of the two rows, so it is `v_mass(S · area) / v_mass(area) · v`, as in the trial's `raining`, and not `v_mass(S) · v` or the design's short "S_v = S v". With the plain mean mass that leaves with its own wind pushes it: 7 % of |v| S/m in a random state. One helper makes it for all four.
+2. **`add` on the sphere** cannot be the box's: that takes the first array's shape for all fields, and here the momentum along v has one row less. Take the layers' shape from the fields other than `momentum`.
+3. **Scalars.** `Sources` allows a scalar in any field. Spread them to the layers before they meet `area`, whose shape is (rows, 1).
+4. **`force_w`** is refused if it is known and not 0. Under JAX its value is not known, and it is ignored.
+5. **Tracers that a source empties.** With `tracer_positive` and `polar_filter="winds"` rounding can leave them below 0 by 1e-16 of what was there, and `run` would then refuse to go on from that state. As in the box, `tracers.without_rounding` acts at the end of a step, only if there are sources.
+6. **"Bit for bit"** is checked here, by comparing arrays saved from `main` with `==`. The suite cannot do it, since GitHub's machine rounds differently: there the golden fixtures hold to 1e-12 as before, and `sources=None` equals the call without the argument with `==`.
+7. **The gate with 20 % vapour** (Task 5): 30 hPa of dry air and 12 hPa of vapour, about 283 K at the ground. The air weighs only 430 kg/m2, so the lid must lie far below the usual pressure, at 1 hPa or less.
+8. **`run` with 0 steps** does not call `processes`.
+
+**Open, for Joy:** what `from_tendencies` takes dq/dt to mean (design, section 5). Not built before the answer.
+
+---
+
 ### Task 1: One energy rule and one column of rain for both models
 
 **Files:** Modify `climt_fv/dycore/sources.py`; Test `tests/test_dycore_sources.py`

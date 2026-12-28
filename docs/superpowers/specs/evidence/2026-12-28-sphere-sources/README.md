@@ -11,3 +11,10 @@ Prototype behind `../../2026-12-28-sphere-sources-design.md`, for commit c74c912
   JAX against NumPy and a gradient. A few seconds each.
 
 `results/` holds what they printed. The patch computes the sources' heat at every stage, or once with `each_stage=False`.
+
+From the review of the plan, for the same patched copy; output in `results/review.txt`:
+
+- `review.py`: (a) water that `from_tendencies` takes when physics counts dq/dt on a layer of fixed mass; (b) momentum along v per
+  mean area of two rows. Its part (c) rains 300 mm/day everywhere, which convection swamps, so it says nothing.
+- `noise2.py`: rain that alternates from cell to cell. The wave it leaves in u is as large near the equator as near the poles, and it stays
+  the same if the sources do not push the winds: it comes from the uneven heating.
