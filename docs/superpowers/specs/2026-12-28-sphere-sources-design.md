@@ -8,6 +8,10 @@
 On the hydrostatic sphere the layers exchange mass with each other, but none can gain or lose any. When vapour rains out, its layer keeps its mass and dry air takes the place of the vapour. So mass, dry air and energy do not close in a moist run, and the error grows with the share of
 vapour. The box (`climt_fv.dycore`) closes these budgets with `Sources`. This design gives the sphere the same.
 
+**What it is for (Joy, 28 December):** steady states of an atmosphere as it approaches the runaway greenhouse. Pierrehumbert & Ding (2016) ran such cases with exo-FMS, 144 × 96 cells, 40 levels, 3000 days: four steady states whose vapour is 0.6, 21, 70 and 100 % of the mass, reached by taking dry air away at a fixed mean
+insolation of 300 W/m², and one run away from the first after raising it to 450 W/m². They ask how far dry regions let steady states exist beyond the limit of a single column. Runs of that kind also need grey radiation, a wet slab with its own heat budget and convection for vapour-rich air. Those are a design of their own; this one gives them a dycore whose
+budgets close at any vapour share.
+
 - **Goal 1:** evaporation, condensation and rain change the mass of the layers, and mass, water, angular momentum and energy of the air change by exactly what crosses the ground: to rounding in space, for dilute air and for nearly pure vapour.
 - **Goal 2:** physics that returns rates of temperature and humidity, as climt's does, can be turned into sources without a hidden loss.
 - **Not here:** the wiring into climt and its convection schemes (issue 158), a non-hydrostatic sphere (section 7), an ocean below, the noise beside the poles (issue 160).

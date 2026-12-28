@@ -6,6 +6,8 @@
 
 **Architecture:** The box's `Sources` and its energy rule serve both models. A source of mass joins the convergence in `sphere._exchange`, so the exchange between layers takes it up; the heat of the sources is computed at every Runge–Kutta stage. The makers for the sphere live in a new module and share the column part with the box's.
 
+**Use:** steady states approaching the runaway greenhouse (design, section 1). So every test of a budget runs for vapour-rich air too, and no formula may assume that vapour is a small share.
+
 **Tech Stack:** NumPy, optional JAX, pytest.
 
 **Spec:** [`docs/superpowers/specs/2026-12-28-sphere-sources-design.md`](../specs/2026-12-28-sphere-sources-design.md). A trial that passes the numbers below is in `docs/superpowers/specs/evidence/2026-12-28-sphere-sources/` (`sources.patch` for `sphere.py`; makers in `rates.py` and `more.py`). It shows the formulas; it is not the code to merge.
@@ -108,6 +110,6 @@ Rain leaves a layer with its h_condensate + K, its angular momentum per mass and
 
 - [ ] `docs/dycore_sphere.md`: replace the sentence that `Sources` are not connected; add a section with one runnable example (evaporation and rain), what closes and what does not, and that heat is computed at every stage. Run the example.
 - [ ] `AGENTS.md`, "One of each": the rule is `sources.source_rates` for the box and `sources.heat_left` for both; what rain and vapour bring to the sphere is in `climt_fv.dycore.sphere_sources`. Correct the docstring of `sources.py` in the same way.
-- [ ] Gate, marked slow: 32 rows, 10 levels, 2 days, a wet surface, vapour above saturation condensing within 1800 s, rain that falls at once. It runs; mass, water and angular momentum close to 1e-12 relative; vapour never below −1e-13 of its largest; the energy gap is reported and bounded at twice what the first run shows, marked as a bar from this model.
+- [ ] Gate, marked slow, for two states: vapour about 1 % and about 20 % of the mass (the latter with 30 hPa of dry air at the surface, their case P30). 32 rows, 10 levels, 2 days, a wet surface at a fixed temperature, vapour above saturation condensing within 1800 s, rain that falls at once. It runs; the dry air, mass, water and angular momentum close to 1e-12 relative; vapour never below −1e-13 of its largest; the energy gap is reported and bounded at twice what the first run shows, marked as a bar from this model.
 - [ ] Lint, then the full suite with the slow tests on GitHub. Issues for what is set aside: the box's heat at every stage belongs to issue 48; the cyclone case with rain as sources is a new one. Commit.
 - [ ] A review of the whole branch by a fresh reviewer; then a pull request that names issues 155 and 29. **Joy merges, or says who may.**
