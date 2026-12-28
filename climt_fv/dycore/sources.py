@@ -144,11 +144,16 @@ def add(first, *others):
     tracers add none."""
     sources = (first, *others)
     shapes = [shape for one in sources for _, shape in _shapes(one) if len(shape) == 3]
-    layers = shapes[0] if shapes else "of the state"
+    return _sum(sources, shapes[0] if shapes else "of the state")
+
+
+def _sum(sources, layers, faces=None):
+    """The sum of ``sources``, whose fields must be scalars or have the shapes of :func:`_check_fields`."""
+    first = sources[0]
     for one in sources:
         _check_waters(first.water, one.water, "one source", "another")
         _check_directions(first.momentum, one.momentum, "one source", "another")
-        _check_fields(one, layers)
+        _check_fields(one, layers, faces)
     of_tracers = [one.tracers for one in sources if not tracers.none(one.tracers)]
     for one in of_tracers:
         _check_tracers(of_tracers[0], one, "one source", "another")
@@ -263,13 +268,18 @@ def conversion(rate, state, out_of, into):
     Nothing arrives from outside, so mass, momentum and energy are those of the air before. From one condensate to
     another nothing changes but the two.
     """
+    return Sources.zero(state)._replace(water=_converted(rate, state, out_of, into))
+
+
+def _converted(rate, state, out_of, into):
+    """The rate of each water of ``state`` in :func:`conversion`."""
     _need(state, 2, "conversion")
     waters = range(len(state.water))
     if out_of not in waters or into not in waters or out_of == into:
         raise ValueError(f"out_of and into must be two different waters of the state, 0 to {len(state.water) - 1}, got "
                          f"{out_of!r} and {into!r}")
     rate = _per_layer(rate, state)
-    return Sources.zero(state)._replace(water=_placed(state, {out_of: -rate, into: rate}))
+    return _placed(state, {out_of: -rate, into: rate})
 
 
 def condensation(rate, state, into=None):
@@ -345,6 +355,15 @@ def _rain(out, state, config, planet):
     return mass, tuple(momentum), energy, Fallen(out[-1], to_ground, tuple(ground))
 
 
+def _through_bottoms(flux, state):
+    """What crosses the bottom of each layer, of a ``flux`` through the nz + 1 interfaces."""
+    nz, ny, nx = np.shape(state.mass)
+    if not _spreads(flux, nz + 1, state):
+        raise ValueError(f"flux must be three-dimensional, {(nz + 1, ny, nx)} as (nz + 1, ny, nx); got shape "
+                         f"{np.shape(flux)}: a profile is flux[:, None, None]")
+    return flux[1:] + 0 * state.mass
+
+
 def falling(flux, state, config, planet, which=None):
     """(sources, :class:`Fallen`) of condensate falling with ``flux`` (kg/m2/s, positive down) through the nz + 1
     interfaces; the flux at the lid, ``flux[0]``, is 0 and is not read. ``which`` is the place of the condensate in the
@@ -355,11 +374,7 @@ def falling(flux, state, config, planet, which=None):
     """
     _need(state, 2, "falling", ", or use raining_out, which keeps no condensate")
     which = _condensate(state, which, "which")
-    nz, ny, nx = np.shape(state.mass)
-    if not _spreads(flux, nz + 1, state):
-        raise ValueError(f"flux must be three-dimensional, {(nz + 1, ny, nx)} as (nz + 1, ny, nx); got shape "
-                         f"{np.shape(flux)}: a profile is flux[:, None, None]")
-    mass, momentum, energy, fallen = _rain(flux[1:] + 0 * state.mass, state, config, planet)
+    mass, momentum, energy, fallen = _rain(_through_bottoms(flux, state), state, config, planet)
     sources = Sources.zero(state)
     water = _placed(state, {which: mass})
     return sources._replace(mass=mass, water=water, momentum=momentum, energy=energy), fallen
@@ -399,6 +414,15 @@ def leaving(rate, state, config, planet):
                             energy=-rate * (carried + planet.g0 * layer_mean(state.z)))
 
 
+def _check_at_ground(state, **given):
+    """Refuse a value at the ground that is neither a scalar nor one per column of ``state``."""
+    horizontal = np.shape(state.mass)[1:]
+    for name, value in given.items():
+        if np.shape(value) not in ((), horizontal):
+            raise ValueError(f"{name} must be a scalar or have the shape {horizontal} as (ny, nx); got shape "
+                             f"{np.shape(value)}: in a slice, {name}[None, :]")
+
+
 def from_ground(rate, t_ground, state, config, planet):
     """Vapour from the ground into the lowest layer: at rest, at the ground's temperature ``t_ground`` (K) and height.
 
@@ -406,11 +430,7 @@ def from_ground(rate, t_ground, state, config, planet):
     not conserve and the ground loses; no momentum.
     """
     _need(state, 1, "from_ground")
-    horizontal = np.shape(state.mass)[1:]
-    for name, given in (("rate", rate), ("t_ground", t_ground)):
-        if np.shape(given) not in ((), horizontal):
-            raise ValueError(f"{name} must be a scalar or have the shape {horizontal} as (ny, nx); got shape "
-                             f"{np.shape(given)}: in a slice, {name}[None, :]")
+    _check_at_ground(state, rate=rate, t_ground=t_ground)
     xp = namespace(state.mass, state.z, rate, t_ground, *planet)
     rate = rate + 0 * state.mass[-1]
     zero = xp.zeros_like(state.mass[:-1])

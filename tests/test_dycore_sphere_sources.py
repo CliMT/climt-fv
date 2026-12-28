@@ -5,10 +5,15 @@ import numpy as np
 import pytest
 
 from climt_fv import angular_momentum as am
-from climt_fv.dycore import sphere
+from climt_fv.dycore import sources as box_sources
+from climt_fv.dycore import sphere, sphere_sources
+from climt_fv.dycore.config import DycoreConfig, layer_mean
+from climt_fv.dycore.energy import balanced_heights, slopes
 from climt_fv.dycore.sources import Sources
-from climt_fv.dycore.sphere import (SphereColumn, SphereConfig, air, from_winds, max_stable_dt, rows_of, step, tendency,
-                                    winds)
+from climt_fv.dycore.sphere import (SphereColumn, SphereConfig, air, from_winds, kinetic, max_stable_dt, rows_of, step,
+                                    tendency, winds)
+from climt_fv.dycore.state import Column, DycoreState
+from climt_fv.dycore.thermo import balanced_temperature, enthalpies, latent_heat
 from tests.dycore_sphere_helpers import PLANET, energy_rate, random_sources, random_state, with_water
 
 both_filters = pytest.mark.parametrize("polar_filter", ("winds", "fluxes"))
@@ -152,5 +157,194 @@ def test_sources_that_do_not_fit_are_refused(change, message):
     for call in (lambda: tendency(state, config, PLANET, column, sources),
                  lambda: step(state, config, PLANET, column, 1., sources),
                  lambda: max_stable_dt(state, config, PLANET, column, sources=sources)):
+        with pytest.raises(ValueError, match=message):
+            call()
+
+
+# ------------------------------------------------------------------ makers
+
+
+def rain_that_partly_evaporates(state, seed=6):
+    """Condensation in the upper layers and evaporation of less than that below, kg/m2/s."""
+    rate = 1e-4 * np.random.default_rng(seed).random(state.mass.shape)
+    rate[4:] *= -.9
+    return rate
+
+
+def on_the_globe(fallen, config):
+    """(mass, angular momentum, energy, push along v) of ``fallen``, summed over the globe."""
+    area = rows_of(config, PLANET).area + np.zeros(config.shape[1:])
+    along_x, along_v = fallen.momentum
+    return ((fallen.mass * area).sum(), (along_x * area).sum(), (fallen.energy * area).sum(),
+            (along_v * am.v_mass(area)).sum())
+
+
+@pytest.mark.parametrize("how", ("raining_out", "falling"))
+def test_rain_and_what_reaches_the_ground_close(how):
+    config, state, column = random_state(water=2)
+    rate = rain_that_partly_evaporates(state)
+    if how == "raining_out":
+        sources, fallen = sphere_sources.raining_out(rate, state, config, PLANET, column)
+    else:
+        flux = np.concatenate([0 * rate[:1], np.cumsum(rate, axis=0)])
+        sources, fallen = sphere_sources.falling(flux, state, config, PLANET, column)
+    changed = 0 if how == "raining_out" else 1
+    np.testing.assert_allclose(sources.water[changed], sources.mass, rtol=0, atol=0)
+    assert not sources.water[1 - changed].any()
+    got = sphere_sources.brought(sources, config, PLANET)
+    area = rows_of(config, PLANET).area + np.zeros(config.shape)
+    push_v = (sources.momentum[1] * am.v_mass(area)).sum()
+    sizes = [(abs(field) * weight).sum() for field, weight in (
+        (sources.mass, area), (sources.momentum[0], area), (sources.energy, area),
+        (sources.momentum[1], am.v_mass(area)))]
+    for air_gets, ground_gets, size in zip((got.mass, got.angular_momentum, got.energy, push_v),
+                                           on_the_globe(fallen, config), sizes, strict=True):
+        assert size > 0
+        assert abs(air_gets + ground_gets) <= 1e-13 * size
+
+
+def test_rain_takes_the_wind_and_energy_of_the_layer_it_leaves():
+    config, state, column = random_state(water=1)
+    rate = np.zeros(config.shape)
+    rate[2] = 1e-4 * np.random.default_rng(1).random(config.shape[1:])
+    sources, fallen = sphere_sources.raining_out(rate, state, config, PLANET, column)
+    at, K = air(state, PLANET, column), kinetic(state, config, PLANET)
+    energy = -rate[2] * (enthalpies(at.T, PLANET)[2] + K + PLANET.g0 * at.z[1:])[2]
+    np.testing.assert_allclose(sources.energy[2], energy, rtol=1e-13)
+    turning = -am.u_mass(rate)[2] * (state.angular_momentum / am.u_mass(state.mass))[2]
+    np.testing.assert_allclose(sources.momentum[0][2], turning, rtol=1e-12)
+    np.testing.assert_allclose(fallen.mass, rate[2], rtol=1e-15)
+
+
+def test_column_at_rest_is_the_boxes():
+    config, state, column = resting(6, share=.3, T=np.linspace(210, 295, 6)[:, None, None])
+    at = air(state, AT_REST, column)
+    box, box_column = DycoreConfig(config.shape, 1e5, "squares", True), Column(1e4, column.shares)
+    still = 0 * state.mass
+    z = balanced_heights(state.mass, state.entropy, state.water, still[0], AT_REST, box_column)
+    air_box = DycoreState((still, still), state.mass, state.entropy, state.water, z, still)
+    np.testing.assert_allclose(z, at.z, rtol=1e-13)
+    rate = np.array([0, 1, 2, 2, -1, 0])[:, None, None] * 1e-4 + still
+    pairs = [(sphere_sources.raining_out(rate, state, config, AT_REST, column),
+              box_sources.raining_out(rate, air_box, box, AT_REST)),
+             ((sphere_sources.leaving(abs(rate), state, config, AT_REST, column), None),
+              (box_sources.leaving(abs(rate), air_box, box, AT_REST), None)),
+             ((sphere_sources.from_ground(1e-4, 300., state, config, AT_REST, column), None),
+              (box_sources.from_ground(1e-4, 300., air_box, box, AT_REST), None))]
+    for (ours, to_ground), (theirs, box_ground) in pairs:
+        np.testing.assert_allclose(ours.energy, theirs.energy, rtol=1e-12, atol=1e-12 * abs(theirs.energy).max())
+        np.testing.assert_array_equal(ours.mass, theirs.mass)
+        if to_ground is not None:
+            np.testing.assert_allclose(to_ground.energy, box_ground.energy, rtol=1e-12)
+        u, g = 0 * state.mass, sphere.gibbs(at.T, at.p, AT_REST)
+        _, heat = sphere._pushed_and_heated(sphere._fitted(ours, state, config), state, at, u, g, config, AT_REST,
+                                            rows_of(config, AT_REST))
+        wanted = box_sources.source_rates(theirs, air_box, slopes(air_box, box, AT_REST, box_column), box).entropy
+        np.testing.assert_allclose(heat / at.T, wanted, rtol=0, atol=1e-12 * abs(wanted).max())
+
+
+@both_filters
+def test_evaporation_slows_the_lowest_wind(polar_filter):
+    """All layers have the same winds, so that the exchange between them moves none."""
+    config, state, column = random_state(water=1, polar_filter=polar_filter)
+    u, v = (wind[:1] + 0 * wind for wind in winds(state, config, PLANET))
+    state = from_winds(state.mass, u, v, air(state, PLANET, column).T, state.water, config, PLANET, column)
+    rows, rate = rows_of(config, PLANET), 1e-3 * np.random.default_rng(2).random(config.shape[1:])
+    sources = sphere_sources.from_ground(rate, 300., state, config, PLANET, column)
+    still, _ = tendency(state, config, PLANET, column)
+    rates, _ = tendency(state, config, PLANET, column, sources)
+
+    def du(rates):
+        spin = rows.R * (u + PLANET.omega * rows.R)
+        return (rates.angular_momentum - am.u_mass(rates.mass) * spin) / am.u_mass(state.mass) / rows.R
+
+    slowed_u = -u[-1] * am.u_mass(rate) / am.u_mass(state.mass[-1])
+    slowed_v = -v[-1] * am.v_mass(rate * rows.area) / am.v_mass(state.mass[-1] * rows.area)
+    for change, slowed in ((du(rates) - du(still), slowed_u), (rates.v - still.v, slowed_v)):
+        np.testing.assert_allclose(change[-1], slowed, rtol=0, atol=1e-9 * abs(slowed).max())
+        assert abs(change[:-1]).max() <= 1e-9 * abs(slowed).max()
+
+
+@pytest.mark.parametrize("shares", ((.02,), (.9,), (.02, .006), (.6, .18)))
+def test_physics_gets_its_warming_and_its_water(shares):
+    config, state, column = random_state()
+    state, k = with_water(state, config, column, *shares), np.random.default_rng(3)
+    dT, dq = 1e-4 * k.standard_normal(config.shape), [1e-8 * k.standard_normal(config.shape) for _ in shares]
+    sources = sphere_sources.from_tendencies(dT, dq, state, config, PLANET, column)
+    for source, rate in zip(sources.water, dq, strict=True):
+        np.testing.assert_allclose(source, state.mass * rate, rtol=1e-14)
+    np.testing.assert_allclose(sources.mass, sum(sources.water), rtol=1e-14)
+
+    at, u = air(state, PLANET, column), winds(state, config, PLANET)[0]
+    push, heat = sphere._pushed_and_heated(sphere._fitted(sources, state, config), state, at, u,
+                                           sphere.gibbs(at.T, at.p, PLANET), config, PLANET, rows_of(config, PLANET))
+    assert abs(push).max() <= 1e-15
+
+    def temperature(t):
+        return balanced_temperature(state.mass + t * sources.mass, state.entropy + t * heat / at.T,
+                                    tuple(w + t * s for w, s in zip(state.water, sources.water)), at.p, PLANET)
+
+    warming = .5 * (temperature(1.) - temperature(-1.))
+    np.testing.assert_allclose(warming, dT, rtol=0, atol=1e-8 * abs(dT).max())
+
+
+@pytest.mark.parametrize("share", (.02, .9))
+def test_condensation_by_physics_takes_the_energy_of_the_liquid(share):
+    config, state, column = random_state()
+    state = with_water(state, config, column, share)
+    at, taken = air(state, PLANET, column), 1e-4 * np.random.default_rng(3).random(config.shape)
+    cp = (1 - share) * PLANET.cp_dry + share * PLANET.cp_vap
+    dT = latent_heat(at.T, PLANET) * taken / state.mass / cp
+    got = sphere_sources.from_tendencies(dT, (-taken / state.mass,), state, config, PLANET, column)
+    liquid = enthalpies(at.T, PLANET)[2] + PLANET.g0 * layer_mean(at.z) + kinetic(state, config, PLANET)
+    np.testing.assert_allclose(got.energy, -taken * liquid, rtol=0, atol=1e-12 * PLANET.latent_ref * taken.max())
+    gone = sphere_sources.leaving(taken, state, config, PLANET, column)
+    for ours, theirs in zip((got.mass, got.energy, *got.momentum), (gone.mass, gone.energy, *gone.momentum)):
+        np.testing.assert_allclose(ours, theirs, rtol=0, atol=1e-10 * abs(theirs).max())
+
+
+def test_condensation_and_conversion_bring_nothing_from_outside():
+    config, state, column = random_state(water=2)
+    rate = rain_that_partly_evaporates(state)
+    into_drops = sphere_sources.condensation(rate, state)
+    np.testing.assert_array_equal(into_drops.water[0], -rate)
+    np.testing.assert_array_equal(into_drops.water[1], rate)
+    assert not any(np.any(field) for field in (into_drops.mass, into_drops.energy, *into_drops.momentum))
+    back = sphere_sources.conversion(rate, state, 1, 0)
+    assert not any(np.any(field) for field in sphere_sources.add(into_drops, back).water)
+
+
+def test_add_and_brought():
+    config, state, column = random_state(water=1)
+    state, area = traced(state), rows_of(config, PLANET).area
+    first, second = random_sources(state, 1), random_sources(state, 2)
+    both = sphere_sources.add(first, second, sphere_sources.zero(state))
+    np.testing.assert_array_equal(both.momentum[1], first.momentum[1] + second.momentum[1])
+    np.testing.assert_array_equal(both.tracers, first.tracers + second.tracers)
+    got = sphere_sources.brought(both, config, PLANET)
+    np.testing.assert_allclose(got.angular_momentum, ((first.momentum[0] + second.momentum[0]) * area).sum())
+    np.testing.assert_allclose(got.tracers, ((first.tracers + second.tracers) * area).sum((1, 2, 3)))
+    one = sphere_sources.brought(nothing(state)._replace(mass=1.), config, PLANET)
+    np.testing.assert_allclose(one.mass, config.levels * 4 * np.pi * PLANET.radius**2, rtol=.01)
+    alone = nothing(state)._replace(momentum=(0., second.momentum[1]))
+    np.testing.assert_array_equal(sphere_sources.add(alone, first).momentum[1], both.momentum[1])
+    with pytest.raises(ValueError, match=r"momentum\[1\] has shape \(6, 10, 12\)"):
+        sphere_sources.add(first, first._replace(momentum=(0., first.mass)))
+
+
+def test_makers_refuse_what_the_state_lacks():
+    config, dry, column = random_state()
+    _, moist, _ = random_state(water=1)
+    more = config, PLANET, column
+    for call, message in ((lambda: sphere_sources.raining_out(0., dry, *more), "raining_out needs vapour"),
+                          (lambda: sphere_sources.leaving(0., dry, *more), "leaving needs vapour"),
+                          (lambda: sphere_sources.from_ground(0., 300., dry, *more), "from_ground needs vapour"),
+                          (lambda: sphere_sources.falling(0 * dry.mass, moist, *more), "falling needs condensate"),
+                          (lambda: sphere_sources.condensation(0., moist), "condensation needs condensate"),
+                          (lambda: sphere_sources.conversion(0., moist, 0, 1), "conversion needs condensate"),
+                          (lambda: sphere_sources.from_ground(moist.mass, 300., moist, *more), "rate must be a scalar"),
+                          (lambda: sphere_sources.raining_out(moist.mass[0], moist, *more), "three-dimensional"),
+                          (lambda: sphere_sources.from_tendencies(0., (), moist, *more), "dq_dt has 0 entries"),
+                          (lambda: sphere_sources.from_tendencies(dry.mass[0], (0.,), moist, *more), "dT_dt must be")):
         with pytest.raises(ValueError, match=message):
             call()
