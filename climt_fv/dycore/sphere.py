@@ -578,9 +578,10 @@ def max_stable_dt(state, config, planet, column, *, safety=.8, sources=None):
 
 
 def _step(state, t, dt, traced, static):
-    config, forcing = static
+    config, processes, forcing = static
     planet, column = traced
-    new, report = step(state, config, planet, column, dt)
+    sources = None if processes is None else processes(state, t, config, planet, column)
+    new, report = step(state, config, planet, column, dt, sources)
     if forcing is None:
         return new, report
     forced = forcing(new, dt, config, planet, column)
@@ -604,29 +605,32 @@ def _guard(n, dt, wrong):
         return
     if wrong == 1:
         raise FloatingPointError(f"step {n}: a tracer is not finite, but the air is (t = {n * dt:.6g} s); correct "
-                                 "the initial tracers or what the forcing does to them")
+                                 "the initial tracers or what the processes or the forcing do to them")
     if n == 0:
         raise FloatingPointError("step 0: the initial state has a field that is not finite or a layer without mass; "
                                  "correct the state")
     raise FloatingPointError(f"step {n}: a field is no longer finite or a layer has no mass (t = {n * dt:.6g} s). The "
-                             "run became unstable: reduce dt. Wind over a pole shortens the longest step, and so does "
-                             "air that rushes through a thin layer; max_stable_dt of a state shortly before says by "
-                             "how much.")
+                             "run became unstable, or a process took more than there was: reduce dt. Wind over a pole "
+                             "shortens the longest step, and so does air that rushes through a thin layer; "
+                             "max_stable_dt of a state shortly before, with its sources, says by how much.")
 
 
-def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=None, check_every=200, snapshot=None):
+def run(state, config, planet, column, dt, nsteps, *, processes=None, forcing=None, save_every=None, check_every=200,
+        snapshot=None):
     """Advance ``state`` by ``nsteps`` steps of ``dt`` seconds; returns ``climt_fv.driver.RunResult``.
 
-    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. With
-    ``config.tracer_positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state runs a
-    Python loop, a JAX state a jitted scan with ``config`` and ``forcing`` static (compared by identity: a function made
-    anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after steps save_every,
-    2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of the last step.
+    ``processes(state, t, config, planet, column) -> Sources`` gives what arrives in the step that starts at ``t``, as
+    in :func:`step`; None is nothing. ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None
+    is none. With ``config.tracer_positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state
+    runs a Python loop, a JAX state a jitted scan with ``config``, ``processes`` and ``forcing`` static (compared by
+    identity: a function made anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after
+    steps save_every, 2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of
+    the last step.
 
     Raises ValueError before stepping if a shape is not that of ``config``, if the column's shares do not sum to 1 or if
-    ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state, and FloatingPointError("step n: ...") if a
-    check, at step 0 and at least every ``check_every`` steps, finds a field that is not finite or a layer without
-    mass."""
+    ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state and its sources, for which ``processes`` is
+    called once more, and FloatingPointError("step n: ...") if a check, at step 0 and at least every ``check_every``
+    steps, finds a field that is not finite or a layer without mass."""
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config, column)
     state = SphereState(*state)._replace(
@@ -637,12 +641,15 @@ def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=N
     whole = column.shares.sum()
     if not abs(whole - 1) < 1e-6:
         raise ValueError(f"the column's shares must sum to 1, got {_text(whole)}: divide them by their sum")
-    limit = max_stable_dt(state, config, planet, column, safety=1.)
+    first = None if processes is None or nsteps == 0 else processes(state, 0., config, planet, column)
+    limit = max_stable_dt(state, config, planet, column, safety=1., sources=first)
     if dt > limit:
+        given = "" if first is None else ", sources=..."
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, column, "
-                         f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
+                         f"safety=1{given}) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
     return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
-                      static=(config, forcing), save_every=save_every, check_every=check_every, snapshot=snapshot)
+                      static=(config, processes, forcing), save_every=save_every, check_every=check_every,
+                      snapshot=snapshot)
 
 
 # ------------------------------------------------------------------ budgets

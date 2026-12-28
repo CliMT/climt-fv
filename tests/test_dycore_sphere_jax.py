@@ -12,10 +12,11 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv._xp import JaxPrecisionError  # noqa: E402
 from climt_fv.dycore.cases import simple_physics  # noqa: E402
+from climt_fv.dycore import sphere_sources  # noqa: E402
 from climt_fv.dycore.cases import sphere as cases  # noqa: E402
 from climt_fv.dycore.sphere import (  # noqa: E402
     SphereState, air, from_winds, max_stable_dt, run, step, tendency, totals)
-from tests.dycore_sphere_helpers import PLANET, random_state  # noqa: E402
+from tests.dycore_sphere_helpers import PLANET, random_sources, random_state  # noqa: E402
 from tests.helpers import assert_tree_allclose  # noqa: E402
 
 
@@ -151,3 +152,62 @@ def test_float32_is_refused():
     config, state, column = random_state()
     with pytest.raises(JaxPrecisionError):
         tendency(jax.tree.map(lambda q: jnp.asarray(q, dtype=jnp.float32), state), config, PLANET, column)
+
+
+RAIN = 5e-3 * np.array([0, .2, .3, .5, -.2, 0])[:, None, None]
+
+
+def rain_and_evaporation(state, t, config, planet, column):
+    rain, _ = sphere_sources.raining_out(RAIN * (1 + t / 3600), state, config, planet, column)
+    return sphere_sources.add(rain, sphere_sources.from_ground(4e-3, 300., state, config, planet, column))
+
+
+@pytest.mark.parametrize("polar_filter", ["winds", "fluxes"])
+def test_sources_are_numpys(polar_filter):
+    config, state, column = random_state(water=2, polar_filter=polar_filter, limiter="monotone", tracer_positive=True)
+    state = state._replace(tracers=state.mass * np.random.default_rng(4).random((2, *config.shape)))
+    sources, dt = random_sources(state), .4 * max_stable_dt(state, config, PLANET, column)
+
+    def all_of(state, sources, planet, column):
+        rates, report = tendency(state, config, planet, column, sources)
+        new, _ = step(state, config, planet, column, dt, sources)
+        more = config, planet, column
+        made = (sphere_sources.leaving(1e-3, state, *more), sphere_sources.condensation(1e-3, state),
+                sphere_sources.from_tendencies(1e-4, (1e-8, -1e-8), state, *more),
+                rain_and_evaporation(state, 60., *more))
+        return (rates, report.heat, new, max_stable_dt(state, *more, sources=sources),
+                sphere_sources.brought(sources, config, planet), made)
+
+    want = all_of(state, sources, PLANET, column)
+    got = jax.jit(all_of)(_to_jax(state), _to_jax(sources), PLANET, column)
+    assert_tree_allclose(got, want, rtol=0, atol_scale=1e-12)
+
+
+def test_a_run_with_processes_is_numpys():
+    config, planet, column, state = cases.held_suarez(8, 6, planet=cases.PLANET)
+    state = state._replace(water=(.01 * state.mass,))
+    dt = .5 * max_stable_dt(state, config, planet, column)
+    want = run(state, config, planet, column, dt, 5, processes=rain_and_evaporation).state
+    got = run(_to_jax(state), config, planet, column, dt, 5, processes=rain_and_evaporation).state
+    assert_tree_allclose(got, want, rtol=0, atol_scale=1e-12)
+    still = run(state, config, planet, column, dt, 5).state
+    assert abs(want.entropy - still.entropy).max() > 1e-6 * abs(still.entropy).max()
+
+
+def test_the_gradient_of_the_kinetic_energy_to_the_rain_is_that_of_differences():
+    """Over one step: its three stages take the rain through heat and pressure to the winds. More steps compile long."""
+    config, planet, column, state = cases.held_suarez(8, 6, planet=cases.PLANET)
+    state = _to_jax(state._replace(water=(.01 * state.mass,)))
+    dt = .5 * float(max_stable_dt(state, config, planet, column))
+    where = np.random.default_rng(3).random(config.shape[1:])
+
+    @jax.jit
+    def kinetic_energy(factor):
+        sources, _ = sphere_sources.raining_out(factor * RAIN * where, state, config, planet, column)
+        new, _ = step(state, config, planet, column, dt, sources)
+        return totals(new, config, planet, column).kinetic / 1e15
+
+    h = 1e-3
+    difference = (kinetic_energy(1. + h) - kinetic_energy(1. - h)) / (2 * h)
+    assert abs(difference) > 0
+    np.testing.assert_allclose(jax.grad(kinetic_energy)(1.), difference, rtol=1e-5)

@@ -14,7 +14,8 @@ from climt_fv.dycore.sphere import (SphereColumn, SphereConfig, air, from_winds,
                                     tendency, winds)
 from climt_fv.dycore.state import Column, DycoreState
 from climt_fv.dycore.thermo import balanced_temperature, enthalpies, latent_heat
-from tests.dycore_sphere_helpers import PLANET, energy_rate, random_sources, random_state, with_water
+from tests.dycore_sphere_helpers import (PLANET, energy_rate, over_the_poles, random_sources, random_state,
+                                         with_water)
 
 both_filters = pytest.mark.parametrize("polar_filter", ("winds", "fluxes"))
 AT_REST = PLANET._replace(omega=0.)
@@ -314,6 +315,15 @@ def test_condensation_and_conversion_bring_nothing_from_outside():
     assert not any(np.any(field) for field in sphere_sources.add(into_drops, back).water)
 
 
+def test_vapour_from_the_ground_has_the_height_and_temperature_of_the_ground():
+    config, state, column = random_state(water=1)
+    rate, T = 1e-4 * np.random.default_rng(8).random(config.shape[1:]), 290. + column.ground / 1e3
+    got = sphere_sources.from_ground(rate, T, state, config, PLANET, column)
+    assert np.ptp(column.ground) > 1000
+    np.testing.assert_allclose(got.energy[-1], rate * (PLANET.cp_vap * T + PLANET.g0 * column.ground), rtol=1e-13)
+    assert not got.energy[:-1].any()
+
+
 def test_add_and_brought():
     config, state, column = random_state(water=1)
     state, area = traced(state), rows_of(config, PLANET).area
@@ -348,3 +358,122 @@ def test_makers_refuse_what_the_state_lacks():
                           (lambda: sphere_sources.from_tendencies(dry.mass[0], (0.,), moist, *more), "dT_dt must be")):
         with pytest.raises(ValueError, match=message):
             call()
+
+
+# ------------------------------------------------------------------ runs
+
+
+def shower(mm_per_day, vapour=.01, **options):
+    """(config, planet, column, state, processes): air that turns as a solid over the poles, on a planet that does not
+    turn; rain with this peak from the middle layers, half of it evaporating from the ground."""
+    config, planet, column, state = over_the_poles(16, 20., levels=8, **options)
+    state = from_winds(state.mass, *winds(state, config, planet), air(state, planet, column).T,
+                       (vapour * state.mass,), config, planet, column)
+    lat, lon = config.latitudes[:, None], config.longitudes[None]
+    where = np.exp(-(lat / .4)**2 - (np.angle(np.exp(1j * (lon - 2))) / .6)**2)
+    profile = np.array([0, 0, .2, .3, .3, .2, 0, 0])[:, None, None]
+    rate = mm_per_day / 86400
+
+    def processes(state, t, config, planet, column):
+        rain, _ = sphere_sources.raining_out(rate * profile * where, state, config, planet, column)
+        more = config, planet, column
+        return sphere_sources.add(rain, sphere_sources.from_ground(.5 * rate * where, 300., state, *more))
+
+    return config, planet, column, state, processes
+
+
+def an_hour(case, dt, *, told=lambda sources: sources):
+    """(gap of the energy, W/m2, relative gaps of mass, water and angular momentum) after an hour of ``case``: change
+    of the globe's totals less what its processes brought. ``told`` changes what the dycore gets of them."""
+    config, planet, column, state, processes = case
+    at_time = {}            # by time, since ``run`` asks once more for its check of dt
+
+    def noted(state, t, *more):
+        sources = processes(state, t, *more)
+        at_time[t] = sphere_sources.brought(sources, config, planet)
+        return told(sources)
+
+    end = sphere.run(state, config, planet, column, dt, round(3600 / dt), processes=noted).state
+    gained = at_time.values()
+    before, after = (sphere.totals(one, config, planet, column) for one in (state, end))
+    globe = (rows_of(config, planet).area * np.ones(config.shape[1:])).sum()
+    energy = after.kinetic + after.rest - before.kinetic - before.rest - dt * sum(one.energy for one in gained)
+    # the solid turning about an axis in the equator has no angular momentum about the pole: scale it by its size
+    scale = before.mass * planet.radius * 20.
+    return energy / globe / 3600, (
+        abs(after.mass - before.mass - dt * sum(one.mass for one in gained)) / before.mass,
+        abs(after.water[0] - before.water[0] - dt * sum(one.water[0] for one in gained)) / before.water[0],
+        abs(after.wind - before.wind - dt * sum(one.angular_momentum for one in gained)) / scale)
+
+
+@both_filters
+def test_an_hour_of_rain_closes(polar_filter, monkeypatch):
+    dry, wet = shower(0., polar_filter=polar_filter), shower(500., polar_filter=polar_filter)
+    gaps = []
+    for dt in (600., 300.):
+        gap, others = an_hour(wet, dt)
+        gaps.append(abs(gap - an_hour(dry, dt)[0]))
+        assert max(others) <= 1e-13
+    print(f"{polar_filter}: energy gap by the rain {gaps[0]:.2e} and {gaps[1]:.2e} W/m2 at 600 and 300 s")
+    assert gaps[0] < 1e-3 and gaps[0] > 3 * gaps[1]
+
+    # what it would show if the energy of the sources were left out, or if the rate of entropy, heat / T, were that of
+    # the first stage for the whole step
+    assert abs(an_hour(wet, 600., told=lambda s: s._replace(energy=0 * s.energy))[0]) > 10
+    rule, kept = sphere._pushed_and_heated, []
+
+    def of_the_first_stage(sources, state, at, *more):
+        push, heat = rule(sources, state, at, *more)
+        kept.append(heat / at.T)
+        return push, kept[(len(kept) - 1) // 3 * 3] * at.T
+
+    monkeypatch.setattr(sphere, "_pushed_and_heated", of_the_first_stage)
+    assert abs(an_hour(wet, 600.)[0]) > .5
+
+
+def test_a_run_refuses_a_step_too_long_for_the_first_sources():
+    config, state, column = resting(10)
+    taken = np.zeros(config.shape)
+    taken[3] = -10.
+
+    def processes(state, t, config, planet, column):
+        return nothing(state)._replace(mass=taken)
+
+    dt = .5 * max_stable_dt(state, config, AT_REST, column)
+    sphere.run(state, config, AT_REST, column, dt, 1)
+    with pytest.raises(ValueError, match=r"max_stable_dt\(state, config, planet, column, safety=1, sources=\.\.\.\)"):
+        sphere.run(state, config, AT_REST, column, dt, 1, processes=processes)
+
+
+def test_a_process_that_takes_more_than_a_layer_has_is_named():
+    config, state, column = resting(4)
+
+    def processes(state, t, config, planet, column):
+        return nothing(state)._replace(mass=-(t > 0) * 2 * state.mass / 60.)
+
+    with pytest.raises(FloatingPointError, match="step 3: .*process"):
+        sphere.run(state, config, AT_REST, column, 60., 5, processes=processes, check_every=3)
+
+
+def test_processes_act_in_the_step_and_the_forcing_after_it():
+    config, planet, column, state, processes = shower(100.)
+    calls = []
+
+    def noted(state, t, *more):
+        calls.append(t)
+        return processes(state, t, *more)
+
+    def forcing(state, dt, config, planet, column):
+        return state._replace(v=state.v * (1 - dt / 86400))
+
+    got = sphere.run(state, config, planet, column, 300., 1, processes=noted, forcing=forcing).state
+    sources = processes(state, 0., config, planet, column)
+    want = forcing(step(state, config, planet, column, 300., sources)[0], 300., config, planet, column)
+    for a, b in zip(arrays(got), arrays(want), strict=True):
+        np.testing.assert_array_equal(a, b)
+    assert set(calls) == {0.}
+    calls.clear()
+    sphere.run(state, config, planet, column, 300., 0, processes=noted)
+    assert not calls
+    sphere.run(state, config, planet, column, 300., 3, processes=noted)
+    assert calls[-3:] == [0., 300., 600.]
