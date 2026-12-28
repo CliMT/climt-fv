@@ -147,13 +147,13 @@ From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" mark
 | the same | 64 | 0.46, 1.94 | 0.55, 2.2 † | library |
 | the same | 180 | 0.11, 0.48 | 0.11, 0.53 (CAM-FV at 1°, from its own references) | library |
 | the same, energy over 10 days | 64, 180 | −5×10⁻⁷, −8×10⁻⁸ W/m² | 0.01 | library |
-| Held and Suarez, 20 levels, mean of days 120 to 240: jets, against the core's 46° S and 43° N | 64 | 44° S, 44° N | 3° | prototype |
-| the same, rms of the zonal-mean wind by mass | 64 | 1.8 m/s | 3 † | prototype |
+| Held and Suarez, 20 levels, mean of days 120 to 240: jets, against the core's 46° S and 43° N | 64 | 44° S, 44° N | 3° | library |
+| the same, rms of the zonal-mean wind by mass | 64 | 2.0 m/s | 3 † | library |
 | Cyclone with simple physics, 2 days: lowest vapour | 64 | 10⁻⁸ g/kg | ≥ 0 | library |
 
 The core is climt's spectral GFS core, one run each and not shown to be converged. The wave is late and too weak at 32 to 64 rows, and both errors shrink as the grid gets finer: on day 9 it is about 5° of longitude behind the core at 64 rows and 1° at 180, where the lowest pressure is 941.7 hPa against the core's 942.5 on the same grid.
 The run at 180 rows is not among the tests ([script and output](superpowers/specs/evidence/2026-12-27-waiting-simulations/)). Its bar was read off a figure to about 15 %, so the 0.106 hPa of day 7 is level with CAM-FV and not better. CAM-FV's references differ among themselves by 0.12 and 0.41 hPa, as much as is left here. The cyclone tests the code and not the storm: at 2.8° the vortex is as wide as a cell.
-The climate gate takes hours and runs only with `CLIMT_FV_LONG_RUNS=1`.
+The climate gate takes hours and runs only with `CLIMT_FV_LONG_RUNS=1`. The southern jet passes it narrowly: it is 2.8° from the core's, which is one row. The run was made in pieces of 10 days, because storms over a pole shorten the longest step: from day 60 on it was what `max_stable_dt` gives at the start of each piece, 195 to 282 s.
 
 ## Limits
 
