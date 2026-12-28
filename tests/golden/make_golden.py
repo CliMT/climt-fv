@@ -255,7 +255,8 @@ def benard_box():
         given, column, state = start(kind, shape, params=params, surface=surface, hydrostatic=hydrostatic, wind=5.,
                                      rain=2e-3, humidity=1.)
         lattice = "squares" if lattice == "slice" else lattice
-        grid = DycoreConfig(shape, 1000., lattice=lattice, hydrostatic=hydrostatic, limiter=None, n_acoustic=n_acoustic)
+        grid = DycoreConfig(shape, 1000., lattice=lattice, hydrostatic=hydrostatic, limiter=None, n_acoustic=n_acoustic,
+                            sound_damping=0.)
         config = box.BoxConfig(grid, kind=kind, surface=surface, entropy=entropy, cloud=given.cloud)
         if lattice == "hexagons":
             state = state._replace(air=state.air._replace(wind=(*state.air.wind, -state.air.wind[0])))

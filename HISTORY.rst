@@ -16,8 +16,6 @@ Unreleased
   refused before because runs blew up (issue 113). Conduction and viscosity are
   then evaluated at every stage of a step, and the ledger has the heat of the
   last stage. Without ``n_acoustic`` all results stay as they were.
-  Take ``max_stable_dt(..., safety=.5)``: with the default sound grows in wind
-  that changes with height (issue 136).
 * **Added** — ``climt_fv.dycore.step_with_forces`` and ``dycore.Forces``: a step
   with momentum, energy and a force on w that are evaluated at every
   Runge-Kutta stage, for damping too strong to be held over a step with

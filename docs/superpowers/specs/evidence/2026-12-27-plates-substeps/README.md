@@ -138,6 +138,10 @@ gives.
 
 ## In sheared wind (issue 136)
 
+*This section is from before `DycoreConfig.sound_damping`. With its default, 0.05, none of this sound grows and the step of
+`max_stable_dt` can be used as it is: see [the end of the section](#with-the-damping-of-sound). With `sound_damping=0` all of
+it still holds.*
+
 **Take `max_stable_dt(..., safety=.5)`. The default, 0.8, is not safe.** Sub-steps make sound grow in wind that changes with
 height, whatever acts on the air (issue 136), and convection between plates makes such wind itself. Conduction and viscosity
 damp this sound but do not stop it.
@@ -192,7 +196,35 @@ their limit, by
 
 The first column is measured, the others follow from it.
 
-*Rerunning the scripts.* `plates.py` has its own step, so they still run; but `runs.py check` compares held sources with
+### With the damping of sound
+
+The same scripts with `sound_damping=0.05` (`output/damped/`).
+
+*Waves.* Growth of the fastest-growing sound, ln per step, the largest at eleven shares of the limit from 0.5 to 0.8:
+
+| | U | no damping | 0.05 |
+|---|---|---|---|
+| slice, 24 levels, Ra 10⁶ | 20 m/s | +0.009 | −0.018 |
+| the same | 45 m/s | +0.031 | −0.020 |
+| the same, Ra 10⁷ | 30 m/s | +0.023 | −0.017 |
+| squares, 8 levels, Ra 10⁶ | 20 m/s | +0.003 | −0.017 |
+| the same | 40 m/s | +0.024 | −0.017 |
+| hexagons, 8 levels, Ra 10⁶ | 40 m/s | +0.039 | −0.015 |
+
+*Whole runs* of 2400 s at Ra 10⁶ and contrast 0.1, 6 with other noise at each step. The part of w that changes sign with every
+step, at most:
+
+| share of the limit | scheme | no damping | 0.05 |
+|---|---|---|---|
+| 0.74 | `upwind5` | 2 to 4 m/s | 0.004 m/s |
+| 0.77 | `upwind5` | 0.004 | 0.004 |
+| 0.91 | `upwind5` | 5 to 23, one run failed | 0.006 |
+| 0.91 | `centred2` | 2 to 4 | 0.004 |
+
+The single run that failed after 1753 s at 0.80 (`sheared.py runs`, `upwind5`) now holds to the end, and so do those at 0.3 to
+0.95. What is left is the flow's own change from step to step, as in the undamped runs that hold.
+
+*Rerunning the scripts.* They take the package's `sound_damping`; for the numbers without damping set it to 0. `plates.py` has its own step, so they still run; but `runs.py check` compares held sources with
 `box.step`, and with 4 sub-steps the two now differ, as they should.
 
 ## Files
