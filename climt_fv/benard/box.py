@@ -24,8 +24,9 @@ from climt_fv import tracers as passive
 from climt_fv._xp import tree_map
 from climt_fv.benard.entropy import Entropy, _from_sources, _zeros
 from climt_fv.benard.entropy import total as total_entropy
-from climt_fv.benard.physics import (_KINDS, _SURFACES, Cloud, Slab, _balanced, _check_cloud, _check_waters,
-                                     _excess_decay, _fall_rate, air_planet, between_plates, in_air, physics, saturated)
+from climt_fv.benard.physics import (_KINDS, _SURFACES, _WIND_AT_PLATES, Cloud, Slab, _balanced, _check_cloud,
+                                     _check_waters, _excess_decay, _fall_rate, air_planet, between_plates, in_air,
+                                     physics, saturated)
 from climt_fv.dycore import DycoreConfig, DycoreState, namespace
 
 # Rate x dt of the fastest mode of conduction or viscosity must not exceed this: the limit where they are held over a
@@ -48,6 +49,10 @@ class BoxConfig:
     ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how rain evaporates and falls, and in "cloudy" air how it
     forms and how much vapour condenses; "full" and "cloudy" need it, the others take None. Parameters of its own go
     into ``BoxParams.cloud``. ``benard.earth_rain`` has the one of the cases with "full" air.
+
+    ``imposed_wind`` holds the horizontal mean wind of every layer near the profile ``BoxParams.mean_wind``, which it
+    takes up within ``BoxParams.tau_wind``: a force from outside, whose work the ledger has. Without it convection
+    makes a mean wind of its own, in two dimensions of tens of m/s after weeks. Not with "plates".
     """
 
     dycore: DycoreConfig
@@ -55,6 +60,7 @@ class BoxConfig:
     surface: str = "slab"
     entropy: bool = False
     cloud: Cloud | None = None
+    imposed_wind: bool = False
 
     def __post_init__(self):
         if self.kind not in _KINDS:
@@ -69,6 +75,10 @@ class BoxConfig:
             raise ValueError('entropy=True is not for kind="dilute", whose entropy budget is not closed; use "dry" or '
                              '"full" or "cloudy", or entropy=False')
         _check_cloud(self.kind, self.cloud)
+        if not isinstance(self.imposed_wind, (bool, np.bool_)):
+            raise ValueError(f"imposed_wind must be True or False, got {self.imposed_wind!r}")
+        if self.imposed_wind and self.surface == "plates":
+            raise ValueError(_WIND_AT_PLATES)
 
 
 class Ledger(NamedTuple):
@@ -79,6 +89,7 @@ class Ledger(NamedTuple):
     rain: Any               # kg/m2, into the ground
     evaporation: Any        # kg/m2
     returned: Any           # J/m2, the heat ``dycore.step`` returns, already in the air's energy
+    work: Any               # J/m2, of the force that holds the mean wind, with ``BoxConfig.imposed_wind``
     entropy: Any            # () or, with entropy=True, an Entropy, J/m2/K
 
 
@@ -92,7 +103,7 @@ class BoxState(NamedTuple):
 
 def zero_ledger(config):
     """The :class:`Ledger` of a run of ``config`` that has not started: all zeros."""
-    return Ledger(0., 0., 0., 0., 0., _zeros(config.kind) if config.entropy else ())
+    return Ledger(0., 0., 0., 0., 0., 0., _zeros(config) if config.entropy else ())
 
 
 def _check_ledger(entropy, config):
@@ -136,7 +147,7 @@ def _check_params(config, params):
     air, plates = _KINDS[config.kind], config.surface == "plates"
     where = ' with surface="plates"' if plates else ""
     positive = [*(("viscosity", "prandtl", "t_lid") if plates else ()), *(("e_ref",) if air.waters else ()),
-                *(("slab_heat",) if config.surface == "slab" else ())]
+                *(("slab_heat",) if config.surface == "slab" else ()), *(("tau_wind",) if config.imposed_wind else ())]
     times = ["tau_rad", *(("tau",) if air.lags else ())]        # without end, the process is only absent
     for name in positive + times + ([] if plates else ["exchange"]):
         value = getattr(params, name)
@@ -148,6 +159,11 @@ def _check_params(config, params):
             finite = "" if name in times else " and finite"
             raise ValueError(f"{name} must be {'>=' if name == 'exchange' else '>'} 0{finite}{where}, got "
                              f"{_number(value)}")
+    if config.imposed_wind:
+        shapes, layers = [np.shape(profile) for profile in params.mean_wind], config.dycore.shape[:1]
+        if shapes != [layers] * len(config.dycore.geometry.shifts):
+            raise ValueError(f"mean_wind must hold {len(config.dycore.geometry.shifts)} profile(s) of shape {layers}, "
+                             f"one per direction of the lattice, with imposed_wind=True; got the shapes {shapes}")
 
 
 def _to_saturation(state, config, params, column):
@@ -174,7 +190,8 @@ def step(state, config, params, column, dt):
     if config.surface == "plates" and config.dycore.n_acoustic is not None:
         new, returned, air, out, ground = _step_between_plates(air, config, params, column, dt)
     else:
-        out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
+        out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud,
+                              config.imposed_wind)
         new, returned = dycore.step(air, config.dycore, planet, column, dt, dycore.sources.add(*out.values()))
     entropy = state.ledger.entropy
     if config.entropy:
@@ -183,7 +200,8 @@ def step(state, config, params, column, dt):
     xp = namespace(air.mass, air.entropy, *ground)
     slab = Slab(state.slab.energy + dt * ground.energy, state.slab.water + dt * ground.water)
     brought = (xp.mean(xp.sum(out["radiation"].energy, axis=0)), xp.mean(ground.lid_heat), xp.mean(ground.rain),
-               xp.mean(ground.evaporation), returned)
+               xp.mean(ground.evaporation), returned,
+               xp.mean(xp.sum(out["imposed wind"].energy, axis=0)) if config.imposed_wind else 0.)
     ledger = Ledger(*(total + dt * rate for total, rate in zip(state.ledger[:-1], brought)), entropy)
     return _to_saturation(BoxState(new, slab, ledger), config, params, column)
 
@@ -218,6 +236,8 @@ def _limits(air, config, params, column):
         rate = _fall_rate(air, config.kind, config.cloud, params)
         xp = namespace(rate)                # ``params.cloud`` may be traced where all else is NumPy
         limits["depth over fall speed of the rain"] = xp.where(rate > 0, 1 / xp.where(rate > 0, rate, 1.), np.inf)
+    if config.imposed_wind:
+        limits["tau_wind, the time in which the mean wind goes to its profile"] = params.tau_wind
     if config.surface == "plates":
         depth = air.z[:-1] - air.z[1:]
         nu = params.viscosity / xp.min(air.mass / depth)
@@ -241,6 +261,7 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
       It is several times shorter than ``tau``, because condensation warms the air and so raises saturation: about
       tau/4 in hydrostatic and tau/5 in other air at 298 K. Longer steps condense too much;
     - with rain that falls ("full", "cloudy"), the time it takes to fall through a layer;
+    - with ``imposed_wind``, ``tau_wind``;
     - between plates, 2 / (4 nu max(1, c/prandtl) (sum 1/dx2 + 1/dz2)) of conduction and viscosity, nu the largest
       ``viscosity`` over density and c = cp/cv of dry air without hydrostatic balance, 1 with it.
 
@@ -253,7 +274,8 @@ def max_stable_dt(state, config, params, column, *, safety=0.8):
 
     Raises ValueError unless the parameters in use are in their range: finite and > 0 ``viscosity``, ``prandtl`` and
     ``t_lid`` between plates, ``slab_heat`` with a slab and ``e_ref`` with water; > 0 ``tau_rad`` and, where it is used,
-    ``tau``; finite and >= 0 ``exchange``, but between plates.
+    ``tau``; finite and >= 0 ``exchange``, but between plates; and with ``imposed_wind`` finite and > 0 ``tau_wind`` and
+    one profile ``mean_wind`` of nz values per direction of the lattice.
     """
     _check(state, config)
     _check_params(config, params)
@@ -356,9 +378,9 @@ def budget(before, after, config, params, column, time):
     """What is not accounted for between two states of a run, ``time`` seconds apart: {"energy": W/m2, "mass": kg/m2,
     "water": kg/m2}, box means of air and slab; with ``config.entropy`` also "entropy": W/m2/K.
 
-    ``energy`` is the change of the energy of air and slab less the radiation and lid heat of the ledger, over ``time``:
-    the error of the time step and, with acoustic sub-steps, what their off-centring removes. A dilute vapour counts
-    ``latent_ref`` per kg of it in the energy, and dilute water has no weight, so none in ``mass``. ``mass`` and
+    ``energy`` is the change of the energy of air and slab less the radiation, lid heat and work of the ledger, over
+    ``time``: the error of the time step and, with acoustic sub-steps, what their off-centring removes. A dilute vapour
+    counts ``latent_ref`` per kg of it in the energy, and dilute water has no weight, so none in ``mass``. ``mass`` and
     ``water`` are round-off. ``entropy`` is the change of the entropy of the air (``entropy.total``) less all exchange
     and production in the ledger, over ``time``: the error of the time step. The production is the change less the
     exchange, so a wrong exchange cancels: a small ``entropy`` checks the time integration and that no process is
@@ -381,7 +403,8 @@ def budget(before, after, config, params, column, time):
 
     energy, mass, water = (b - a for a, b in zip(held(before), held(after)))
     supplied = (after.ledger.radiation - before.ledger.radiation
-                + after.ledger.lid_heat - before.ledger.lid_heat)
+                + after.ledger.lid_heat - before.ledger.lid_heat
+                + after.ledger.work - before.ledger.work)
     gaps = {"energy": (energy - supplied) / time, "mass": mass, "water": water}
     if config.entropy:
         booked = sum(end[name] - start[name]

@@ -19,6 +19,7 @@ from climt_fv import dycore
 from climt_fv.dycore import Planet, Sources, ahead, behind, namespace
 
 _SURFACES = ("slab", "fixed", "plates")
+_WIND_AT_PLATES = 'imposed_wind=True is not for surface="plates", which hold the wind themselves; use "slab" or "fixed"'
 
 
 class _Kind(NamedTuple):
@@ -90,6 +91,8 @@ class BoxParams(NamedTuple):
     prandtl: Any = 1.       # Prandtl number
     t_lid: Any = 0.         # temperature of the lid, K
     cloud: Any = ()         # what the functions of ``BoxConfig.cloud`` need beyond the above, a pytree
+    mean_wind: Any = ()     # with ``BoxConfig.imposed_wind``: per lattice direction the profile (nz,), m/s
+    tau_wind: Any = 3600.   # the time in which the mean wind goes to it, s
 
 
 class Slab(NamedTuple):
@@ -427,7 +430,22 @@ def _evaporation(rate, T_s, air, T, config, planet):
     return dycore.sources.add(up, down)
 
 
-def physics(air, slab, dt, kind, surface, config, params, cloud=None):
+def _imposed_wind(air, config, params):
+    """The Sources of a force that takes the horizontal mean wind of each layer, by mass, to ``params.mean_wind`` within
+    ``params.tau_wind``. All faces of a layer get the same acceleration, so departures from the mean are left alone. The
+    energy is the work on the winds: the force comes from outside and heats nothing."""
+    xp = namespace(air.mass, *air.wind, *params.mean_wind, params.tau_wind)
+    forces = []
+    for u, profile, shift in zip(air.wind, params.mean_wind, config.geometry.shifts, strict=True):
+        mass = dycore.config.face_mean(air.mass, shift)
+        mean = xp.sum(mass * u, axis=(1, 2)) / xp.sum(mass, axis=(1, 2))
+        forces.append(mass * ((profile - mean) / params.tau_wind)[:, None, None])
+    none = Sources.zero(air)
+    work = dycore.sources.work_on_winds(air, forces, none.force_w, config)
+    return none._replace(momentum=tuple(forces), energy=work)
+
+
+def physics(air, slab, dt, kind, surface, config, params, cloud=None, imposed_wind=False):
     """({process: Sources}, :class:`Ground`) of the processes in the air and at the ground; ``config`` is a
     ``DycoreConfig`` and ``cloud`` that of ``in_air``. In a hydrostatic run the caller has balanced ``air.z``.
 
@@ -438,11 +456,16 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     "fixed" ``lid_heat`` is 0 and ``viscosity`` is not used. The ground books what crosses it whatever ``surface`` is;
     the momentum it takes is not booked. Dew, evaporation below 0, takes the wind, temperature and kinetic energy of the
     lowest layer along.
+
+    With ``imposed_wind`` also "imposed wind", a force from outside that holds the horizontal mean wind at the profile
+    ``params.mean_wind``; its energy is its work. Not with "plates".
     """
     if surface not in _SURFACES:
         raise ValueError(f"surface must be one of {_SURFACES}, got {surface!r}")
     if surface == "plates" and _KINDS[kind].waters:
         raise ValueError(f'surface="plates" is for dry air only, got kind={kind!r}; use "slab" or "fixed"')
+    if surface == "plates" and imposed_wind:
+        raise ValueError(_WIND_AT_PLATES)
     _check_cloud(kind, cloud)
     xp = namespace(air.mass, air.entropy, *air.water, air.z, *slab, dt, *params, *params.planet)
     planet = air_planet(kind, params.planet)
@@ -464,6 +487,8 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     none = Sources.zero(air)
     out["sensible heat"] = none._replace(energy=lowest(heat))
     out["friction"] = none._replace(momentum=dycore.sources.with_local_wind(lowest(-exchange), air, config))
+    if imposed_wind:
+        out["imposed wind"] = _imposed_wind(air, config, params)
     if not _KINDS[kind].waters:
         return out, Ground(-heat, zero, zero, zero, zero)
 

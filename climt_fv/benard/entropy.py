@@ -40,13 +40,13 @@ class Entropy(NamedTuple):
     production: Any     # produced; with "scheme: returned heat" and "scheme: mixing"
 
 
-def _zeros(kind):
-    """The :class:`Entropy` of nothing for air of ``kind``, which is not dilute."""
-    air = _KINDS[kind]
+def _zeros(config):
+    """The :class:`Entropy` of nothing for a run of the ``BoxConfig`` ``config``, whose air is not dilute."""
+    air = _KINDS[config.kind]
     names = ("radiation", *(("condensation",) if air.waters else ()),
              *(("cloud to rain",) if air.clouds else ()),
              *(("rain evaporating", "falling rain") if air.rains else ()), "sensible heat", "friction",
-             *(("evaporation",) if air.waters else ()))
+             *(("imposed wind",) if config.imposed_wind else ()), *(("evaporation",) if air.waters else ()))
     return Entropy({name: 0. for name in names}, {name: 0. for name in (*names, *_SCHEME)})
 
 
@@ -154,5 +154,6 @@ def terms(state, config, params, column, dt):
         raise ValueError(_DILUTE)
     _check_waters(state.air, config.kind)
     air = _balanced(state.air, config.dycore, params.planet, column)
-    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud)
+    out, ground = physics(air, state.slab, dt, config.kind, config.surface, config.dycore, params, config.cloud,
+                          config.imposed_wind)
     return _from_sources(air, state.slab, out, ground, config, params, column)

@@ -169,7 +169,8 @@ def test_other_arguments_do_not_go_on_from_a_state(script, tmp_path):
                         ("block", arguments(tmp_path, 2, "dry", block=30.)),
                         ("water_limiter", arguments(tmp_path, 2, "dry", "--water-limiter", "monotone")),
                         ("n_acoustic", arguments(tmp_path, 2, "dry", "--non-hydrostatic", "--n-acoustic", "4")),
-                        ("longest_step", arguments(tmp_path, 2, "dry", "--longest-step", "4"))):
+                        ("longest_step", arguments(tmp_path, 2, "dry", "--longest-step", "4")),
+                        ("imposed_wind", arguments(tmp_path, 2, "dry", "--imposed-wind"))):
         with pytest.raises(SystemExit) as stop:
             script.main(other)
         assert isinstance(stop.value.code, str) and f"{name} " in stop.value.code, stop.value.code
@@ -198,10 +199,21 @@ def test_a_state_from_before_the_options_of_the_scheme_goes_on(script, tmp_path)
     script.main(arguments(tmp_path, 1, "dry"))
     old = saved(tmp_path)
     made_with = json.loads(str(old["arguments"]))
-    for name in ("water_limiter", "n_acoustic", "longest_step"):
+    for name in ("water_limiter", "n_acoustic", "longest_step", "imposed_wind"):
         assert made_with.pop(name) is None
+    assert old.pop(".ledger.work") == 0.
     np.savez(tmp_path / "state.npz", **{**old, "arguments": json.dumps(made_with)})
     script.main(arguments(tmp_path, 2, "dry"))
+    assert [line["block"] for line in lines(tmp_path)] == [1, 2]
+
+
+def test_a_run_with_the_mean_wind_of_the_paper(script, tmp_path):
+    script.main(arguments(tmp_path, 1, "dry", "--imposed-wind"))
+    line, = lines(tmp_path)
+    assert len(line["mean_wind"]) == 8 and line["mean_wind"][0] == pytest.approx(5., abs=.01)
+    assert line["energy_change"] == pytest.approx(line["radiation"] + line["imposed_work"] + line["energy_gap"])
+    assert line["imposed_work"] != 0. and abs(line["production"]["imposed wind"]) < 1e-18
+    script.main(arguments(tmp_path, 2, "dry", "--imposed-wind"))
     assert [line["block"] for line in lines(tmp_path)] == [1, 2]
 
 
