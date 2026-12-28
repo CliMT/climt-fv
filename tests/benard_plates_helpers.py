@@ -21,7 +21,7 @@ def layer(ra, lattice="slice", cells=8, n_acoustic=4, contrast=.1, **options):
     slab = lattice == "slice"
     grid = DycoreConfig((cells, 1 if slab else cells, cells), config.dycore.spacing,
                         lattice="squares" if slab else lattice, scalar_scheme="centred2", momentum_scheme="centred2",
-                        n_acoustic=n_acoustic, **options)
+                        limiter=None, n_acoustic=n_acoustic, **options)
     config = replace(config, dycore=grid)
     if not slab:
         wide = tree_map(lambda a: np.repeat(a, cells, axis=-2), (state.air._replace(wind=()), state.slab))

@@ -149,7 +149,7 @@ def package(lattice, ra, contrast, cells, width, wind):
     config, params, column, state = P.thin_layer(float(ra), float(contrast), nz, n_acoustic=4, scheme="centred2")
     config = replace(config, dycore=DycoreConfig(
         (nz, ny, nx), config.dycore.spacing, lattice="squares" if ny == 1 else lattice, scalar_scheme="centred2",
-        momentum_scheme="centred2", n_acoustic=4))
+        momentum_scheme="centred2", limiter=None, n_acoustic=4))
     flat = P.tree_map(lambda a: np.broadcast_to(np.mean(a, axis=(-2, -1), keepdims=True), (*a.shape[:-2], ny, nx)) + 0,
                       (state.air._replace(wind=()), state.slab))
     u = np.linspace(wind, -wind, nz)[:, None, None] + 0 * flat[0].mass

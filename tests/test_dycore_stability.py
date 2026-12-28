@@ -47,7 +47,7 @@ def growth(layers, hydrostatic, rates_of, columns=8, p_top=None, split=1, split_
     p = np.concatenate([p[:-1], p[-2] * (p[-1] / p[-2])**(np.arange(1, split + 1) / split)])
     p = np.concatenate([p[0] + (p[1] - p[0]) * np.arange(split_top) / split_top, p[1:]])
     nz = p.size - 1
-    config = DycoreConfig((nz, 1, columns), spacing, "squares", hydrostatic, "centred2", "centred2")
+    config = DycoreConfig((nz, 1, columns), spacing, "squares", hydrostatic, "centred2", "centred2", limiter=None)
     column = Column(p_top, (np.diff(p) / (P_GROUND - p_top))[:, None, None])
     mass = np.diff(p)[:, None, None] / PLANET.g0 * np.ones(config.shape)
     entropy = mass * sigma(288., (.5 * (p[1:] + p[:-1]))[:, None, None], mass, (), PLANET)
