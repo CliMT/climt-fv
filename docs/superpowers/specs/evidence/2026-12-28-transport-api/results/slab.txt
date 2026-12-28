@@ -1,0 +1,28 @@
+
+moist air uniform in q, 30 levels: false rain in 1/1000 mm, mean over tops (largest); slab 400, 800, 1600 m, deep
+upwind3   monotone           1.13 (   8.94)     1.13 (   8.94)     1.13 (   8.94)     1.13 (   8.94)
+upwind5   colella_sekora     1.13 (   8.94)     1.13 (   8.94)     1.13 (   8.94)     1.13 (   8.94)
+centred6  colella_sekora     1.13 (   8.94)     1.13 (   8.94)     1.13 (   8.94)     1.13 (   8.94)
+centred6  lin                1.14 (   8.95)     1.14 (   8.95)     1.14 (   8.95)     1.14 (   8.95)
+centred6  None               1.42 (   8.39)     1.42 (   8.39)     1.42 (   8.39)     1.42 (   8.39)
+
+moist air uniform in q, 60 levels: false rain in 1/1000 mm, mean over tops (largest); slab 400, 800, 1600 m, deep
+upwind3   monotone           1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)
+upwind5   colella_sekora     1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)
+centred6  colella_sekora     1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)
+centred6  lin                1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)     1.69 (   7.09)
+centred6  None               1.37 (   6.92)     2.77 (  11.09)     1.37 (   6.92)     1.37 (   6.92)
+
+moist air uniform in rh, 30 levels: false rain in 1/1000 mm, mean over tops (largest); slab 400, 800, 1600 m, deep
+upwind3   monotone           0.00 (   0.00)     0.00 (   0.00)     3.08 (  16.21)     0.00 (   0.00)
+upwind5   colella_sekora     0.00 (   0.00)     0.00 (   0.00)     2.76 (  17.05)     0.32 (   3.86)
+centred6  colella_sekora     0.00 (   0.00)     0.00 (   0.00)     9.76 (  45.96)     2.19 (  19.77)
+centred6  lin                0.00 (   0.00)     0.00 (   0.00)    13.93 (  84.27)     5.58 (  37.83)
+centred6  None               0.00 (   0.00)     0.00 (   0.00)   135.63 ( 278.27)   129.73 ( 259.74)
+
+moist air uniform in rh, 60 levels: false rain in 1/1000 mm, mean over tops (largest); slab 400, 800, 1600 m, deep
+upwind3   monotone           0.00 (   0.00)     0.00 (   0.00)     3.07 (  12.48)     3.33 (  12.86)
+upwind5   colella_sekora     0.00 (   0.00)     9.34 (  27.47)     0.75 (   6.38)     0.90 (   7.44)
+centred6  colella_sekora     0.00 (   0.00)     6.10 (  26.38)     0.17 (   2.78)     0.17 (   2.47)
+centred6  lin                0.00 (   0.00)    29.75 (  56.58)     0.10 (   1.69)     0.08 (   1.29)
+centred6  None               0.00 (   0.00)   138.08 ( 184.41)   113.18 ( 167.98)   113.59 ( 168.65)

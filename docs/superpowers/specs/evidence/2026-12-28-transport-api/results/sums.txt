@@ -1,0 +1,5 @@
+None            a and 1 - a: 4.4e-16   a + b against their sum: 4.4e-16   range -0.236 to 1.212
+monotone        a and 1 - a: 6.7e-16   a + b against their sum: 4.5e-01   range 0.000 to 1.000
+colella_sekora  a and 1 - a: 6.7e-16   a + b against their sum: 4.2e-01   range -0.190 to 1.173
+lin             a and 1 - a: 4.4e-16   a + b against their sum: 4.7e-01   range -0.236 to 1.212
+lin+            a and 1 - a: 3.1e-01   a + b against their sum: 4.7e-01   range -0.000 to 1.212

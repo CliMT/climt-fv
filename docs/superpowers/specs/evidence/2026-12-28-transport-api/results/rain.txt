@@ -1,0 +1,24 @@
+largest relative humidity of the unscaled exact solution 1.408
+reference rain mm: sharp 3.416 thick 3.172 | other scheme 3.417 3.172 | false rain at 960 levels 0.0000 0.0000 of 33.3 mm
+30 levels             false rain mm, sharp, thick (worst top) | l2, sharp, thick | true rain minus reference mm, sharp, thick | least q g/kg
+upwind3   monotone        0.0000 0.0000 (0.0000) | 0.0487 0.0366 | -0.294 -0.141 | 0.0e+00
+upwind3   colella_sekora  0.0000 0.0000 (0.0000) | 0.0492 0.0360 | -0.341 -0.135 | 0.0e+00
+upwind5   monotone        0.0000 0.0000 (0.0000) | 0.0356 0.0230 | -0.247 -0.077 | 0.0e+00
+upwind5   colella_sekora  0.0000 0.0000 (0.0000) | 0.0376 0.0234 | -0.299 -0.071 | 0.0e+00
+centred6  monotone        0.0000 0.0000 (0.0000) | 0.0256 0.0114 | -0.219 -0.024 | 0.0e+00
+centred6  colella_sekora  0.0000 0.0000 (0.0000) | 0.0266 0.0123 | -0.221 -0.018 | 0.0e+00
+upwind5   lin             0.0000 0.0000 (0.0000) | 0.0359 0.0237 | -0.252 -0.082 | 0.0e+00
+centred6  lin             0.0000 0.0000 (0.0000) | 0.0226 0.0090 | -0.206 -0.009 | 0.0e+00
+centred6  lin+            0.0000 0.0000 (0.0000) | 0.0226 0.0090 | -0.206 -0.009 | 0.0e+00
+centred6  None            0.0267 0.0024 (0.1179) | 0.0025 0.0002 | -0.089 +0.008 | 0.0e+00
+60 levels             false rain mm, sharp, thick (worst top) | l2, sharp, thick | true rain minus reference mm, sharp, thick | least q g/kg
+upwind3   monotone        0.0000 0.0000 (0.0000) | 0.0403 0.0197 | -0.176 -0.042 | 0.0e+00
+upwind3   colella_sekora  0.0000 0.0000 (0.0000) | 0.0411 0.0192 | -0.212 -0.040 | 0.0e+00
+upwind5   monotone        0.0000 0.0000 (0.0000) | 0.0293 0.0085 | -0.140 -0.012 | 0.0e+00
+upwind5   colella_sekora  0.0000 0.0000 (0.0000) | 0.0312 0.0084 | -0.190 -0.007 | 0.0e+00
+centred6  monotone        0.0000 0.0000 (0.0000) | 0.0237 0.0017 | -0.132 +0.013 | 0.0e+00
+centred6  colella_sekora  0.0000 0.0000 (0.0000) | 0.0244 0.0020 | -0.136 +0.014 | 0.0e+00
+upwind5   lin             0.0000 0.0000 (0.0000) | 0.0287 0.0089 | -0.140 -0.013 | 0.0e+00
+centred6  lin             0.0000 0.0000 (0.0000) | 0.0235 0.0010 | -0.120 +0.020 | 0.0e+00
+centred6  lin+            0.0000 0.0000 (0.0000) | 0.0235 0.0010 | -0.120 +0.020 | 0.0e+00
+centred6  None            0.0292 0.0000 (0.0742) | 0.0039 0.0000 | -0.019 +0.020 | 0.0e+00
