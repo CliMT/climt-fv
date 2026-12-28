@@ -19,5 +19,6 @@ Each script says at its top how to run it, from the root of the repository. "Bef
 | `upwinding-climates.txt` | `upwind_climate.py ROWS UPWIND DAYS OUT.npz TAU` | 34 | before 0.4.0 |
 | `schemes-and-limiters.jsonl` | `scripts/experiments/dycore_schemes.py` | 39 | before 0.4.0, explicit steps |
 | `heat-flux.jsonl` | `scripts/experiments/benard_stress_test.py --rung boussinesq-dry --cells CELLS --scheme SCHEME [--extrapolate b winds]` | 65 | 1a66d9c for 64 levels and the last on 48: 0.4.0 with snapshots one at a time, which changes no number |
+| `wave-64.txt`, `wave-180.txt`, `wave-scores.txt` | `wave.py ROWS FOLDER`, then `wave_score.py FOLDER ROWS ...` | 23 | 0.4.0 with the limiter and the polar filter of 28 December (0a07477) |
 
 The files of the same names in `results/symmetric/` are reruns with 0.4.0, whose sub-steps push the winds half before and half after. Sections 3 and 5 of `docs/acoustic_substeps.md` have their numbers.

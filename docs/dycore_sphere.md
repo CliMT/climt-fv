@@ -103,20 +103,22 @@ From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" mark
 | Air at rest over a mountain of 2000 m, 2 days: largest wind | 32 | 0.46 m/s | 0.6 † | library |
 | Baroclinic wave: rms of surface pressure against a spectral core, days 7 and 9 | 32 | 0.83, 3.00 hPa | | library |
 | the same | 48 | 0.63, 2.55 | falls | prototype |
-| the same | 64 | 0.46, 1.94 | 0.55, 2.2 † | prototype |
-| the same, energy over 10 days | 64 | −5×10⁻⁷ W/m² | 0.01 | prototype |
+| the same | 64 | 0.46, 1.94 | 0.55, 2.2 † | library |
+| the same | 180 | 0.11, 0.48 | 0.11, 0.53 (CAM-FV at 1°, from its own references) | library |
+| the same, energy over 10 days | 64, 180 | −5×10⁻⁷, −8×10⁻⁸ W/m² | 0.01 | library |
 | Held and Suarez, 20 levels, mean of days 120 to 240: jets, against the core's 46° S and 43° N | 64 | 44° S, 44° N | 3° | prototype |
 | the same, rms of the zonal-mean wind by mass | 64 | 1.8 m/s | 3 † | prototype |
 | Cyclone with simple physics, 2 days: lowest vapour | 64 | 10⁻⁸ g/kg | ≥ 0 | library |
 
-The core is climt's spectral GFS core, one run each and not shown to be converged. The wave is late and too weak at these grids, and both errors shrink as the grid gets finer. The cyclone tests the code and not the storm: at 2.8° the vortex is as wide as a cell.
+The core is climt's spectral GFS core, one run each and not shown to be converged. The wave is late and too weak at 32 to 64 rows, and both errors shrink as the grid gets finer: on day 9 it is about 5° of longitude behind the core at 64 rows and 1° at 180, where the lowest pressure is 941.7 hPa against the core's 942.5 on the same grid.
+The run at 180 rows is not among the tests ([script and output](superpowers/specs/evidence/2026-12-27-waiting-simulations/)). Its bar was read off a figure to about 15 %, so the 0.106 hPa of day 7 is level with CAM-FV and not better. CAM-FV's references differ among themselves by 0.12 and 0.41 hPa, as much as is left here. The cyclone tests the code and not the storm: at 2.8° the vortex is as wide as a cell.
 The climate gate takes hours and runs only with `CLIMT_FV_LONG_RUNS=1`.
 
 ## Limits
 
 - **32 rows are too coarse for a climate.** The storms are too weak there, and the jets stay at 31° instead of 44°.
 - **Over a mountain the levels set the error, not the rows.** The false push on air at rest is 7×10⁻⁵ m/s² on 26 levels for 32 rows and for 128. On 52 levels it is 2×10⁻⁵ at 32 rows.
-- **Not run yet:** the wave at 1°, the cyclone at 0.5°.
+- **Not run yet:** the cyclone at 0.5°.
 - Steps are explicit, so fine grids are slow. There is no vertical wind w, and the planet turns about the axis of the grid.
 - Rows have equal width, and columns are even in number, because beyond a pole a row goes on half way around the globe. **Flow over a pole is less accurate:** transport there is of order 1.5, not 2. In balanced jets that blow over the
   poles the false accelerations fall by 1.8 to 2.4 when the spacing is halved from 32 to 64 rows, and by 4 in jets that do not.
