@@ -64,6 +64,9 @@ class DycoreConfig:
     number: more do not lengthen the step. ``off_centring``, from 0 to 1, weights the new against the old values in the
     implicit vertical part of a sub-step: 0 is the trapezoidal rule and 1 backward Euler. With 0 sound grows in wind,
     by 25 e-foldings per hour on climt's 28 layers with cells of 1 km, steps of 6 s and a wind of 60 m/s.
+    ``sound_damping``, from 0 to 1, is the share of a sub-step's change of pressure that is added to the pressure which
+    pushes the winds. With 0 sound grows in wind with shear, by 15 e-foldings per hour with 80 m/s over the depth, cells
+    of 1 km and the default step. 0.05 and 0.1 stop it; with 0.2 long waves grow slowly.
 
     ``tracer_limiter``, one of the limiters' names, is for all passive tracers. With "monotone" they keep their range,
     except beside a sharp edge next to the lid or the ground, where they can leave it by up to about 0.15 of it
@@ -80,6 +83,7 @@ class DycoreConfig:
     limiter: str | tuple = ("colella_sekora", "monotone")
     n_acoustic: int | None = None
     off_centring: float = .1
+    sound_damping: float = .05
     tracer_limiter: str | None = "monotone"
     tracer_positive: bool = False
 
@@ -123,6 +127,9 @@ class DycoreConfig:
             raise ValueError(f"off_centring must be from 0 (trapezoidal rule) to 1 (backward Euler), got "
                              f"{self.off_centring!r}")
         object.__setattr__(self, "off_centring", float(self.off_centring))
+        if not 0 <= self.sound_damping <= 1:
+            raise ValueError(f"sound_damping must be from 0 (none) to 1, got {self.sound_damping!r}")
+        object.__setattr__(self, "sound_damping", float(self.sound_damping))
         check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
         object.__setattr__(self, "tracer_positive", bool(self.tracer_positive))
 

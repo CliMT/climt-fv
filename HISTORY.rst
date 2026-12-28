@@ -16,8 +16,6 @@ Unreleased
   refused before because runs blew up (issue 113). Conduction and viscosity are
   then evaluated at every stage of a step, and the ledger has the heat of the
   last stage. Without ``n_acoustic`` all results stay as they were.
-  Take ``max_stable_dt(..., safety=.5)``: with the default sound grows in wind
-  that changes with height (issue 136).
 * **Added** — ``climt_fv.dycore.step_with_forces`` and ``dycore.Forces``: a step
   with momentum, energy and a force on w that are evaluated at every
   Runge-Kutta stage, for damping too strong to be held over a step with
@@ -38,6 +36,13 @@ Unreleased
   wind lies, and not that of the cell to one side. Friction was not the same for
   air and its mirror image where the depth of a layer varies: by 0.2 % in
   convection at a Rayleigh number of 1e4.
+* **Fixed** — sound no longer grows in wind with shear when
+  ``climt_fv.dycore`` runs with acoustic sub-steps (issue 136). The new
+  ``DycoreConfig.sound_damping``, 0.05 by default, damps it in every sub-step.
+  Runs with ``n_acoustic`` change a little and lose a little more energy while
+  they ring with sound; ``sound_damping=0`` gives the results of before.
+  With 2 sub-steps the longest step is 5 % shorter.
+  ``docs/acoustic_substeps.md``, section 3, has the numbers.
 * **Changed** — ``DycoreConfig.limiter`` is ``("colella_sekora", "monotone")`` by
   default, for entropy and for water, where it was None. A warm bubble no longer
   becomes warmer than it was, and a cold front depends less on the spacing, but

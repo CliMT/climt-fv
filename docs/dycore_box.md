@@ -308,16 +308,16 @@ pushes along with it, however weak it is ([derivation and runs](superpowers/spec
 `step_with_forces(state, config, planet, column, dt, forces, sources)` instead: `forces(state)` is evaluated at every stage and returns `(Forces(momentum, energy, force_w), booked)`, and the step also returns the `booked` of the last stage, such as the fluxes at the ground, whose rates are those of the step.
 `run` does not take forces: loop over the step. The box between plates (`climt_fv.benard.box`) does this by itself. The processes that the package holds, over a slab or a fixed ground and in the density current, are weak enough: off-centring outweighs them ([measured](superpowers/specs/evidence/2026-12-27-held-damping/README.md)). With `off_centring=0` it does not.
 
-**In wind that changes with height take `max_stable_dt(..., safety=.5)`** with sub-steps, not the default of 0.8. Sound that turns by half a turn per step grows there, whatever acts on the air, from about 0.62 of the limit on ([issue 136](https://github.com/CliMT/climt-fv/issues/136)).
+**In wind that changes with height** sound that turns by half a turn per step would grow with sub-steps, whatever acts on the air, from about 0.62 of the limit on. `sound_damping`, 0.05 by default, [prevents it](acoustic_substeps.md#sound-in-wind-with-shear), and the default of `max_stable_dt`, 0.8 of the limit, can be used. With `sound_damping=0` take `max_stable_dt(..., safety=.5)`.
 
 **When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells, and on how much air passes between two layers (the second term of the limit below), already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
 
 **The limit** with `n` sub-steps is
 
-    1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n, 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
+    1/Δt = (speed of sound + largest horizontal wind) √(Σ 1/Δx²) / min(n / √(1 + 2 s), 2.8) + largest (mass passed between two layers per second / mass of the lighter one)
 
-The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
-along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.2 times the limit it grows in all three. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
+s is `sound_damping`: the damping shortens the longest stable sub-step. That counts with 2 sub-steps, where the limit is 5 % shorter with the default 0.05, and not with 4 or more unless s is above 0.52. The sum is over the directions: 1/Δx² in a slice, 2/Δx² on squares, 1.5/Δx² on hexagons. The second term is there because vertical advection stays explicit. It is 0 in a uniform wind and matters where air rushes through thin layers. *Measured* in the package, with 10 equal layers, cells of 1 km and a wind of 20 m/s
+along x and y: small noise decays over 2400 steps at this limit, in a slice, on squares and on hexagons. At 1.4 times the limit it still decays, and at 1.5 times the run blows up. `run` refuses a step beyond the limit of the state it starts from. If the wind grows much during a run, take a shorter step from the start.
 
 **More than 4 sub-steps gain nothing.** They shorten only the steps of sound. The advection is still held over a whole stage, and in a wind the longest step is then 2.8 in the units above, however many the sub-steps (*measured* in a model of one layer, [section 3](acoustic_substeps.md#3-the-longest-step) of the page on the
 sub-steps). *Conjecture* for the reason: near this step the shortest wave of sound goes round once per step, so the held advection pushes it in step with itself.
@@ -328,10 +328,12 @@ hour in a wind of 60 m/s. But it makes the error first order in time. When cells
 | step | T′ | u | w |
 |---|---|---|---|
 | explicit, 0.37 s | 0.0072 | 0.0134 | 0.0380 |
-| 4 sub-steps, 1.5 s | 0.0090 | 0.0149 | 0.0453 |
-| 4 sub-steps, 0.75 s | 0.0077 | 0.0137 | 0.0383 |
+| 4 sub-steps, 1.5 s | 0.0101 | 0.0175 | 0.0492 |
+| 4 sub-steps, 0.75 s | 0.0081 | 0.0148 | 0.0400 |
+| 4 sub-steps, 0.375 s | 0.0073 | 0.0137 | 0.0372 |
+| 0.75 s, without the damping of sound | 0.0077 | 0.0137 | 0.0383 |
 
-With 10 and 20 layers the split step has no larger errors than the explicit one, at four times its length. **The margin with 40 layers is thin, and this is not settled:** the test asks for an error of u below 0.01375, and the split step gives 0.01374 at 0.75 s.
+With 10 and 20 layers the errors of the split step are at most 3 % above those of the explicit one, at four times its length. With 40 layers about three quarters of the extra error of u at 0.75 s comes from the damping of sound, `sound_damping`, which is needed in wind with shear.
 
 The sources of a process are held over the whole step, so a longer step makes their error larger too. A process that acts faster than the step needs a shorter one.
 
@@ -346,7 +348,7 @@ The model should leave air at rest alone. *Measured* with a linear calculation o
 middle or at the lid. Of 22 grids, 8 of them random, in isothermal air, a troposphere, and a troposphere below a warm stratosphere, one fails: 14 random layers with the lid at 2 hPa, in which one of 127 hPa lies on one of 11 hPa. There noise grows by 0.4 to 8
 e-foldings per hour in the non-hydrostatic model. Two other random grids have neighbours that differ 10 times in thickness and are quiet, so this is no sharp limit.
 
-The acoustic sub-steps do not cure it: at rest, with cells of 1 km and steps of 6 s, a mode still grows by 0.10 e-foldings per hour on these 14 layers.
+The acoustic sub-steps cure it only in wide cells. *Measured* at rest on these 14 layers, with steps of 6 s per km: with cells of 1 km no mode grows since the sub-steps damp sound (before, one grew by 0.10 e-foldings per hour), and with cells of 250 m one still grows by 0.30.
 
 The numbers and the reason are in [the vertical slice](vertical_slice.md), section 3; strict expected failures in `tests/test_dycore_stability.py` and `tests/test_dycore_acoustic_stability.py` hold the case that fails.
 
@@ -356,9 +358,9 @@ Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test
 
 | case | score | explicit | 4 sub-steps |
 |---|---|---|---|
-| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.088, 0.122, 0.264 (6 s) |
-| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.026, 0.047, 0.127 (3 s) |
-| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0077, 0.0137, 0.0383 (0.75 s) |
+| waves, 10 layers | rms error over rms value of T′, u, w | 0.091, 0.129, 0.275 (1.46 s) | 0.088, 0.124, 0.268 (6 s) |
+| waves, 20 layers | | 0.027, 0.048, 0.137 (0.73 s) | 0.026, 0.050, 0.132 (3 s) |
+| waves, 40 layers | | 0.0072, 0.0134, 0.0380 (0.37 s) | 0.0081, 0.0148, 0.0400 (0.75 s) |
 | air at rest over a 1000 m hill, 10 layers | largest false wind after 1 and 3 hours | 0.50, 0.54 m/s (1.3 s) | 0.50, 0.53 m/s (6 s) |
 | density current, 400 m | front after 900 s | 15 406 m (0.55 s) | 15 408 m (2.4 s) |
 | density current, 200 m | | 15 474 m (0.27 s) | 15 474 m (1.2 s) |

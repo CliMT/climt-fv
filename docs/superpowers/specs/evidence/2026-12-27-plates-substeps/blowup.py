@@ -1,7 +1,9 @@
 """The run of sheared.py that blew up, Ra 1e6 with "upwind5" at 0.8 of the limit, again with box.step under JAX: which
 steps and seeds of the noise fail, whether the explicit step does too, and what is there just before.
 
-    PYTHONPATH=$PWD python .../blowup.py [SCHEME]
+    PYTHONPATH=$PWD python .../blowup.py [SCHEME [SHARE ...]]
+
+With shares of the limit it runs only those with sub-steps, and not the explicit step.
 """
 
 import sys
@@ -20,8 +22,9 @@ from sheared import longest, wide_layer  # noqa: E402
 SECONDS, PIECES = 2400., 240
 
 
-def main(scheme="upwind5"):
-    for n_acoustic, shares in ((4, (.5, .6, .7, .75, .8, .85, .95)), (None, (.8,))):
+def main(scheme="upwind5", *only):
+    everything = ((4, (.5, .6, .7, .75, .8, .85, .95)), (None, (.8,)))
+    for n_acoustic, shares in ((4, tuple(map(float, only))),) if only else everything:
         case = config, params, column, state = wide_layer(1e6, .1, 24, n_acoustic, scheme)
         config = replace(config, dycore=replace(config.dycore, scalar_scheme=scheme, momentum_scheme=scheme))
         limit = longest(case)

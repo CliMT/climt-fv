@@ -1,0 +1,5 @@
+p 0.1 rows=1 columns=48 nz=20 dt=5.597 time=7200 dt/limit 0.80, Ri 3.62: grows   -0.07 per hour, 4.3e-01 of the noise at the end; wave (2, 0) holds 56 %, layer 1 of 20
+p 0.1 rows=1 columns=48 nz=20 dt=5.597 time=14400 dt/limit 0.80, Ri 3.62: grows   -0.02 per hour, 4.2e-01 of the noise at the end; wave (2, 0) holds 70 %, layer 1 of 20
+p 0.1 rows=1 columns=48 nz=20 n=0 dt=.5 time=7200 dt/limit 0.59, Ri 3.62: grows   -0.08 per hour, 4.4e-01 of the noise at the end; wave (2, 0) holds 64 %, layer 1 of 20
+p 0.1 rows=1 columns=48 nz=10 dt=5.597 time=7200 dt/limit 0.80, Ri 3.63: grows   +0.00 per hour, 4.1e-01 of the noise at the end; wave (2, 0) holds 59 %, layer 1 of 10
+p 0.1 rows=24 columns=24 dt=3.958 time=7200 dt/limit 0.80, Ri 3.63: grows   +0.10 per hour, 8.9e-01 of the noise at the end; wave (-1, 4) holds 7 %, layer 1 of 10

@@ -85,10 +85,10 @@ def _wave_errors(end, case, hydrostatic):
     return [float(np.sqrt(((a - r)**2).mean() / (r**2).mean())) for a, r in pairs]
 
 
-def _assert_waves(errors, hydrostatic):
-    """The errors of 10, 20 and 40 layers are under ``WAVE_BARS`` and that of T' falls by more than 3 per halving."""
+def _assert_waves(errors, bars):
+    """The errors of 10, 20 and 40 layers are under ``bars`` and that of T' falls by more than 3 per halving."""
     for nz, got in zip((10, 20, 40), errors, strict=True):
-        assert all(e < bar for e, bar in zip(got, WAVE_BARS[hydrostatic][nz], strict=True)), (nz, got)
+        assert all(e < bar for e, bar in zip(got, bars[nz], strict=True)), (nz, got)
     for coarse, fine in zip(errors, errors[1:]):
         assert coarse[0] > 3 * fine[0]
 
@@ -105,7 +105,7 @@ def test_waves_converge(hydrostatic):
         errors.append(_wave_errors(end, case, hydrostatic))
         print(f"waves {'' if hydrostatic else 'non'}hydrostatic {nz}x{nx}: rms error T', u, w = "
               + ", ".join(f"{e:.4f}" for e in errors[-1]))
-    _assert_waves(errors, hydrostatic)
+    _assert_waves(errors, WAVE_BARS[hydrostatic])
 
 
 def _rest(case, dt=None):

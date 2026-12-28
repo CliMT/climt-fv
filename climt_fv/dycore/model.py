@@ -206,9 +206,12 @@ def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
 
     With ``config.n_acoustic`` sound moves in sub-steps and the longest step is instead the one with
 
-        1 / dt = (c + |wind|) sqrt(sum 1/dx2) / min(n_acoustic, 2.8) + max(|exchange| / mass)
+        1 / dt = (c + |wind|) sqrt(sum 1/dx2) / min(n, 2.8) + max(|exchange| / mass),
+        n = n_acoustic / sqrt(1 + 2 sound_damping).
 
-    |wind| is then the largest horizontal component, without w. The depth of the layers no longer limits sound.
+    |wind| is then the largest horizontal component, without w. The depth of the layers no longer limits sound. n is
+    there because the damping of sound makes the longest stable sub-step shorter: it counts with 2 sub-steps, or with 4
+    and a damping above 0.52.
 
     exchange is the flux of mass between two layers (kg/m2/s) and mass the smaller of theirs, so the term is larger for
     thinner layers. Vertical advection is explicit, and the flux through any one interface may not carry a layer's
@@ -230,7 +233,8 @@ def max_stable_dt(state, config, planet, *, safety=0.8, column=None):
     largest = lattice.per_area / lattice.distance * {1: 4., 2: 8., 3: 9.}[len(lattice.shifts)]
     inverse_squares = largest / 4
     if split:
-        along = (sound + wind) * xp.sqrt(inverse_squares) / min(config.n_acoustic, _SPLIT_COURANT)
+        sub_steps = config.n_acoustic / (1 + 2 * config.sound_damping)**.5
+        along = (sound + wind) * xp.sqrt(inverse_squares) / min(sub_steps, _SPLIT_COURANT)
         return safety / (along + _largest_share_passed(state, config, column))
     if config.hydrostatic:
         along = 2 * (sound + wind) * xp.sqrt(inverse_squares) / _RK3_IMAGINARY

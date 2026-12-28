@@ -17,10 +17,11 @@ from tests.benard_plates_helpers import LATTICES, box_step, growth, held_step, l
 STRONG = PARAMS._replace(tau_rad=86400., viscosity=1000., prandtl=.7, t_lid=230.)
 
 
-def stirred(lattice="squares", off_centring=.1, **options):
+def stirred(lattice="squares", off_centring=.1, sound_damping=.05, **options):
     """(config, column, state) of air in wind between plates, with 4 sub-steps, after the first adjustment."""
     given, column, state = start("dry", params=STRONG, surface="plates", wind=3.)
-    grid = DycoreConfig((8, 6, 6), 1000., lattice=lattice, n_acoustic=4, off_centring=off_centring)
+    grid = DycoreConfig((8, 6, 6), 1000., lattice=lattice, n_acoustic=4, off_centring=off_centring,
+                        sound_damping=sound_damping)
     config = replace(given, dycore=grid, **options)
     if lattice == "hexagons":
         state = state._replace(air=state.air._replace(wind=(*state.air.wind, -state.air.wind[0])))
@@ -36,11 +37,14 @@ def test_plates_take_acoustic_sub_steps_but_a_hydrostatic_run_does_not():
 
 @pytest.mark.parametrize("lattice", LATTICES)
 def test_sound_does_not_grow_at_rest_at_the_step_of_max_stable_dt(lattice):
-    """At Ra 1000 nothing convects, so nothing may grow. Held sources are the negative control."""
+    """At Ra 1000 nothing convects, so nothing may grow. The stages must do it without the damping of sound, which hides
+    the growth from held sources, the negative control."""
     case = config, params, column, state = layer(1e3, lattice)
     dt = box.max_stable_dt(state, config, params, column)
     assert growth(box_step, case, dt) < 1e-6
-    assert growth(held_step, case, dt) > .01
+    undamped = layer(1e3, lattice, sound_damping=0.)
+    assert growth(box_step, undamped, dt) < 1e-6
+    assert growth(held_step, undamped, dt) > .01
 
 
 @pytest.mark.parametrize("n_acoustic", (2, 6, 8))
@@ -60,12 +64,13 @@ def test_sound_does_not_grow_at_the_limit_itself(contrast, lattice, n_acoustic):
 
 @pytest.mark.slow
 def test_the_run_that_blew_up_with_held_sources():
-    """Ra 1e4 on 24 x 24 cells at 0.8 of the limit (issue 113). Held sources fail before 600 s."""
+    """Ra 1e4 on 24 x 24 cells at 0.8 of the limit (issue 113). Held sources fail before 600 s without the damping of
+    sound."""
     config, params, column, state = layer(1e4, cells=24)
     dt = box.max_stable_dt(state, config, params, column)
     after = box.run(state, config, params, column, dt, round(600. / dt)).state
     assert 10. < np.max(np.abs(after.air.w)) < 11.                                  # m/s; explicit 10.58
-    held = state
+    config, params, column, held = layer(1e4, cells=24, sound_damping=0.)
     with np.errstate(all="ignore"):
         for _ in range(round(600. / dt)):
             held = held._replace(air=held_step(held, config, params, column, dt))
@@ -85,9 +90,9 @@ def test_mass_is_exact(lattice):
 
 @pytest.mark.parametrize("lattice", ("squares", "hexagons"))
 def test_the_energy_budget_closes(lattice):
-    """Without off-centring, which removes energy. The heat through the plates is that of the last stage: booked at the
-    start of each step instead, the gap is many times larger."""
-    config, column, state = stirred(lattice, off_centring=0.)
+    """Without off-centring and the damping of sound, which remove energy. The heat through the plates is that of the
+    last stage: booked at the start of each step instead, the gap is many times larger."""
+    config, column, state = stirred(lattice, off_centring=0., sound_damping=0.)
     time, gaps, wrong = 24., [], []
     for n in (12, 24):
         dt, now, at_start = time / n, state, 0.
