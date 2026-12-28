@@ -79,4 +79,4 @@ def start(kind, shape=(8, 6, 6), spacing=1000., params=PARAMS, *, surface="slab"
     w = 0 * mass if hydrostatic else .1 * wind * rng.standard_normal(shape)
     air = DycoreState(winds, mass, entropy, water, heights, w)
     slab = slab_at(np.full((ny, nx), t_ground), np.full((ny, nx), slab_water if kind != "dry" else 0.), kind, params)
-    return config, column, box.BoxState(air, slab, box.Ledger(0., 0., 0., 0., 0., ()))
+    return config, column, box.BoxState(air, slab, box.Ledger(0., 0., 0., 0., 0., 0., ()))

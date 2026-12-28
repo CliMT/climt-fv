@@ -21,15 +21,19 @@ Options of the scheme: --water-limiter monotone keeps vapour and rain from falli
 budget needs; --n-acoustic 4 takes acoustic sub-steps, without hydrostatic balance only; --longest-step 2 caps the
 step at 2 s, to see what a shorter one changes.
 
+--imposed-wind starts with the mean wind of Pauluis and Held and holds it. Without it the mean wind drifts: after weeks
+of rain it was 20 m/s one way low down and as much the other way aloft.
+
 The step is chosen at the start of a block from ``box.max_stable_dt``, so that a run in parts is the run in one, bit
 for bit. A block that fails is tried again with half the step, at most three times; then the run exits and keeps the
 state of the block before.
 
 A line holds, as means over the block: sensible and latent heat and radiation in W/m2; rain in kg/m2/s; every exchange
-and production of the entropy budget in W/m2/K; the change of the energy of air and slab and the energy gap (W/m2),
-the entropy gap (W/m2/K) and the mass and water gaps (kg/m2) of ``box.budget``. From 6 snapshots per block (every hour
-for blocks of 6 h): the largest horizontal wind and w (m/s; w only if not hydrostatic), and for vapour and for rain the
-most negative mass fraction and the box mean of the negative mass (kg/m2).
+and production of the entropy budget in W/m2/K; the work of the force that holds the mean wind (W/m2); the change of the
+energy of air and slab and the energy gap (W/m2), the entropy gap (W/m2/K) and the mass and water gaps (kg/m2) of
+``box.budget``. From 6 snapshots per block (every hour for blocks of 6 h): the largest horizontal wind and w (m/s; w
+only if not hydrostatic), the mean wind of each layer from the top down (m/s), and for vapour and for rain the most
+negative mass fraction and the box mean of the negative mass (kg/m2).
 
 --table A-B prints the means of the blocks that end after day A and by day B, and of their first and second half: heat
 in W/m2, exchanges and productions times a temperature, also W/m2. It exits unless the lines hold each block of days
@@ -130,13 +134,15 @@ def measure(before, result, config, params, column, block):
         "rain": rate(ledger.rain),
         "exchange": exchange,
         "production": production,
-        "energy_change": rate(ledger.radiation + ledger.lid_heat) + float(gaps["energy"]),
+        "imposed_work": rate(ledger.work),
+        "energy_change": rate(ledger.radiation + ledger.lid_heat + ledger.work) + float(gaps["energy"]),
         "energy_gap": float(gaps["energy"]),
         "entropy_gap": float(gaps["entropy"]),
         "mass_gap": float(gaps["mass"]),
         "water_gap": float(gaps["water"]),
         "largest_wind": max(float(abs(u).max()) for u in air.wind),
         "largest_w": None if config.dycore.hydrostatic else float(abs(air.w).max()),
+        "mean_wind": [round(float(u), 3) for u in np.asarray(air.wind[0]).mean(axis=(0, 2, 3))],
         "min_vapour": None,
         "negative_vapour_mass": None,
         "min_rain": None,
@@ -182,7 +188,10 @@ def load(file, template, arguments):
         if differ:
             sys.exit(f"{file} was made with other arguments: {'; '.join(differ)}. Give the same, or another --out.")
         names, structure = _named(template)
-        state = jax.tree_util.tree_unflatten(structure, [saved[name] for name in names])
+        # Every block starts from a ledger of zeros, so a state saved before the ledger had an entry goes on.
+        state = jax.tree_util.tree_unflatten(structure, [
+            leaf if name.startswith(".ledger.") and name not in saved.files else saved[name]
+            for name, leaf in names.items()])
         return state, int(saved["block"]), str(saved["line"])
 
 
@@ -212,13 +221,15 @@ def repair(file, block, line):
         _append(file, line)
 
 
-def simulate(kind, hydrostatic, columns, levels, block, days, out, water_limiter=None, n_acoustic=None, longest=None):
+def simulate(kind, hydrostatic, columns, levels, block, days, out, water_limiter=None, n_acoustic=None, longest=None,
+             imposed_wind=False):
     """Blocks of the run in the folder ``out`` until it has ``days`` days."""
-    config, params, column, initial = cases.pauluis_held(kind, columns, levels, SCHEME, hydrostatic)
+    config, params, column, initial = cases.pauluis_held(kind, columns, levels, SCHEME, hydrostatic, imposed_wind)
     config = replace(config, dycore=replace(config.dycore, limiter=(None, water_limiter), n_acoustic=n_acoustic))
     arguments = {"kind": kind, "hydrostatic": hydrostatic, "columns": columns, "levels": levels, "block": block,
                  "scheme": SCHEME, "check_every": CHECK_EVERY, "water_limiter": water_limiter,
-                 "n_acoustic": n_acoustic, "longest_step": longest}
+                 "n_acoustic": n_acoustic, "longest_step": longest,
+                 "imposed_wind": imposed_wind or None}          # None without, as in a state from before the option
     state_file, lines_file = out / "state.npz", out / "blocks.jsonl"
     done, state = 0, initial
     if state_file.exists():
@@ -276,7 +287,8 @@ def table(lines, first_day, last_day, temperature):
         return [name, *(f"{np.mean([value(line) for line in span]):.2f}" for span in spans)]
 
     rows = [row(name.replace("_", " "), lambda line: line[name])
-            for name in ("sensible_heat", "latent_heat", "radiation")]
+            for name in ("sensible_heat", "latent_heat", "radiation", "imposed_work")
+            if name in chosen[0]]                               # lines from before the option have no work
     for part in ("exchange", "production"):
         rows += [row(f"{part}: {name}", lambda line: temperature * line[part][name]) for name in chosen[0][part]]
     rows.append(row("production: total", lambda line: temperature * sum(line["production"].values())))
@@ -297,6 +309,7 @@ def main(arguments=None):
     parser.add_argument("--water-limiter", choices=["monotone", "colella_sekora"], help="default: none")
     parser.add_argument("--n-acoustic", type=int, help="acoustic sub-steps, with --non-hydrostatic; default: none")
     parser.add_argument("--longest-step", type=float, help="s; default: as long as is stable")
+    parser.add_argument("--imposed-wind", action="store_true", help="hold the mean wind of the paper")
     parser.add_argument("--table", metavar="A-B", help="print the means of days A to B and run nothing")
     parser.add_argument("--temperature", type=float, help="K, for --table (default: 281.3 full, 298.15 dry)")
     options = parser.parse_args(arguments)
@@ -318,7 +331,7 @@ def main(arguments=None):
     if options.longest_step is not None and not 0 < options.longest_step < math.inf:
         parser.error(f"--longest-step must be positive and finite, got {options.longest_step}")
     simulate(options.kind, not options.non_hydrostatic, options.columns, options.levels, options.block, options.days,
-             options.out, options.water_limiter, options.n_acoustic, options.longest_step)
+             options.out, options.water_limiter, options.n_acoustic, options.longest_step, options.imposed_wind)
 
 
 if __name__ == "__main__":
