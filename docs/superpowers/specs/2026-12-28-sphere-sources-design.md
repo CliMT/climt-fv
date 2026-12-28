@@ -87,12 +87,21 @@ sphere.run(state, config, planet, column, dt, nsteps, processes=processes)
 - **`sphere.step`, `tendency` and `max_stable_dt`** take `sources=None`; **`run`** takes `processes=None`, called as in the box. `forcing` stays and still acts after the step. With neither, every number is what it is now.
 - **`Sources` is the box's type.** On the sphere `momentum` is (angular momentum per area on the west faces, kg/s², momentum per area on the row edges between the poles, N/m²), and `force_w` must be 0. A wrong shape is refused with a message.
 - **Makers**, in the new `climt_fv/dycore/sphere_sources.py`: `raining_out`, `falling`, `leaving`, `conversion`, `condensation` and `from_ground`, with the box's names and meanings.
-- **`from_tendencies(dT_dt, dq_dt, ...)`** is for climt-like physics: dT/dt at fixed pressure, and dq/dt of each water while the layer keeps its dry air. With S = m Σ(dq/dt)/(1 − Σq) and S_q = m dq/dt + q S,
+- **`from_tendencies(dT_dt, dq_dt, ...)`** is for climt-like physics: dT/dt at fixed pressure, and dq/dt of each water counted on a layer of
+  fixed mass, so that the physics takes m dq of water out of the air when it reports that much rain. With S_q = m dq/dt and S = Σ S_q,
 
       S_E = m c_p dT/dt + Σ_waters (h_water + g z + K) S_q
 
-  and S_A = S A, S_v = S v. In the trial the layers then warm at the dT/dt given, for a vapour share of 0.02 and of 0.9. Pressure that falls because mass left above cools them further, and the dycore does that by itself.
-  If the physics uses another latent heat than the dycore, the difference is in S_E, where it can be seen, and is not hidden.
+  The mass takes the wind it finds: S_A = S A on the west faces, and along v the mean of S × area over the two rows, divided by their mean
+  area, times v. The layers warm at the dT/dt given, whatever the vapour's share, and the energy that leaves is that of the liquid. Pressure
+  that falls because mass left above cools them further, and the dycore does that by itself. If the physics uses another latent heat than the
+  dycore, the difference is in S_E, where it can be seen, and is not hidden.
+
+  *Corrected on 28 December with Joy's yes.* The first version read dq/dt as "the layer keeps its dry air" and took 1/(1 − Σq) times as much
+  water: 1.25 times at a share of 0.2, ten times at 0.9.
+  *Limit:* the layer loses mass too, so its q changes by (1 − Σq) dq only, and an adjustment to saturation leaves the share q of its excess
+  after each step. At 0.9 it takes about 22 steps to fall to a tenth. Physics for vapour-rich air should solve for the mass that condenses and
+  use `raining_out`.
 - **`brought(sources, ...)`** gives the global rates of mass, water, angular momentum and energy, to set beside `totals`.
 
 ## 6. Where the code goes, and what I decided

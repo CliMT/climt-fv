@@ -44,7 +44,7 @@ They hold over the text of the tasks. Checks: `review.py` and `noise2.py` in the
 7. **The gate with 20 % vapour** (Task 5): 30 hPa of dry air and 12 hPa of vapour, about 283 K at the ground. The air weighs only 430 kg/m2, so the lid must lie far below the usual pressure, at 1 hPa or less.
 8. **`run` with 0 steps** does not call `processes`.
 
-**Open, for Joy:** what `from_tendencies` takes dq/dt to mean (design, section 5). Not built before the answer.
+9. **`from_tendencies`** counts dq/dt on a layer of fixed mass (design, section 5, corrected with Joy's yes on 28 December): `S_q = m dq/dt`, `S = Σ S_q`. Its test also asks that the water taken is `m dq/dt` and that the energy taken by condensation at the dycore's latent heat is that of the liquid. The docstring names the limit near pure vapour, and the gate of Task 5 solves for the mass that condenses and uses `raining_out`.
 
 ---
 
