@@ -1,0 +1,6 @@
+the case, 2 sub-steps, stages: 0.4: -0.0005, 0.6: +0.0000, 0.8: -0.0000, 1: -0.0000
+cells 4 x as wide, 2 sub-steps, stages: 0.4: +0.0000, 0.6: -0.0035, 0.8: +0.0000, 1: -0.0059
+the case, 6 sub-steps, stages: 0.4: +0.0000, 0.6: +0.0000, 0.8: +0.0000, 1: +0.0000 (inf cells, turn 0.00)
+cells 4 x as wide, 6 sub-steps, stages: 0.4: +0.0000 (2.4 cells, turn 0.00), 0.6: +0.0000, 0.8: +0.0000 (6.0 cells, turn 0.00), 1: +0.0000 (4.0 cells, turn 0.00)
+the case, 8 sub-steps, stages: 0.4: +0.0000 (6.0 cells, turn 0.00), 0.6: +0.0000 (inf cells, turn 0.00), 0.8: +0.0000 (2.0 cells, turn 0.00), 1: +0.0000
+cells 4 x as wide, 8 sub-steps, stages: 0.4: +0.0000 (inf cells, turn 0.00), 0.6: +0.0000, 0.8: +0.0000, 1: +0.0000

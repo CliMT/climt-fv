@@ -1,0 +1,3 @@
+contrast 0.3, 4600 m, stages, 0.40 of the limit, dt 0.5610 s: runs 600 s, largest |w| 32.127 m/s
+contrast 0.3, 4600 m, stages, 0.60 of the limit, dt 0.8414 s: runs 600 s, largest |w| 32.133 m/s
+contrast 0.3, 4600 m, stages, 0.80 of the limit, dt 1.1219 s: runs 600 s, largest |w| 32.128 m/s

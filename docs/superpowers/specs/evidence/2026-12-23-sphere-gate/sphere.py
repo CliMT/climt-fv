@@ -44,7 +44,9 @@ class Sphere:
     """form      "am", the angular-momentum form; "energy" or "enstrophy", cgrid's vector-invariant schemes
     filtered  "none"; "wind": mass flux = mass x filtered wind, and the pressure force is filtered (every force in the
               vector-invariant form); "tendencies": the same mass flux, and all tendencies of the winds are filtered;
-              "flux": the mass fluxes themselves and all tendencies of the winds are filtered
+              "flux": the mass fluxes themselves and all tendencies of the winds are filtered;
+              "twice" (angular-momentum form only, issue 33): "wind", and mass x filtered wind is filtered again. The
+              pressure force takes the transpose, S(mass x S(force / mass))
     upwind    0 for centred face values, 1 for third-order upwind ones; angular-momentum form only
     polar     False: plain face values and no treatment of the poles; angular-momentum form only
     across    what the upwind flux of angular momentum between rows damps: "spin", differences of u/R, which leave rigid
@@ -101,6 +103,8 @@ class Sphere:
             F, G = S(M_u * u) / self.dx, poles(S_v(M_v * v) / self.dy)
         else:
             F, G = M_u * S(u) / self.dx, poles(M_v * S_v(v) / self.dy)
+        if self.filtered == "twice":
+            F, G = S(F), S(G)
         M_t = -(east(F) - F) - (G[1:] - G[:-1])
 
         # Angular momentum moves from cell to cell. The face value between rows sets the curvature force on v.
@@ -152,6 +156,8 @@ class Sphere:
         if self.filtered in ("flux", "tendencies"):
             moved = a * .5 * (M_t + west(M_t))
             return M_t, S(Z_t + push - moved) + moved, S_v(V_t + force) / M_v
+        if self.filtered == "twice":
+            push, force = M_u * S(push / M_u), M_v * S_v(force / M_v)
         return M_t, Z_t + S(push), (V_t + S_v(force)) / M_v
 
     def corner_depth(self, h_u):

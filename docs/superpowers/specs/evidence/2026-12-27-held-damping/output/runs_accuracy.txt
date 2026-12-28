@@ -1,0 +1,8 @@
+ahead 0.0, 0.5 of the limit: error of w 6.4e-05, of the heat through the lid 1.5e-05; energy not accounted for -6.8e-03 W/m2
+ahead 0.0, 0.8 of the limit: error of w 7.0e-05, of the heat through the lid 3.7e-06; energy not accounted for -1.0e-02 W/m2
+ahead 0.05, 0.5 of the limit: error of w 6.5e-05, of the heat through the lid 1.7e-05; energy not accounted for -7.8e-03 W/m2
+ahead 0.05, 0.8 of the limit: error of w 7.0e-05, of the heat through the lid 5.0e-07; energy not accounted for -1.2e-02 W/m2
+ahead 0.1, 0.5 of the limit: error of w 6.5e-05, of the heat through the lid 1.9e-05; energy not accounted for -8.3e-03 W/m2
+ahead 0.1, 0.8 of the limit: error of w 7.0e-05, of the heat through the lid 2.7e-06; energy not accounted for -1.2e-02 W/m2
+ahead 0.2, 0.5 of the limit: error of w 6.5e-05, of the heat through the lid 2.3e-05; energy not accounted for -8.6e-03 W/m2
+ahead 0.2, 0.8 of the limit: error of w 7.1e-05, of the heat through the lid 9.2e-06; energy not accounted for -1.1e-02 W/m2

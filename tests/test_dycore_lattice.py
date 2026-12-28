@@ -52,7 +52,8 @@ def test_one_limiter_serves_both_and_a_pair_is_for_entropy_and_water():
     listed = config(limiter=["colella_sekora", "monotone"])     # as read from JSON
     assert listed.limiter == listed.limiters == ("colella_sekora", "monotone")
     assert hash(listed) == hash(config(limiter=("colella_sekora", "monotone")))
-    assert config().limiters == (None, None)
+    assert config().limiters == ("colella_sekora", "monotone")
+    assert config(limiter=None).limiters == (None, None)
 
 
 def test_shifts_point_ahead_and_behind():

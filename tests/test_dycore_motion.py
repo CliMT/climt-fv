@@ -271,7 +271,7 @@ def test_each_scheme_acts_on_its_own_fields(hydrostatic, shape, lattice):
 @pytest.mark.parametrize("shape, lattice", SHAPES)
 def test_upwind_water_loses_variance(shape, lattice, across, sign, scheme):
     """Taken from the wrong side of the flux, water would gain variance, and no budget would show it."""
-    centred = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2")
+    centred = DycoreConfig(shape, 2e3, lattice, scalar_scheme="centred2", limiter=None)
     state, column = resting_state(centred, PLANET)
     rng = np.random.default_rng(3)
     source = 0 * state.mass

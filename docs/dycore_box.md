@@ -264,7 +264,7 @@ lid and the ground**: the values beyond the ends are extrapolated linearly, so t
 negative. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top or lowest layer beside air with a vapour mass fraction of 0.01 stays at 0 or above (without a limiter it falls to −6.6×10⁻⁴ and −7.3×10⁻⁴); a top layer with 0.01 above dry air
 rises 6.7×10⁻⁴ above that, a lowest layer 7.5×10⁻⁴; a step in the middle of the column stays within its bounds to round-off.
 `limiter=("colella_sekora", "monotone")` gives entropy and water a limiter each, in this order. `colella_sekora` spares smooth peaks, which suits entropy; it lets a tracer become
-slightly negative, so water keeps `monotone`. The default is no limiter for either.
+slightly negative, so water keeps `monotone`. This pair is the default; `limiter=None` turns both off. [The page on the slice](vertical_slice.md), section 4, shows what it changes.
 
 ## How long a step may be
 
@@ -302,6 +302,13 @@ So a step can be about 6 s per km of cell width in a slice and 4.4 s per km in t
 **When to use them.** When the layers are much thinner than the cells are wide. A split step costs 1.5 to 3 explicit ones, and in a slice on climt's layers it is 70 times longer with cells of 1 km and 700 times with cells of 10 km.
 Where layers are as deep as the cells are wide there is less to gain. *Measured* for the density current at 200 m under JAX: 750 split steps took 17.0 s and 3283 explicit ones 25.3 s, so a split step cost 2.9 explicit ones and the run was 1.5 times faster. (Each is the fastest of three
 runs with nothing else of ours running. The ratio varies with the machine's load: in three earlier pairs a split step cost 1.5 to 2.3 explicit ones, and the run was 1.9 to 2.8 times faster. These times are from before the second push of the winds, which adds 0 to 3 % in a slice.) In return the split step loses more energy ([above](#what-is-not-conserved)).
+
+**Strong damping belongs at the stages.** `step` holds the sources over a step. Friction held like this damps a sound wave only while the wave turns by less than half a turn in the step. Beyond that its wind has reversed and the held friction
+pushes along with it, however weak it is ([derivation and runs](superpowers/specs/evidence/2026-12-27-plates-substeps/README.md)). The explicit step never gets there; with sub-steps the shortest waves do from about 0.4 of the limit. Off-centring hides it if the damping is weak. So with sub-steps hand conduction, viscosity or a strong drag to
+`step_with_forces(state, config, planet, column, dt, forces, sources)` instead: `forces(state)` is evaluated at every stage and returns `(Forces(momentum, energy, force_w), booked)`, and the step also returns the `booked` of the last stage, such as the fluxes at the ground, whose rates are those of the step.
+`run` does not take forces: loop over the step. The box between plates (`climt_fv.benard.box`) does this by itself. The processes that the package holds, over a slab or a fixed ground and in the density current, are weak enough: off-centring outweighs them ([measured](superpowers/specs/evidence/2026-12-27-held-damping/README.md)). With `off_centring=0` it does not.
+
+**In wind that changes with height take `max_stable_dt(..., safety=.5)`** with sub-steps, not the default of 0.8. Sound that turns by half a turn per step grows there, whatever acts on the air, from about 0.62 of the limit on ([issue 136](https://github.com/CliMT/climt-fv/issues/136)).
 
 **When not.** The hydrostatic model (`hydrostatic=True`) refuses `n_acoustic` with a `ValueError`. It has no vertical sound and so no vertical limit: its step depends on the width of the cells, and on how much air passes between two layers (the second term of the limit below), already. Nor do the sub-steps cure [extremely uneven layers](#known-limitation-extremely-uneven-layers).
 
@@ -347,7 +354,7 @@ The numbers and the reason are in [the vertical slice](vertical_slice.md), secti
 
 ## Scores
 
-Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets.
+Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets. They were measured without a limiter. With the default one the front of the density current is at 15 239 m in cells of 400 m and at 15 282 m in cells of 200 m, with either kind of step.
 
 | case | score | explicit | 4 sub-steps |
 |---|---|---|---|

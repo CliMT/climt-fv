@@ -6,11 +6,11 @@ from . import cases, energy, sources, thermo
 from .budgets import totals
 from .config import DycoreConfig, ahead, behind
 from .energy import balanced_heights
-from .model import max_stable_dt, run, step, tendency
-from .sources import Sources
+from .model import max_stable_dt, run, step, step_with_forces, tendency
+from .sources import Forces, Sources
 from .state import Column, DycoreState, per_dry_air
 
 __experimental__ = True
-__all__ = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "tendency", "step", "run", "max_stable_dt",
-           "totals", "per_dry_air", "balanced_heights", "namespace", "ahead", "behind", "energy", "sources", "thermo",
-           "cases"]
+__all__ = ["DycoreConfig", "DycoreState", "Column", "Planet", "Sources", "Forces", "tendency", "step",
+           "step_with_forces", "run", "max_stable_dt", "totals", "per_dry_air", "balanced_heights", "namespace",
+           "ahead", "behind", "energy", "sources", "thermo", "cases"]

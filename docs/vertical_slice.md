@@ -360,6 +360,32 @@ error is first order, and the ratio tends to 2 at short steps. The bar is theref
 
 **Hexagons and squares** of equal cell area (warm bubble, 300 s): largest w 12.15 and 12.08 m/s.
 
+### Schemes and limiters
+
+`scripts/experiments/dycore_schemes.py` runs six cases with `upwind3` and `upwind5` for scalars and winds, each with no limiter, with `monotone` for entropy and water, and with `colella_sekora` for entropy and `monotone` for water. *Measured*, in
+the two cases where the choice matters:
+
+| scheme | limiter on entropy | front, 200 m | front, 100 m | lowest θ′, 200 m | lowest θ′, 100 m | bubble, largest θ′ |
+|---|---|---|---|---|---|---|
+| `upwind3` | none | 15 474 m | 15 344 m | −10.35 K | −9.68 K | 2.38 K |
+| `upwind3` | `monotone` | 15 275 m | 15 269 m | −8.55 K | −9.37 K | 1.85 K |
+| `upwind3` | `colella_sekora` (the default) | 15 282 m | 15 279 m | −8.63 K | −9.37 K | 1.93 K |
+| `upwind5` | none | 15 526 m | 15 335 m | −11.09 K | −9.59 K | 2.61 K |
+| `upwind5` | `monotone` | 15 337 m | 15 307 m | −9.08 K | −9.53 K | 1.92 K |
+| `upwind5` | `colella_sekora` | 15 325 m | 15 306 m | −9.09 K | −9.54 K | 2.01 K |
+
+- **Without a limiter the warm bubble gets warmer than it started.** It starts with 2.13 K, and nothing heats it: the overshoot is 0.24 K with `upwind3` and 0.48 K with `upwind5`. No run with a limiter exceeds 2.13 K.
+- **With a limiter the front depends less on the grid:** between cells of 200 and 100 m it moves by 3 to 30 m, against 130 and 191 m without. Without a limiter cells of 50 m give 15 278 m and −9.59 K (table above).
+- **A limiter costs cold air on coarse cells:** at 200 m the lowest θ′ is 0.5 K (`upwind5`) to 1 K (`upwind3`) above the −9.59 K at 50 m; without a limiter it is 0.8 K below that at 200 m. At 400 m the default has −7.2 K, against −9.7 K without a limiter.
+- **Nothing changes in the other three:** the errors of the linear wave agree to 4 % (2.6–2.7 % for T′, 4.8 % for u, 14 % for w), the wind over the hill is 0.246 m/s, and noise in air at rest does not grow in 12 h with any of the six.
+  Uniform water stays uniform to round-off, and the energy changes by 0.40 J/m² in every bubble.
+
+- **`colella_sekora` can jump:** rounding tips a switch in it, so the two halves of the current differ from the first minutes on, by 10⁻⁵ to 2×10⁻³ K at the end and not the same on every machine. With `monotone` or no limiter they agree to 10⁻¹² K.
+
+So `("colella_sekora", "monotone")` has been the default of `DycoreConfig.limiter` since these runs. The other results on this page are without a limiter.
+
+*Does not show:* anything on rain, on three dimensions or on the sphere, or the time a limiter costs, because other programs shared the machine. The 50 m front was run without a limiter, so it is not an independent reference.
+
 ## 5. What this does not show
 
 - The linear analysis is for air at rest over flat ground, in two dimensions, with 8 or 12 columns, and isothermal except where stated. Growth in a sheared or moving flow is untested.

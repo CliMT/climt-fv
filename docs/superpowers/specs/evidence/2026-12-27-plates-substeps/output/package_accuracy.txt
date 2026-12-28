@@ -1,0 +1,3 @@
+explicit, dt 0.0866 s: error of w 1.8e-04, of the entropy per mass 5.2e-04, of the heat through the lid 1.4e-04; energy not accounted for -2.2e-01 W/m2 of -23761 through the lid, mass +0e+00 kg/m2
+4 sub-steps, dt 0.1494 s: error of w 6.1e-05, of the entropy per mass 1.4e-04, of the heat through the lid 2.8e-05; energy not accounted for -4.2e-03 W/m2 of -23761 through the lid, mass +0e+00 kg/m2
+4 sub-steps, dt 0.3984 s: error of w 7.0e-05, of the entropy per mass 7.5e-05, of the heat through the lid 3.7e-06; energy not accounted for -1.0e-02 W/m2 of -23761 through the lid, mass +7e-13 kg/m2

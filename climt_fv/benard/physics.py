@@ -375,8 +375,8 @@ def _between_plates(f, k, depth, top, bottom, config):
 
 
 def _plates(air, layers, config, params):
-    """(heat, friction, lid heat, ground heat) of dry air between no-slip plates at ``t_lid`` and ``t_ground``: the
-    Sources of conduction and of viscosity, and the heat into the air at each plate, W/m2.
+    """({process: Sources}, :class:`Ground`) of dry air between no-slip plates at ``t_lid`` and ``t_ground``: "sensible
+    heat" is conduction and "friction" viscosity.
 
     Friction states no energy: the dycore finds the heat of the lost wind energy itself.
     """
@@ -394,8 +394,19 @@ def _plates(air, layers, config, params):
         force_w = strain - xp.concatenate([0 * strain[:1], strain[:-1]])
         between = xp.concatenate([.5 * depth[:1], .5 * (depth[1:] + depth[:-1])])
         force_w = force_w + _across(air.w, mu, between, config)
-    none = Sources.zero(air)
-    return none._replace(energy=heat), none._replace(momentum=momentum, force_w=force_w), lid_heat, ground_heat
+    none, zero = Sources.zero(air), xp.zeros_like(air.mass[0])
+    return ({"sensible heat": none._replace(energy=heat),
+             "friction": none._replace(momentum=momentum, force_w=force_w)},
+            Ground(-ground_heat, zero, zero, zero, lid_heat))
+
+
+def between_plates(air, config, params):
+    """({process: Sources}, :class:`Ground`) of what the plates do to dry air: "sensible heat", which is conduction, and
+    "friction", which is viscosity. They bring no mass. The rest is as in :func:`physics`. Raises ValueError for air
+    with water."""
+    if len(air.water):
+        raise ValueError(f"the air between plates must be dry, but the state has {len(air.water)} water(s)")
+    return _plates(air, _layers(air, "dry", params), config, params)
 
 
 def _evaporation(rate, T_s, air, T, config, planet):
@@ -440,8 +451,8 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     zero = xp.zeros_like(air.mass[0])
 
     if surface == "plates":
-        out["sensible heat"], out["friction"], lid_heat, heat = _plates(air, layers, config, params)
-        return out, Ground(-heat, zero, zero, zero, lid_heat)
+        acting, ground = _plates(air, layers, config, params)
+        return out | acting, ground
 
     def lowest(flux):
         return xp.concatenate([xp.zeros_like(air.mass[:-1]), flux[None]])

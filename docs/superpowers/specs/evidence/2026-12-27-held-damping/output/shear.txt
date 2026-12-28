@@ -1,0 +1,13 @@
+E1227 19:22:55.980385 22166339 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 19:23:02.355519 22166335 slow_operation_alarm.cc:140] The operation took 2m6.557078s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+shear, held, limit 7 s: 0.5: -6.7e-03 (wave 12, 0.54 pi) slow +2.0e-15; 0.6: -3.7e-03 (wave 9, 0.51 pi) beyond -1.9e-02 slow +1.3e-15; 0.7: +1.5e-02 (wave 18, 0.99 pi, e in 0.092 h) beyond +1.5e-02 slow +2.0e-15; 0.8: +2.3e-02 (wave 14, 0.98 pi, e in 0.069 h) beyond +2.3e-02 slow +2.0e-15; 0.9: +2.8e-02 (wave 12, 0.97 pi, e in 0.063 h) beyond +2.8e-02 slow +2.0e-15
+shear, damped=0.05, limit 7 s: 0.5: -2.3e-02 (wave 11, 0.50 pi) slow +1.8e-15; 0.6: -2.0e-02 (wave 8, 0.50 pi) beyond -7.2e-02 slow +1.8e-15; 0.7: -1.9e-02 (wave 7, 0.53 pi) beyond -4.5e-02 slow +2.7e-15; 0.8: -1.5e-02 (wave 6, 0.53 pi) beyond -4.5e-02 slow +2.0e-15; 0.9: -1.2e-02 (wave 5, 0.50 pi) beyond -4.7e-02 slow +1.8e-15
+shear, damped=0.1, limit 7 s: 0.5: -3.3e-02 (wave 6, 0.51 pi) slow +2.4e-15; 0.6: -3.1e-02 (wave 8, 0.51 pi) beyond -1.2e-01 slow +1.8e-15; 0.7: -2.6e-02 (wave 7, 0.53 pi) beyond -9.8e-02 slow +2.0e-15; 0.8: -2.2e-02 (wave 6, 0.53 pi) beyond -9.9e-02 slow +2.2e-15; 0.9: -2.0e-02 (wave 5, 0.50 pi) beyond -9.0e-02 slow +2.9e-15
+shear, damped=0.2, limit 7 s: 0.5: -3.5e-02 (wave 1, 0.54 pi) slow +1.4e-05; 0.6: -3.2e-02 (wave 1, 0.51 pi) beyond -1.9e-01 slow +2.0e-05; 0.7: -3.6e-02 (wave 3, 0.50 pi) beyond -1.7e-01 slow +2.7e-05; 0.8: -3.5e-02 (wave 1, 0.53 pi) beyond -1.5e-01 slow +3.6e-05; 0.9: -3.4e-02 (wave 2, 0.50 pi) beyond -1.5e-01 slow +4.5e-05

@@ -1,0 +1,12 @@
+viscosity alone, held, 0.40 of the limit, dt 0.1992 s: runs 600 s, largest |w| 31.780 m/s
+viscosity alone, held, 0.50 of the limit, dt 0.2490 s: fails at 351 s
+viscosity alone, held, 0.60 of the limit, dt 0.2988 s: fails at 242 s
+viscosity alone, held, 0.80 of the limit, dt 0.3985 s: runs 600 s, largest |w| 2.090 m/s
+conduction alone, held, 0.40 of the limit, dt 0.1992 s: fails at 437 s
+conduction alone, held, 0.50 of the limit, dt 0.2490 s: fails at 435 s
+conduction alone, held, 0.60 of the limit, dt 0.2988 s: fails at 435 s
+conduction alone, held, 0.80 of the limit, dt 0.3985 s: fails at 434 s
+a hundredth, held, 0.40 of the limit, dt 0.1992 s: runs 600 s, largest |w| 14.772 m/s
+a hundredth, held, 0.50 of the limit, dt 0.2490 s: runs 600 s, largest |w| 14.397 m/s
+a hundredth, held, 0.60 of the limit, dt 0.2988 s: runs 600 s, largest |w| 14.667 m/s
+a hundredth, held, 0.80 of the limit, dt 0.3985 s: runs 600 s, largest |w| 14.932 m/s

@@ -1,0 +1,5 @@
+the case, stages, largest real positive eigenvalue, growth per second by share of the limit: 0.05: +0.00868, 0.2: +0.00868, 0.4: +0.00868, 0.6: +0.00868, 0.8: +0.00868, 1: +0.00868
+contrast 0.3, 4600 m, stages, largest real positive eigenvalue, growth per second by share of the limit: 0.05: +0.00881, 0.2: +0.00881, 0.4: +0.00881, 0.6: +0.00881, 0.8: +0.00881, 1: +0.00882
+Ra 1000, stages, largest real positive eigenvalue, growth per second by share of the limit: 0.05: +0.00013, 0.2: +0.00004, 0.4: +0.00018, 0.6: +0.00015, 0.8: +0.00003, 1: +0.00001
+Ra 1e6, stages, largest real positive eigenvalue, growth per second by share of the limit: 0.05: +0.02105, 0.2: +0.02105, 0.4: +0.02105, 0.6: +0.02105, 0.8: +0.02105, 1: +0.02105
+cells 4 x as wide, stages, largest real positive eigenvalue, growth per second by share of the limit: 0.05: +0.01088, 0.2: +0.01088, 0.4: +0.01088, 0.6: +0.01088, 0.8: +0.01088, 1: +0.01088

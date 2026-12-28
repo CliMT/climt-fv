@@ -1,0 +1,8 @@
+viscosity alone, sub-steps, stages, 0.4 of the limit, dt 0.1992 s: runs 600 s, largest |w| 2.097 m/s
+viscosity alone, sub-steps, stages, 0.6 of the limit, dt 0.2988 s: runs 600 s, largest |w| 2.096 m/s
+viscosity alone, sub-steps, stages, 0.8 of the limit, dt 0.3985 s: runs 600 s, largest |w| 2.095 m/s
+viscosity alone, explicit, held, 0.8 of the limit, dt 0.0866 s: runs 600 s, largest |w| 2.097 m/s
+conduction alone, sub-steps, stages, 0.4 of the limit, dt 0.1992 s: fails at 437 s
+conduction alone, sub-steps, stages, 0.6 of the limit, dt 0.2988 s: fails at 427 s
+conduction alone, sub-steps, stages, 0.8 of the limit, dt 0.3985 s: fails at 427 s
+conduction alone, explicit, held, 0.8 of the limit, dt 0.0866 s: fails at 425 s
