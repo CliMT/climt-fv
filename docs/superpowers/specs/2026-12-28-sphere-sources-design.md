@@ -1,6 +1,6 @@
 # Sources of mass, water, momentum and energy on the hydrostatic sphere: design
 
-**Status: for Joy to review. Nothing is built.** It answers issue 155 and covers issue 29. The equations were tried on a copy of the library; the trial and its output are in
+**Status: approved by Joy on 28 December; not built yet.** The plan is [`../plans/2026-12-28-sphere-sources.md`](../plans/2026-12-28-sphere-sources.md). It answers issue 155 and covers issue 29. The equations were tried on a copy of the library; the trial and its output are in
 [`evidence/2026-12-28-sphere-sources/`](evidence/2026-12-28-sphere-sources/).
 
 ## 1. Why, and what for
@@ -75,7 +75,7 @@ def processes(state, t, config, planet, column):            # called once per st
     rate = ...                                              # kg/m2/s condensing in each layer
     rain, fallen = sphere_sources.raining_out(rate, state, config, planet, column)
     vapour = sphere_sources.from_ground(evaporation, t_ground, state, config, planet, column)
-    return sources.add(rain, vapour)
+    return sphere_sources.add(rain, vapour)
 
 sphere.run(state, config, planet, column, dt, nsteps, processes=processes)
 ```
@@ -83,9 +83,9 @@ sphere.run(state, config, planet, column, dt, nsteps, processes=processes)
 - **`sphere.step`, `tendency` and `max_stable_dt`** take `sources=None`; **`run`** takes `processes=None`, called as in the box. `forcing` stays and still acts after the step. With neither, every number is what it is now.
 - **`Sources` is the box's type.** On the sphere `momentum` is (angular momentum per area on the west faces, kg/s², momentum per area on the row edges between the poles, N/m²), and `force_w` must be 0. A wrong shape is refused with a message.
 - **Makers**, in the new `climt_fv/dycore/sphere_sources.py`: `raining_out`, `falling`, `leaving`, `conversion`, `condensation` and `from_ground`, with the box's names and meanings.
-- **`from_tendencies(dT_dt, dq_dt, ...)`** is for climt-like physics: dT/dt at fixed pressure, and dq/dt while the layer keeps its dry air. With S = m (dq/dt)/(1 − q),
+- **`from_tendencies(dT_dt, dq_dt, ...)`** is for climt-like physics: dT/dt at fixed pressure, and dq/dt of each water while the layer keeps its dry air. With S = m Σ(dq/dt)/(1 − Σq) and S_q = m dq/dt + q S,
 
-      S_E = m c_p dT/dt + (h_vapour + g z + K) S
+      S_E = m c_p dT/dt + Σ_waters (h_water + g z + K) S_q
 
   and S_A = S A, S_v = S v. In the trial the layers then warm at the dT/dt given, for a vapour share of 0.02 and of 0.9. Pressure that falls because mass left above cools them further, and the dycore does that by itself.
   If the physics uses another latent heat than the dycore, the difference is in S_E, where it can be seen, and is not hidden.
@@ -126,10 +126,10 @@ adjustment through the column in about 25 s per scale height. That needs w and z
 | Control: the energy that rain and vapour carry is ignored | must fail | −153 W/m² |
 | Control: the heat computed once | gap in proportion to the step | halves |
 | Ten equal layers, rain from the fourth | 3 kg/m² down, 6 up | by hand |
-| Rain and evaporation of a column at rest against the box's hydrostatic column | rates agree to 10⁻¹² | not tried |
-| `from_tendencies` meets dT/dt | 10⁻⁸ relative | 10⁻¹⁰ |
-| A source that empties a cell of water to zero, with a limiter | no water below zero | not tried |
-| NumPy against JAX; gradient with respect to a rain rate | 10⁻¹²; 10⁻⁵ of a central difference | not tried |
+| Rain and evaporation of a column at rest against the box's hydrostatic column | rates agree to 10⁻¹² | 5×10⁻¹⁶ |
+| `from_tendencies` meets dT/dt, one and two waters | 10⁻⁸ relative | 10⁻¹⁰ |
+| Sources that take all vapour of every cell in a step, with a limiter | none below −10⁻¹³ of the largest amount | −8×10⁻¹⁷ |
+| NumPy against JAX; gradient with respect to a rain rate | 10⁻¹²; 10⁻⁵ of a central difference | 8×10⁻¹⁷; 2×10⁻⁸ |
 | Slow: 64 rows, several days with condensation at saturation, rain and evaporation | runs, budgets close | not tried |
 
 ## 9. Order of work
