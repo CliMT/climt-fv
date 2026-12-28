@@ -1,6 +1,6 @@
 # One description of how a field is carried: design
 
-Status: draft of 28 December 2026, for review. Nothing in the library has changed.
+Status: approved by Joy on 28 December 2026. Not built yet; nothing in the library has changed.
 
 ## Why
 
@@ -155,7 +155,7 @@ climt then maps its names to these: `{"specific_humidity": "vapour", "ozone": "s
 - **Before `VAPOUR` is recommended or becomes a default:** a moist run of a whole model beside today's choice, comparing rain,
   humidity and cost. Such a run is queued only with Joy's word.
 
-## My choices, to check in review
+## My choices, which Joy saw before approving
 
 1. `VAPOUR` takes `upwind5` in the horizontal. It lowers l2 from 0.056 to 0.044 beside `upwind3`, but this is one flow.
 2. The object is called `Transport`, although there is a module `climt_fv.transport`.
