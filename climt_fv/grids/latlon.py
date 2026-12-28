@@ -42,6 +42,9 @@ class LatLonGrid:
         self.lon = 2 * np.pi * np.arange(self.nlon) / self.nlon
         self.north_first = bool(lat[0] > lat[-1])
 
+        if np.ndim(radius) not in (0, 3) or not (np.isfinite(radius).all() and np.all(np.asarray(radius) > 0)):
+            raise ValueError("radius must be positive: one number, or one per level with the shape (levels, 1, 1); got "
+                             f"{radius!r}")
         if np.ndim(radius) == 0:
             radius = float(radius)
         else:
@@ -335,11 +338,9 @@ class LatLonGrid:
                     num = num * (phi_mid - self._yq_nodes[t])
             v_mid = v_mid + (num / self._yq_den[s]) * v[..., self._yq_faces[s], :]
         turned = xp.clip((dt / self.radius) * v_mid, phi - half, phi + half)  # φ_face − φ_d, φ_d kept on the sphere
-        w = self._sign * v  # index direction
-        up_is_lo = w >= 0  # upwind cell k − 1
-        dsig = self._dsig
-        dsig_up = xp.where(up_is_lo, dsig[self._up_lo], dsig[self._up_hi])
         # sin φ_face − sin φ_d as a product: their difference would lose digits in slow winds
-        swept = 2.0 * xp.cos(phi - 0.5 * turned) * xp.sin(0.5 * turned)
-        c = self._sign * swept / dsig_up
+        swept = self._sign * 2.0 * xp.cos(phi - 0.5 * turned) * xp.sin(0.5 * turned)  # index direction
+        dsig = self._dsig
+        # Swept from cell k − 1 if positive. The wind at the face may have the other sign.
+        c = swept / xp.where(swept >= 0, dsig[self._up_lo], dsig[self._up_hi])
         return xp.where(self._pole, 0.0, c)

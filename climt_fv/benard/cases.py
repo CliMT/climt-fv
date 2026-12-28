@@ -188,8 +188,8 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     ``e_ref``, ``t_rad``, ``t_ground`` and ``cloud``.
 
     ``cloud``, a :class:`climt_fv.benard.physics.Cloud`, says how the rain of "full" air evaporates and falls, and
-    ``cloud_params`` are parameters of its own; None is the rain on Earth of ``benard.earth_rain``. "cloudy" air needs
-    one that also says how much condenses.
+    ``cloud_params`` are parameters of its own; None is the rain on Earth of ``benard.earth_rain``, for Earth only.
+    "cloudy" air needs one that also says how much condenses.
 
     Warns (UserWarning) if ``kind`` is "dilute" and the saturation mass fraction at the ground exceeds 0.1, where vapour
     without weight is no approximation any more.
@@ -203,6 +203,9 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
         raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")
     air = _KINDS[kind]
     earths = air.rains and not air.clouds and cloud is None
+    if earths and not (planet is None or planet == Planet.earth()):
+        raise ValueError(f'kind="{kind}" on another planet than Planet.earth() needs its own cloud, a benard.Cloud: '
+                         "the rain of benard.earth_rain is fitted to Earth's air and water")
     config = BoxConfig(grid, kind=kind, surface=surface, entropy=not air.dilute if entropy is None else entropy,
                        cloud=earth_rain.EARTH if earths else cloud)
     planet = Planet.earth() if planet is None else planet
@@ -243,13 +246,16 @@ def thin_layer(ra, contrast=.1, adiabatic=.5, cells=24, hydrostatic=False, schem
     for name, value in (("ra", ra), ("contrast", contrast), ("adiabatic", adiabatic)):
         if not value > 0:
             raise ValueError(f"{name} must be > 0, got {value!r}")
+    if not (1 + adiabatic) * contrast < 2:
+        raise ValueError(f"(1 + adiabatic) contrast must be below 2, else the lid is not above 0 K, got contrast = "
+                         f"{contrast!r} and adiabatic = {adiabatic!r}")
     planet = Planet.earth()
     middle = 300.
     excess = contrast * middle
     depth = adiabatic * excess * planet.cp_dry / planet.g0
     total = (1 + adiabatic) * excess
     grid = DycoreConfig((cells, 1, cells), depth / cells, hydrostatic=hydrostatic, scalar_scheme=scheme,
-                        momentum_scheme=scheme)
+                        momentum_scheme=scheme, limiter=None)
     config = BoxConfig(grid, kind="dry", surface="plates", entropy=False)
 
     above = np.linspace(1., 0., cells + 1)                              # height over depth
@@ -399,7 +405,8 @@ def moist_bubble(cloud, cloud_params=(), cells=(100, 1, 200), scheme="upwind5", 
     mass = mass / lighter
     water, entropy = layers(mass, T)
 
-    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, n_acoustic=n_acoustic)
+    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, limiter=None,
+                        n_acoustic=n_acoustic)
     config = BoxConfig(grid, kind="cloudy", surface="fixed", cloud=cloud)
     params = params._replace(t_ground=float(T[-1, 0, 0]), cloud=cloud_params)
     still = tuple(np.zeros(cells) for _ in grid.geometry.shifts)

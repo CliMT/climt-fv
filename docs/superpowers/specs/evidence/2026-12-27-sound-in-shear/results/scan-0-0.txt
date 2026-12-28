@@ -1,0 +1,6 @@
+0 0.0 rows=1 columns=48 share=.7,.8,1
+    .7 x limit,  4.897 s:  +10.8561 per hour; wave (18, 0), turns +0.99 pi, its sound 0.98 pi; 2 of 25 waves grow by more than 0.1 per hour
+    .8 x limit,  5.597 s:  +14.5040 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+     1 x limit,  6.996 s:  +14.5421 per hour; wave (11, 0), turns +0.97 pi, its sound 1.00 pi; 2 of 25 waves grow by more than 0.1 per hour
+0 0.0 rows=1 columns=48 top=40 bottom=0 share=.8
+    .8 x limit,  5.892 s:   +6.2079 per hour; wave (13, 0), turns +0.97 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour

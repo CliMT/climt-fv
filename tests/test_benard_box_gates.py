@@ -81,10 +81,11 @@ def test_entropy_gap_halves_with_the_step():
 
 
 @functools.lru_cache(maxsize=None)
-def nusselt_of_a_thin_layer(hydrostatic):
+def nusselt_of_a_thin_layer(hydrostatic, n_acoustic=None):
     """(superadiabatic Nusselt number three quarters through the run, at its end), each from 200 steps."""
     config, params, column, state = cases.thin_layer(2e3 if hydrostatic else 1e4, contrast=.1, cells=24,
                                                      hydrostatic=hydrostatic)
+    config = dataclasses.replace(config, dycore=dataclasses.replace(config.dycore, n_acoustic=n_acoustic))
     dt = float(box.max_stable_dt(state, config, params, column))
     depth = config.dycore.spacing * 24
     fall = (depth / (params.planet.g0 * .1))**.5                                    # s
@@ -108,6 +109,11 @@ def test_thin_layer_gives_the_boussinesq_heat_flux(hydrostatic, boussinesq, bar)
     earlier, nusselt = nusselt_of_a_thin_layer(hydrostatic)
     assert abs(earlier / nusselt - 1) < 1e-3                                        # steady
     assert abs(nusselt / boussinesq - 1) < bar
+
+
+def test_a_thin_layer_has_the_same_heat_flux_with_acoustic_sub_steps():
+    explicit, split = nusselt_of_a_thin_layer(False)[1], nusselt_of_a_thin_layer(False, 4)[1]
+    assert abs(split / explicit - 1) < 1e-3
 
 
 def dilute_and_full(e_ref, lapse):

@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from climt_fv.filters import polar_filter
 from climt_fv.shallow_water import cases
 from climt_fv.shallow_water.sphere import (
     SphereConfig, energy, from_winds, max_stable_dt, potential_enstrophy, run, step, tendency, total_angular_momentum,
@@ -35,8 +36,10 @@ def test_budgets(upwind, columns):
     def u_mean(q):
         return .5 * (q + np.roll(q, 1, -1))
 
-    # Pressure times the difference of h sums to 0 along a row; what is left is the push on the ground.
-    ground_push = -PLANET.g0 * u_mean(state.h) * (ground - np.roll(ground, 1, -1)) * config.columns / (2 * np.pi)
+    # Pressure times the difference of h sums to 0 along a row; what is left is the push on the ground, by the filtered
+    # depth.
+    depth = polar_filter(u_mean(state.h), config.grid, lat_cut=config.lat_cut)
+    ground_push = -PLANET.g0 * depth * (ground - np.roll(ground, 1, -1)) * config.columns / (2 * np.pi)
     assert closure(area * rates.angular_momentum, -area * ground_push) < 1e-13
 
     a = R * (u + PLANET.omega * R)
@@ -45,6 +48,19 @@ def test_budgets(upwind, columns):
              .25 * v**2 * (area[1:] * rates.h[1:] + area[:-1] * rates.h[:-1]),
              area * PLANET.g0 * (state.h + ground) * rates.h)
     assert closure(*parts, flux.removed) < 1e-13
+
+
+def test_short_waves_of_the_depth_do_not_move_beside_a_pole():
+    """The filter holds the flux of the depth, not only the winds: in a uniform wind along a row a short wave of the
+    depth changes the depth by sigma of ``filters.polar_filter`` times what it would without the filter (issue 33)."""
+    config = SphereConfig(36, 72)
+    wave = np.cos(2 * np.pi * 30 * np.arange(72) / 72)
+    h = 1000. * (1 + .1 * wave) * np.ones((36, 1))
+    _, flux = tendency(from_winds(h, 20. * np.ones((36, 72)), np.zeros((35, 72)), config, PLANET), config, PLANET)
+    share = abs(np.fft.rfft(flux.x)[:, 30] / np.fft.rfft(flux.x)[:, 0])
+    alone = .1 * np.cos(np.pi * 30 / 72) / 2                      # of the means of h between neighbours
+    sigma = np.cos(config.latitudes) / (np.cos(config.lat_cut) * np.sin(np.pi * 30 / 72))
+    np.testing.assert_allclose(share, alone * np.minimum(1, sigma), rtol=1e-10)
 
 
 def test_diagnostics_of_rigid_rotation():
@@ -166,3 +182,33 @@ def test_a_cell_that_runs_dry_stops_the_run():
     dt = max_stable_dt(state, config, PLANET)
     with pytest.raises(FloatingPointError, match=r"step \d+: .*ran dry"):
         run(state, config, PLANET, dt, 400, check_every=5)
+
+
+def test_longest_step_without_a_polar_filter():
+    """The filter starts at the pole, so nothing is filtered and the row next to the pole sets the step."""
+    open_, narrow = SphereConfig(16, lat_cut=np.pi / 2), np.cos(SphereConfig(16).latitudes.max())
+    state = cases.steady_flow(16).state
+    steps = [max_stable_dt(state, config, PLANET) for config in (open_, SphereConfig(16, lat_cut=np.arccos(narrow)))]
+    np.testing.assert_allclose(steps[0], steps[1], rtol=1e-12)
+
+
+@pytest.mark.parametrize("depth, g0", [(500., 9.81), (500., .02)])
+def test_longest_step_where_rotation_is_faster_than_gravity_waves(depth, g0):
+    """On few rows, or with little gravity, the inertial oscillation sets the step."""
+    config, planet = SphereConfig(8), PLANET._replace(g0=g0)
+    rest = from_winds(np.full((8, 16), depth), np.zeros((8, 16)), np.zeros((7, 16)), config, planet)
+    dt = max_stable_dt(rest, config, planet)
+    random = np.random.default_rng(0)
+    state = from_winds(rest.h, 1e-6 * random.standard_normal((8, 16)), 1e-6 * random.standard_normal((7, 16)), config,
+                       planet)
+    size = []
+    for _ in range(60):
+        state, _ = step(state, config, planet, dt)
+        size.append(sum((q**2).sum() for q in winds(state, config, planet))**.5)
+    assert size[-1] < 1.01 * size[29]
+
+
+@pytest.mark.parametrize("rows", [4, 5, 8])
+def test_short_waves_on_few_rows(rows):
+    u = np.random.default_rng(0).standard_normal((rows, 2 * rows))
+    assert 0 < cases.short_waves(u) < 1

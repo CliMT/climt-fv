@@ -98,19 +98,18 @@ on_the_noise_boxes = pytest.mark.parametrize("shape, lattice", [((10, 1, 12), "s
                                                                 ((10, 12, 12), "hexagons")])
 
 
-def _noisy_wind(shape, lattice):
+def _noisy_wind(shape, lattice, along=(20., 20., 0.), **choices):
     """(config, state, column, limit): 10 layers of equal mass under a lid at 10 hPa, 288 K, cells of 1 km, a wind of
     20 m/s along x and y (on hexagons the third direction is the second less the first) with noise of 1e-6 m/s. The
-    ``limit`` is that of the wind without the noise, with no margin."""
-    config = DycoreConfig(shape, 1e3, lattice, n_acoustic=4)
+    ``limit`` is that of the wind without the noise, with no margin. ``along`` holds other winds, one per direction."""
+    config = DycoreConfig(shape, 1e3, lattice, **{"n_acoustic": 4, **choices})
     interfaces = np.linspace(1e3, 1e5, shape[0] + 1)[:, None, None]
     column = Column(1e3, np.full((shape[0], 1, 1), 1 / shape[0]))
     zero = np.zeros(shape)
     mass = np.diff(interfaces, axis=0) / PLANET.g0 + zero
     entropy = mass * sigma(288., .5 * (interfaces[1:] + interfaces[:-1]), mass, (), PLANET)
     z = balanced_heights(mass, entropy, (), 0., PLANET, column)
-    speeds = (20., 20., 0.)[:len(config.geometry.shifts)]
-    state = DycoreState(tuple(zero + u for u in speeds), mass, entropy, (), z, zero)
+    state = DycoreState(tuple(zero + u for u in along[:len(config.geometry.shifts)]), mass, entropy, (), z, zero)
     limit = max_stable_dt(state, config, PLANET, safety=1., column=column)
     rng = np.random.default_rng(0)
     state = state._replace(wind=tuple(u + rng.uniform(-1e-6, 1e-6, shape) for u in state.wind))
@@ -118,12 +117,13 @@ def _noisy_wind(shape, lattice):
 
 
 def _noise(state):
-    return max(float(jnp.abs(u - u.mean()).max()) for u in state.wind)
+    """The largest departure of the wind from its mean in the layer."""
+    return max(float(jnp.abs(u - u.mean((-2, -1), keepdims=True)).max()) for u in state.wind)
 
 
-def _growth_of_the_noise(shape, lattice, factor, steps):
+def _growth_of_the_noise(shape, lattice, factor, steps, **choices):
     """The noise after ``steps`` of ``factor`` x the limit, over that at the start."""
-    config, state, column, limit = _noisy_wind(shape, lattice)
+    config, state, column, limit = _noisy_wind(shape, lattice, **choices)
     jitted, start = jax.jit(step, static_argnums=1), _noise(state)
     for _ in range(steps):
         state, _ = jitted(state, config, PLANET, column, factor * limit)
@@ -140,8 +140,38 @@ def test_noise_does_not_grow_at_the_limit(shape, lattice):
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("n_acoustic, sound_damping", ((2, .05), (4, 1.)))
+def test_noise_does_not_grow_where_the_sub_step_sets_the_limit(n_acoustic, sound_damping):
+    """The damping makes the longest stable sub-step shorter, by sqrt(1 + 2 sound_damping). At rest, as a wind brings a
+    margin of its own."""
+    assert _growth_of_the_noise((10, 1, 12), "squares", 1., 400, along=(0.,), n_acoustic=n_acoustic,
+                                sound_damping=sound_damping) < 1
+
+
+@pytest.mark.slow
 @on_the_noise_boxes
 def test_noise_grows_beyond_the_limit(shape, lattice):
-    """Negative control, through ``step``, as ``run`` refuses such a step. The noise first shrinks, so 50 steps are too
-    few to see it grow; at 1.75 x the limit the run has blown up by then."""
-    assert _growth_of_the_noise(shape, lattice, 1.5, 200) > 10
+    """Negative control, through ``step``, as ``run`` refuses such a step. With the damping of sound the noise still
+    shrinks at 1.4 x the limit, and at 1.5 x the run blows up."""
+    assert not _growth_of_the_noise(shape, lattice, 1.5, 200) < 10       # not a number is growth too
+
+
+# From 60 m/s in the top layer to -20 m/s in the lowest. The lowest Richardson number is 3.6: the air itself is stable.
+SHEAR = np.linspace(60., -20., 10)[:, None, None]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("damping, grows", ((None, False), (0., True)))
+def test_sound_does_not_grow_in_wind_with_shear(damping, grows):
+    """At the default step, 0.8 x the limit, for an hour (issue 136). The negative control has no damping: the terms
+    held over a stage feed the waves of sound that turn half a circle per step."""
+    choices = {} if damping is None else {"sound_damping": damping}
+    ratio = _growth_of_the_noise((10, 1, 48), "squares", .8, 640, along=(SHEAR,), **choices)
+    assert not ratio < 1e3 if grows else ratio < 1      # not a number is growth too
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("lattice, along", (("squares", (SHEAR, 0. * SHEAR)),
+                                            ("hexagons", (SHEAR, .5 * SHEAR, -.5 * SHEAR))))
+def test_sound_does_not_grow_in_wind_with_shear_in_three_dimensions(lattice, along):
+    assert _growth_of_the_noise((10, 24, 24), lattice, .8, 640, along=along) < 1

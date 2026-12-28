@@ -1,0 +1,22 @@
+E1227 18:16:36.016749 22093717 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 18:19:31.456636 22093673 slow_operation_alarm.cc:140] The operation took 4m55.512991s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+box 50 m, held, limit 0.404 s: 0.5: -1.9e-04 (wave 10, 0.55 pi); 0.6: -2.5e-04 (wave 8, 0.54 pi) beyond -5.5e-04; 0.7: -3.2e-04 (wave 7, 0.56 pi) beyond -5.7e-04; 0.8: -4.1e-04 (wave 6, 0.55 pi) beyond -5.6e-04; 0.9: -5.1e-04 (wave 6, 0.62 pi) beyond -6.5e-04
+box 50 m, stages, limit 0.404 s: 0.5: -1.9e-04 (wave 10, 0.55 pi); 0.6: -2.5e-04 (wave 8, 0.54 pi) beyond -5.5e-04; 0.7: -3.3e-04 (wave 7, 0.56 pi) beyond -5.8e-04; 0.8: -4.2e-04 (wave 6, 0.55 pi) beyond -5.7e-04; 0.9: -5.3e-04 (wave 5, 0.52 pi) beyond -6.7e-04
+box 50 m, uncentred, limit 0.404 s: 0.5: -4.8e-07 (wave 24, 0.88 pi); 0.6: +2.1e-06 (wave 24, 0.89 pi, e in 32 h) beyond +2.1e-06; 0.7: +7.3e-06 (wave 24, 0.69 pi, e in 11 h) beyond +7.3e-06; 0.8: +9.2e-06 (wave 18, 0.61 pi, e in 9.8 h) beyond +9.2e-06; 0.9: +1.0e-05 (wave 15, 0.59 pi, e in 9.8 h) beyond +1.0e-05
+E1227 18:49:50.683251 22093717 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 18:50:36.265811 22093673 slow_operation_alarm.cc:140] The operation took 2m45.667846s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+box 50 m, damped=0.1, limit 0.404 s: 0.5: -3.0e-02 (wave 2, 0.50 pi); 0.6: -3.1e-02 (wave 6, 0.50 pi) beyond -1.3e-01; 0.7: -3.1e-02 (wave 6, 0.50 pi) beyond -1.4e-01; 0.8: -3.3e-02 (wave 2, 0.52 pi) beyond -1.3e-01; 0.9: -3.3e-02 (wave 4, 0.52 pi) beyond -1.4e-01

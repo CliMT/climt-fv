@@ -1,0 +1,3 @@
+cells 4 x as wide, held, 0.40 of the limit, dt 0.7969 s: runs 600 s, largest |w| 8.731 m/s
+cells 4 x as wide, held, 0.60 of the limit, dt 1.1954 s: runs 600 s, largest |w| 8.738 m/s
+cells 4 x as wide, held, 0.80 of the limit, dt 1.5938 s: runs 600 s, largest |w| 8.750 m/s

@@ -1,0 +1,1 @@
+36 cells, viscosity's limit 1.60 of sound's, held: 0.2: +0.0000 (4.5 cells, turn 0.00), 0.3: +0.0000, 0.4: +0.0001 (2.1 cells, turn 3.14), 0.5: +0.0196 (2.1 cells, turn 3.14), 0.6: +0.0292 (2.8 cells, turn 3.14), 0.8: +0.0581 (2.0 cells, turn 1.76), 1: +0.0468 (3.0 cells, turn 1.36)

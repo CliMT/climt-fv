@@ -1,0 +1,1 @@
+centred2, 4 sub-steps, 0.95 of the limit, dt 0.4545 s (0.91): runs, sign-changing at most 3.8e-03; runs, sign-changing at most 3.7e-03; runs, sign-changing at most 3.7e-03; runs, sign-changing at most 3.7e-03; runs, sign-changing at most 3.7e-03; runs, sign-changing at most 4.1e-03

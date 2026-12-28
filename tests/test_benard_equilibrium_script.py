@@ -127,12 +127,22 @@ def test_a_line_holds_the_numbers_of_its_block(script, tmp_path, monkeypatch, ki
         assert line["largest_w"] is None
     else:
         assert line["largest_w"] == float(abs(np.asarray(air.w)).max()) > 0
-    if kind == "dry":
-        assert line["min_vapour"] is None and line["negative_vapour_mass"] is None
-    else:
-        vapour, mass = np.asarray(air.water[0]), np.asarray(air.mass)
-        assert line["min_vapour"] == min(float((vapour / mass).min()), 0.)
-        assert line["negative_vapour_mass"] == float(np.minimum(vapour, 0.).sum(axis=1).mean())
+    for i, name in enumerate(("vapour", "rain")):
+        if kind == "dry":
+            assert line[f"min_{name}"] is None and line[f"negative_{name}_mass"] is None
+        else:
+            water, mass = np.asarray(air.water[i]), np.asarray(air.mass)
+            assert line[f"min_{name}"] == min(float((water / mass).min()), 0.)
+            assert line[f"negative_{name}_mass"] == float(np.minimum(water, 0.).sum(axis=1).mean())
+
+
+def test_what_is_negative_of_a_water(script):
+    mass = np.full((2, 3, 1, 2), 10.)                                   # (time, level, y, x), kg/m2
+    water = np.zeros_like(mass)
+    assert script.below_zero(water, mass) == (0., 0.)
+    water[0, 1, 0, 0], water[1, 2, 0, 1], water[1, 0, 0, 1] = -.02, -.06, 5.
+    # Four columns in all, and the positive water of a column does not make up for the negative.
+    assert script.below_zero(water, mass) == pytest.approx((-.006, -.08 / 4), rel=1e-12)
 
 
 @pytest.mark.slow
@@ -156,12 +166,63 @@ def test_other_arguments_do_not_go_on_from_a_state(script, tmp_path):
                         ("hydrostatic", arguments(tmp_path, 2, "dry", "--non-hydrostatic")),
                         ("columns", arguments(tmp_path, 2, "dry", columns=18)),
                         ("levels", arguments(tmp_path, 2, "dry", levels=10)),
-                        ("block", arguments(tmp_path, 2, "dry", block=30.))):
+                        ("block", arguments(tmp_path, 2, "dry", block=30.)),
+                        ("water_limiter", arguments(tmp_path, 2, "dry", "--water-limiter", "monotone")),
+                        ("n_acoustic", arguments(tmp_path, 2, "dry", "--non-hydrostatic", "--n-acoustic", "4")),
+                        ("longest_step", arguments(tmp_path, 2, "dry", "--longest-step", "4"))):
         with pytest.raises(SystemExit) as stop:
             script.main(other)
         assert isinstance(stop.value.code, str) and f"{name} " in stop.value.code, stop.value.code
         assert ((tmp_path / "state.npz").read_bytes(), (tmp_path / "blocks.jsonl").read_bytes()) == before
         assert sorted(os.listdir(tmp_path)) == found
+
+
+def test_the_options_of_the_scheme_reach_the_run(script, tmp_path, monkeypatch):
+    seen = {}
+
+    def run(state, config, params, column, dt, steps, **_):
+        seen.update(config=config.dycore, dt=dt)
+        raise SystemExit
+
+    monkeypatch.setattr(script.box, "run", run)
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic"))
+    assert seen["config"].limiters == (None, None) and seen["config"].n_acoustic is None and seen["dt"] > .05
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic", "--water-limiter", "monotone",
+                              "--n-acoustic", "4", "--longest-step", ".05"))
+    assert seen["config"].limiters == (None, "monotone") and seen["config"].n_acoustic == 4 and seen["dt"] <= .05
+
+
+def test_a_state_from_before_the_options_of_the_scheme_goes_on(script, tmp_path):
+    script.main(arguments(tmp_path, 1, "dry"))
+    old = saved(tmp_path)
+    made_with = json.loads(str(old["arguments"]))
+    for name in ("water_limiter", "n_acoustic", "longest_step"):
+        assert made_with.pop(name) is None
+    np.savez(tmp_path / "state.npz", **{**old, "arguments": json.dumps(made_with)})
+    script.main(arguments(tmp_path, 2, "dry"))
+    assert [line["block"] for line in lines(tmp_path)] == [1, 2]
+
+
+@pytest.mark.slow
+def test_a_run_with_the_options_of_the_scheme(script, tmp_path):
+    script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic", "--water-limiter", "monotone", "--n-acoustic", "4",
+                          "--longest-step", ".09"))
+    line, = lines(tmp_path)
+    assert line["dt"] <= .09 and line["restarts"] == 0 and line["min_vapour"] == 0. and line["largest_w"] > 0
+
+
+@pytest.mark.parametrize("wrong, named", ((("--n-acoustic", "4"), "--non-hydrostatic"),
+                                          (("--non-hydrostatic", "--n-acoustic", "3"), "even"),
+                                          (("--non-hydrostatic", "--n-acoustic", "0"), "even"),
+                                          (("--longest-step", "0"), "positive"),
+                                          (("--longest-step", "inf"), "finite"),
+                                          (("--longest-step", "nan"), "finite")))
+def test_wrong_options_of_the_scheme_are_named(script, tmp_path, capsys, wrong, named):
+    with pytest.raises(SystemExit):
+        script.main(arguments(tmp_path, 1, "full", *wrong))
+    assert named in capsys.readouterr().err
 
 
 def test_lines_without_a_state_are_not_added_to(script, tmp_path):

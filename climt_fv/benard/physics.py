@@ -214,8 +214,8 @@ def _layers(state, kind, params):
 def in_air(state, kind, config, params, cloud=None, dt=None):
     """({process: Sources}, Fallen) of the processes in the air; ``config`` is a ``DycoreConfig`` and ``cloud`` the
     :class:`Cloud` of air with rain in it, "full" or "cloudy". ``dt`` (s) is the step: in it no more
-    rain evaporates than there is, and in "cloudy" air, which needs ``dt``, no more cloud turns into rain and no more
-    rain evaporates and falls out of a layer together. Without ``dt`` "full" air has no such limit.
+    rain evaporates and falls out of a layer together than there is, and in "cloudy" air, which needs ``dt``, no more
+    cloud turns into rain. Without ``dt`` "full" air has no such limit.
 
     The processes are "radiation", in "dilute" and "full" air "condensation", in "cloudy" air "cloud to rain", and in
     both with rain "rain evaporating" and "falling rain". "cloudy" air condenses after the step (``saturated``).
@@ -256,9 +256,8 @@ def _in_air(state, kind, config, params, cloud, layers, dt):
             there = xp.maximum(_water(state, kind, "cloud"), 0.)
             turned = xp.clip(depth * turned, 0., there / dt)
             out["cloud to rain"] = dycore.sources.conversion(turned, state, air.waters.index("cloud"), rain)
+        if dt is not None:
             back, flux = _no_more_than_there_is(back, flux, drops / dt)
-        elif dt is not None:
-            back = xp.minimum(back, drops / dt)         # the limit on dt keeps the fall within a layer
         out["rain evaporating"] = dycore.sources.condensation(-back, state, into=rain)
         flux = xp.concatenate([xp.zeros_like(flux[:1]), flux])
         out["falling rain"], fallen = dycore.sources.falling(flux, state, config, air_planet(kind, params.planet),
@@ -272,7 +271,8 @@ def _no_more_than_there_is(one, other, most):
     xp = namespace(one, other, most)
     both = one + other
     short = both > most
-    share = xp.where(short, most / xp.where(short, both, 1.), 1.)
+    some = short & (both > 1e-150)      # the square of a smaller one, in the gradient of the ratio, underflows
+    share = xp.where(some, most / xp.where(some, both, 1.), xp.where(short, 0., 1.))
     return share * one, share * other
 
 
@@ -282,15 +282,16 @@ def saturated(state, kind, cloud, config, params, column):
 
     Every layer keeps its mass, water, winds and energy whatever ``cloud`` returns; no more condenses than the vapour
     there is and no more evaporates than the cloud. In a hydrostatic run the caller has balanced ``state.z``, and it is
-    balanced again."""
+    balanced again. Raises ValueError for another ``kind``, which has no cloud to be at saturation with."""
+    if not _KINDS[kind].clouds:
+        raise ValueError(f'only air of kind "cloudy" comes to saturation at once, got kind={kind!r}')
     _check_cloud(kind, cloud)
     layers = _layers(state, kind, params)
     vapour, held, rain = (_water(state, kind, name) for name in ("vapour", "cloud", "rain"))
     amount = cloud.condense(state.mass, vapour, held, rain, layers.T, layers.p, layers.depth, config.hydrostatic,
                             params)
     xp = namespace(vapour, held, amount)
-    least = -xp.maximum(held, 0.)
-    amount = xp.clip(amount, least, xp.maximum(vapour, least))
+    amount = xp.clip(amount, -xp.maximum(held, 0.), xp.maximum(vapour, 0.))
     into = _KINDS[kind].waters.index("cloud")
     return dycore.sources.condensed(amount, state, config, params.planet, column, into=into)
 
@@ -307,23 +308,48 @@ def _fall_rate(state, kind, cloud, params):
     return xp.max(xp.where(_water(state, kind, "rain") > 0, speed / layers.depth, 0.))
 
 
-def slab_at(T, water, kind, params):
-    """The :class:`Slab` at temperature ``T`` (K) holding ``water`` (kg/m2), both (ny, nx).
+def _excess_decay(state, kind, hydrostatic, params):
+    """How many times faster than 1/tau the vapour above saturation goes when it condenses, in each layer: the heat of
+    condensation raises saturation, at constant pressure if ``hydrostatic``, else at constant volume. 1 where the air
+    boils, because nothing condenses there."""
+    layers = _layers(state, kind, params)
+    p, T = layers.p, layers.T
+    planet = params.planet
+    dilute = _KINDS[kind].dilute
+    latent = planet.latent_ref if dilute else dycore.thermo.latent_heat(T, planet)
+    R, cp = dycore.thermo.mixture(state.mass, state.water, air_planet(kind, planet))
+    e_s = saturation_pressure(T, kind, params)
+    xp = namespace(e_s, p, cp, latent)
+    by_T = latent / (planet.r_vap * T)                      # d ln(q_s)/d ln(T) at constant pressure
+    if hydrostatic:
+        warming = latent / cp
+        lighter = 0. if dilute else e_s / p                 # q_s is R/r_vap e_s/p, and vapour that goes lowers R
+    else:
+        by_T = by_T - 1.
+        warming = (latent if dilute else latent - planet.r_vap * T) / (cp - R)
+        lighter = 0.
+    q_s = saturation(p, T, state.mass, state.water, kind, params)
+    return xp.where(e_s < p, 1. + q_s * by_T * warming / T - lighter, 1.)
 
-    Water that weighs ("full") counts with its enthalpy in the slab's energy."""
+
+def slab_at(T, water, kind, params, height=0.):
+    """The :class:`Slab` at temperature ``T`` (K) holding ``water`` (kg/m2), both (ny, nx), at the ``height`` (m) of the
+    ground, ``state.z[-1]``.
+
+    Water that weighs ("full") counts with its enthalpy and its potential energy in the slab's energy."""
     planet = params.planet
     energy = params.slab_heat * T + 0 * water
     if _KINDS[kind].water_weighs:
-        energy = energy + water * dycore.thermo.enthalpies(T, planet)[2]
+        energy = energy + water * (dycore.thermo.enthalpies(T, planet)[2] + planet.g0 * height)
     return Slab(energy, water)
 
 
-def slab_temperature(slab, kind, params):
+def slab_temperature(slab, kind, params, height=0.):
     """Temperature (K) of the slab: the inverse of ``slab_at``."""
     if not _KINDS[kind].water_weighs:
         return slab.energy / params.slab_heat
     planet = params.planet
-    at_zero = dycore.thermo.enthalpies(0., planet)[2]
+    at_zero = dycore.thermo.enthalpies(0., planet)[2] + planet.g0 * height
     return (slab.energy - slab.water * at_zero) / (params.slab_heat + slab.water * planet.cp_cond)
 
 
@@ -349,8 +375,8 @@ def _between_plates(f, k, depth, top, bottom, config):
 
 
 def _plates(air, layers, config, params):
-    """(heat, friction, lid heat, ground heat) of dry air between no-slip plates at ``t_lid`` and ``t_ground``: the
-    Sources of conduction and of viscosity, and the heat into the air at each plate, W/m2.
+    """({process: Sources}, :class:`Ground`) of dry air between no-slip plates at ``t_lid`` and ``t_ground``: "sensible
+    heat" is conduction and "friction" viscosity.
 
     Friction states no energy: the dycore finds the heat of the lost wind energy itself.
     """
@@ -358,7 +384,8 @@ def _plates(air, layers, config, params):
     mu, depth = params.viscosity, layers.depth
     conductivity = mu * params.planet.cp_dry / params.prandtl
     heat, lid_heat, ground_heat = _between_plates(layers.T, conductivity, depth, params.t_lid, params.t_ground, config)
-    momentum = tuple(_between_plates(u, mu, depth, 0., 0., config)[0] for u in air.wind)
+    momentum = tuple(_between_plates(u, mu, .5 * (depth + behind(depth, shift)), 0., 0., config)[0]
+                     for u, shift in zip(air.wind, config.geometry.shifts, strict=True))
 
     force_w = 0 * air.w
     if not config.hydrostatic:
@@ -367,8 +394,37 @@ def _plates(air, layers, config, params):
         force_w = strain - xp.concatenate([0 * strain[:1], strain[:-1]])
         between = xp.concatenate([.5 * depth[:1], .5 * (depth[1:] + depth[:-1])])
         force_w = force_w + _across(air.w, mu, between, config)
-    none = Sources.zero(air)
-    return none._replace(energy=heat), none._replace(momentum=momentum, force_w=force_w), lid_heat, ground_heat
+    none, zero = Sources.zero(air), xp.zeros_like(air.mass[0])
+    return ({"sensible heat": none._replace(energy=heat),
+             "friction": none._replace(momentum=momentum, force_w=force_w)},
+            Ground(-ground_heat, zero, zero, zero, lid_heat))
+
+
+def between_plates(air, config, params):
+    """({process: Sources}, :class:`Ground`) of what the plates do to dry air: "sensible heat", which is conduction, and
+    "friction", which is viscosity. They bring no mass. The rest is as in :func:`physics`. Raises ValueError for air
+    with water."""
+    if len(air.water):
+        raise ValueError(f"the air between plates must be dry, but the state has {len(air.water)} water(s)")
+    return _plates(air, _layers(air, "dry", params), config, params)
+
+
+def _evaporation(rate, T_s, air, T, config, planet):
+    """The Sources of vapour that crosses the ground at ``rate`` (kg/m2/s, (ny, nx)): upward from rest at the ground's
+    temperature ``T_s``, downward, which is dew, with the wind, the temperature ``T`` and the kinetic energy of the
+    lowest layer."""
+    xp = namespace(rate, T_s, T, air.mass, *air.wind, air.z, *planet)
+    up = dycore.sources.from_ground(xp.maximum(rate, 0.), T_s, air, config, planet)
+    dew = xp.minimum(rate, 0.)
+    aloft = xp.zeros_like(air.mass[:-1])
+    mass = xp.concatenate([aloft, dew[None]])
+    carried = (dycore.thermo.enthalpies(T, planet)[1] + dycore.energy.kinetic(air, config)[-1]
+               + planet.g0 * air.z[-1])
+    down = Sources.zero(air)
+    down = down._replace(mass=mass, water=(mass, *down.water[1:]),
+                         momentum=dycore.sources.with_local_wind(mass, air, config),
+                         energy=xp.concatenate([aloft, (dew * carried)[None]]))
+    return dycore.sources.add(up, down)
 
 
 def physics(air, slab, dt, kind, surface, config, params, cloud=None):
@@ -380,7 +436,8 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     ``dt`` seconds), "fixed" (the same at ``t_ground``, and the ground never runs dry) or "plates" (dry air only:
     conduction and no slip at ``t_ground`` and ``t_lid``, ``viscosity`` and ``prandtl`` in the air). With "slab" and
     "fixed" ``lid_heat`` is 0 and ``viscosity`` is not used. The ground books what crosses it whatever ``surface`` is;
-    the momentum it takes is not booked.
+    the momentum it takes is not booked. Dew, evaporation below 0, takes the wind, temperature and kinetic energy of the
+    lowest layer along.
     """
     if surface not in _SURFACES:
         raise ValueError(f"surface must be one of {_SURFACES}, got {surface!r}")
@@ -394,13 +451,13 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
     zero = xp.zeros_like(air.mass[0])
 
     if surface == "plates":
-        out["sensible heat"], out["friction"], lid_heat, heat = _plates(air, layers, config, params)
-        return out, Ground(-heat, zero, zero, zero, lid_heat)
+        acting, ground = _plates(air, layers, config, params)
+        return out | acting, ground
 
     def lowest(flux):
         return xp.concatenate([xp.zeros_like(air.mass[:-1]), flux[None]])
 
-    T_s = slab_temperature(slab, kind, params) if surface == "slab" else params.t_ground + zero
+    T_s = slab_temperature(slab, kind, params, air.z[-1]) if surface == "slab" else params.t_ground + zero
     T, cp = layers.T[-1], layers.cp[-1]
     exchange = air.mass[-1] / layers.depth[-1] * params.exchange       # kg/m2/s
     heat = exchange * cp * (T_s - T)
@@ -422,6 +479,6 @@ def physics(air, slab, dt, kind, surface, config, params, cloud=None):
         out["evaporation"] = none._replace(water=(lowest(evaporation),))
         energy = -heat - params.planet.latent_ref * evaporation
     else:
-        out["evaporation"] = dycore.sources.from_ground(evaporation, T_s, air, config, planet)
+        out["evaporation"] = _evaporation(evaporation, T_s, air, T, config, planet)
         energy = fallen.energy - heat - out["evaporation"].energy[-1]
     return out, Ground(energy, fallen.mass - evaporation, fallen.mass, evaporation, zero)

@@ -1,0 +1,2 @@
+h 0.03 strong: largest w 6.77 m/s; gap over 8 and 80 limits -9.53 +3.77 W/m2
+h 0.03 calm: largest w 27.18 m/s; gap over 8 and 80 limits -0.14 +0.00 W/m2

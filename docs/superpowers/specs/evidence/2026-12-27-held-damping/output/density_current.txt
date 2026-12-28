@@ -1,0 +1,13 @@
+E1227 18:12:29.417634 22093847 slow_operation_alarm.cc:73] 
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+E1227 18:13:22.193747 22093759 slow_operation_alarm.cc:140] The operation took 2m52.973136s
+
+********************************
+[Compiling module jit_responses for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+********************************
+density current, held, limit 1.62 s: 0.5: -1.6e-03 (wave 10, 0.51 pi); 0.6: -1.5e-03 (wave 8, 0.50 pi) beyond -2.5e-03; 0.7: -1.6e-03 (wave 7, 0.52 pi) beyond -2.8e-03; 0.8: -1.6e-03 (wave 6, 0.52 pi) beyond -2.9e-03; 0.9: -1.9e-03 (wave 5, 0.51 pi) beyond -3.3e-03
+density current, stages, limit 1.62 s: 0.5: -1.9e-03 (wave 10, 0.51 pi); 0.6: -1.8e-03 (wave 8, 0.50 pi) beyond -4.5e-03; 0.7: -1.8e-03 (wave 7, 0.52 pi) beyond -4.5e-03; 0.8: -1.8e-03 (wave 6, 0.52 pi) beyond -4.4e-03; 0.9: -2.1e-03 (wave 5, 0.51 pi) beyond -4.8e-03
+density current, uncentred, limit 1.62 s: 0.5: +2.5e-03 (wave 11, 1.00 pi, e in 0.089 h); 0.6: +2.1e-03 (wave 16, 1.00 pi, e in 0.13 h) beyond +1.4e-03; 0.7: +1.4e-03 (wave 19, 0.50 pi, e in 0.23 h) beyond +1.4e-03; 0.8: +1.3e-03 (wave 12, 0.51 pi, e in 0.28 h) beyond +1.3e-03; 0.9: +1.2e-03 (wave 8, 0.51 pi, e in 0.34 h) beyond +1.1e-03
+density current, damped=0.1, limit 1.62 s: 0.5: -3.0e-02 (wave 10, 0.51 pi); 0.6: -2.9e-02 (wave 8, 0.50 pi) beyond -1.0e-01; 0.7: -3.1e-02 (wave 7, 0.52 pi) beyond -1.1e-01; 0.8: -3.1e-02 (wave 6, 0.52 pi) beyond -1.0e-01; 0.9: -3.2e-02 (wave 2, 0.51 pi) beyond -1.1e-01

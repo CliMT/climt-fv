@@ -1,0 +1,6 @@
+explicit, dt 0.0866 s, held: w 2.39e-04, entropy 6.96e-04
+explicit, dt 0.0866 s, stages: w 9.27e-07, entropy 7.57e-08
+sub-steps, dt 0.1494 s, held: w 4.27e-04, entropy 1.24e-03
+sub-steps, dt 0.1494 s, stages: w 2.34e-05, entropy 3.91e-05
+sub-steps, dt 0.3985 s, stages: w 5.61e-05, entropy 1.03e-04
+sub-steps, dt 0.3985 s, before: w 5.36e-03, entropy 1.13e-02

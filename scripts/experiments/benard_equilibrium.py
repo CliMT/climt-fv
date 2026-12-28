@@ -14,7 +14,12 @@ apart and 40 levels, dry or with rain that falls and evaporates ("full"), "upwin
 A run goes in blocks of 6 hours of model time (--block, in s). After each it writes the whole state to DIR/state.npz
 and appends a line with the means of the block to DIR/blocks.jsonl. --days counts from the start of the run: the same
 command goes on from the state, a larger --days goes further, and a run that has got there does nothing. The kind,
-hydrostatic or not, --columns, --levels and --block must be those of the state. A stop loses the block that is running.
+hydrostatic or not, --columns, --levels, --block and the options of the scheme must be those of the state. A stop
+loses the block that is running.
+
+Options of the scheme: --water-limiter monotone keeps vapour and rain from falling below zero, which the entropy
+budget needs; --n-acoustic 4 takes acoustic sub-steps, without hydrostatic balance only; --longest-step 2 caps the
+step at 2 s, to see what a shorter one changes.
 
 The step is chosen at the start of a block from ``box.max_stable_dt``, so that a run in parts is the run in one, bit
 for bit. A block that fails is tried again with half the step, at most three times; then the run exits and keeps the
@@ -23,8 +28,8 @@ state of the block before.
 A line holds, as means over the block: sensible and latent heat and radiation in W/m2; rain in kg/m2/s; every exchange
 and production of the entropy budget in W/m2/K; the change of the energy of air and slab and the energy gap (W/m2),
 the entropy gap (W/m2/K) and the mass and water gaps (kg/m2) of ``box.budget``. From 6 snapshots per block (every hour
-for blocks of 6 h): the largest horizontal wind and w (m/s; w only if not hydrostatic), the most negative mass
-fraction of vapour and the box mean of the negative vapour mass (kg/m2).
+for blocks of 6 h): the largest horizontal wind and w (m/s; w only if not hydrostatic), and for vapour and for rain the
+most negative mass fraction and the box mean of the negative mass (kg/m2).
 
 --table A-B prints the means of the blocks that end after day A and by day B, and of their first and second half: heat
 in W/m2, exchanges and productions times a temperature, also W/m2. It exits unless the lines hold each block of days
@@ -40,6 +45,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 # CPU: no other backend here has float64.
@@ -72,18 +78,20 @@ def _commit():
     return done.stdout.strip() if done.returncode == 0 else "unknown"
 
 
-def block_steps(state, config, params, column, block):
-    """Steps of a block of ``block`` seconds from ``state``: stable there, and a multiple of SNAPSHOTS x
-    CHECK_EVERY, so that all chunks of a run have one length."""
+def block_steps(state, config, params, column, block, longest=None):
+    """Steps of a block of ``block`` seconds from ``state``: stable there, no longer than ``longest`` seconds, and a
+    multiple of SNAPSHOTS x CHECK_EVERY, so that all chunks of a run have one length."""
     unit = SNAPSHOTS * CHECK_EVERY
     stable = float(box.max_stable_dt(state, config, params, column))
+    if longest is not None:
+        stable = min(stable, longest)
     return unit * math.ceil(block / stable / unit)
 
 
-def advance(state, config, params, column, block):
+def advance(state, config, params, column, block, longest=None):
     """(``box.run`` over ``block`` seconds from ``state``, steps, restarts). Raises FloatingPointError, or the
     ValueError of a step that is too long, if it fails RESTARTS + 1 times."""
-    steps = block_steps(state, config, params, column, block)
+    steps = block_steps(state, config, params, column, block, longest)
     for restarts in range(RESTARTS + 1):
         try:
             result = box.run(state, config, params, column, block / steps, steps, check_every=CHECK_EVERY,
@@ -94,6 +102,13 @@ def advance(state, config, params, column, block):
             if restarts == RESTARTS or not (isinstance(error, FloatingPointError) or too_long):
                 raise
             steps *= 2
+
+
+def below_zero(water, mass):
+    """(most negative mass fraction or 0, box mean in kg/m2 of the negative part) of a water; both (time, level, y, x)
+    in kg/m2."""
+    water, mass = np.asarray(water), np.asarray(mass)
+    return float(min((water / mass).min(), 0.)), float(np.minimum(water, 0.).sum(axis=1).mean())
 
 
 def measure(before, result, config, params, column, block):
@@ -124,11 +139,13 @@ def measure(before, result, config, params, column, block):
         "largest_w": None if config.dycore.hydrostatic else float(abs(air.w).max()),
         "min_vapour": None,
         "negative_vapour_mass": None,
+        "min_rain": None,
+        "negative_rain_mass": None,
     }
     if config.kind != "dry":
-        vapour, mass = np.asarray(air.water[0]), np.asarray(air.mass)          # (time, level, y, x), kg/m2
-        line["min_vapour"] = float(min((vapour / mass).min(), 0.))
-        line["negative_vapour_mass"] = float(np.minimum(vapour, 0.).sum(axis=1).mean())
+        vapour, rain = air.water
+        line["min_vapour"], line["negative_vapour_mass"] = below_zero(vapour, air.mass)
+        line["min_rain"], line["negative_rain_mass"] = below_zero(rain, air.mass)
     return line
 
 
@@ -195,11 +212,13 @@ def repair(file, block, line):
         _append(file, line)
 
 
-def simulate(kind, hydrostatic, columns, levels, block, days, out):
+def simulate(kind, hydrostatic, columns, levels, block, days, out, water_limiter=None, n_acoustic=None, longest=None):
     """Blocks of the run in the folder ``out`` until it has ``days`` days."""
     config, params, column, initial = cases.pauluis_held(kind, columns, levels, SCHEME, hydrostatic)
+    config = replace(config, dycore=replace(config.dycore, limiter=(None, water_limiter), n_acoustic=n_acoustic))
     arguments = {"kind": kind, "hydrostatic": hydrostatic, "columns": columns, "levels": levels, "block": block,
-                 "scheme": SCHEME, "check_every": CHECK_EVERY}
+                 "scheme": SCHEME, "check_every": CHECK_EVERY, "water_limiter": water_limiter,
+                 "n_acoustic": n_acoustic, "longest_step": longest}
     state_file, lines_file = out / "state.npz", out / "blocks.jsonl"
     done, state = 0, initial
     if state_file.exists():
@@ -217,7 +236,7 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out):
         started = time.time()
         before = state._replace(ledger=jax.tree.map(jax.numpy.asarray, box.zero_ledger(config)))
         try:
-            result, steps, restarts = advance(before, config, params, column, block)
+            result, steps, restarts = advance(before, config, params, column, block, longest)
         except (FloatingPointError, ValueError) as error:
             if isinstance(error, ValueError) and not str(error).startswith("dt = "):
                 raise
@@ -275,6 +294,9 @@ def main(arguments=None):
     parser.add_argument("--columns", type=int, default=128)
     parser.add_argument("--levels", type=int, default=40)
     parser.add_argument("--block", type=float, default=BLOCK, help="s of model time per line (default: 6 h)")
+    parser.add_argument("--water-limiter", choices=["monotone", "colella_sekora"], help="default: none")
+    parser.add_argument("--n-acoustic", type=int, help="acoustic sub-steps, with --non-hydrostatic; default: none")
+    parser.add_argument("--longest-step", type=float, help="s; default: as long as is stable")
     parser.add_argument("--table", metavar="A-B", help="print the means of days A to B and run nothing")
     parser.add_argument("--temperature", type=float, help="K, for --table (default: 281.3 full, 298.15 dry)")
     options = parser.parse_args(arguments)
@@ -288,8 +310,15 @@ def main(arguments=None):
         return
     if options.days is None:
         parser.error("give --days, or --table")
+    if options.n_acoustic is not None:
+        if not options.non_hydrostatic:
+            parser.error("--n-acoustic needs --non-hydrostatic")
+        if options.n_acoustic < 2 or options.n_acoustic % 2:
+            parser.error(f"--n-acoustic must be an even number of at least 2, got {options.n_acoustic}")
+    if options.longest_step is not None and not 0 < options.longest_step < math.inf:
+        parser.error(f"--longest-step must be positive and finite, got {options.longest_step}")
     simulate(options.kind, not options.non_hydrostatic, options.columns, options.levels, options.block, options.days,
-             options.out)
+             options.out, options.water_limiter, options.n_acoustic, options.longest_step)
 
 
 if __name__ == "__main__":

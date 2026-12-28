@@ -14,7 +14,8 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv.shallow_water import cases  # noqa: E402
 from climt_fv.shallow_water.sphere import (  # noqa: E402
-    energy, from_winds, max_stable_dt, run, total_angular_momentum, vorticity, winds)
+    SphereState, energy, from_winds, max_stable_dt, run, total_angular_momentum, vorticity, winds)
+from tests.sphere_helpers import hot_jupiter  # noqa: E402
 
 
 def _run(case, days):
@@ -121,3 +122,13 @@ def test_a_hundred_days_near_the_grid_scale():
     print(f"short waves {noise:.1e}")
     assert abs(torque) < 1e-12
     assert lost < 0 and noise < 1e-3
+
+
+def test_no_cell_beside_a_pole_runs_dry_in_winds_of_1500_m_per_s():
+    """While short waves of the depth went undamped there, one ran dry on day 0.58, on 36, 72 and 144 rows alike
+    (issue 33). ``run`` stops at a dry cell."""
+    config, planet, state = hot_jupiter(36, 2)
+    dt = max_stable_dt(state, config, planet, safety=.35)
+    end = run(SphereState(*(jnp.asarray(q) for q in state)), config, planet, dt, int(np.ceil(2 * cases.DAY / dt)),
+              check_every=10).state
+    assert float(end.h.min()) > .1 * float(state.h.mean())

@@ -1,0 +1,3 @@
+12 cells, held, 0.40 of the limit, dt 0.3989 s: runs 600 s, largest |w| 10.676 m/s
+12 cells, held, 0.60 of the limit, dt 0.5984 s: runs 600 s, largest |w| 10.678 m/s
+12 cells, held, 0.80 of the limit, dt 0.7978 s: runs 600 s, largest |w| 10.682 m/s

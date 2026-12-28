@@ -85,3 +85,9 @@ def test_a_sink_inside_the_cell_shares_the_cut():
     (kept,), sink = renormalise_outflow(held, (flux,), 1.0, axes=(-1,), periodic=(True,), sink=inside)
     np.testing.assert_allclose(kept, [0.0, 0.75, 1.0], rtol=1e-15)
     np.testing.assert_allclose(sink, [0.25, 1.0, 0.0], rtol=1e-15)
+
+
+def test_one_cell_between_walls():
+    """Nothing passes the walls of a single cell, and the faces keep their number."""
+    (G,) = renormalise_outflow(np.ones((3, 1)), (np.zeros((3, 2)),), 1.0, axes=(-1,), periodic=(False,))
+    np.testing.assert_array_equal(G, np.zeros((3, 2)))

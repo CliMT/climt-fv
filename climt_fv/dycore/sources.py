@@ -45,6 +45,15 @@ class Sources(NamedTuple):
         return cls(zero, tuple(zero for _ in state.water), tuple(zero for _ in state.wind), zero, zero)
 
 
+class Forces(NamedTuple):
+    """What acts on the air without bringing mass, water or tracers, such as conduction and viscosity: fields of
+    :class:`Sources`, with the same meaning. For ``model.step_with_forces``."""
+
+    momentum: tuple     # per lattice direction, on the faces, N/m2
+    energy: object      # per layer, W/m2
+    force_w: object     # on the interfaces 0 ... nz - 1, N/m2
+
+
 class Fallen(NamedTuple):
     """What reaches the ground per column and time, (ny, nx)."""
 
@@ -187,7 +196,7 @@ def source_rates(sources, state, slopes, config):
     _check_fields(sources, np.shape(state.mass))
     _check_tracers(state.tracers, sources.tracers, "the state", "sources.tracers")
     xp = namespace(state.mass, *state.wind, state.w, sources.mass, *sources.water, *sources.momentum,
-                   sources.energy, sources.force_w)
+                   sources.energy, sources.force_w, *sources.tracers)
     forces = [momentum - brought for momentum, brought in zip(
         sources.momentum, with_local_wind(sources.mass, state, config), strict=True)]
     wind_rate = [force / face_mean(state.mass, shift)
@@ -209,7 +218,7 @@ def _tracer_rate(given, state):
     if isinstance(given, (tuple, list)):
         fields = [_per_layer(one, state) for one in given]
         return namespace(*fields).stack(fields)
-    return given if np.ndim(given) == 4 else given[:, None, None, None] + 0 * state.tracers
+    return given if np.ndim(given) == 4 else given[:, None, None, None] + 0 * state.mass[None]
 
 
 def _spreads(c, levels, state):
@@ -299,7 +308,7 @@ def _rain(out, state, config, planet):
     it crosses. The vertical wind is not carried, though its kinetic energy is in K: mass that arrives takes the w it
     finds, and the difference in kinetic energy goes to heat, of either sign.
     """
-    xp = namespace(out, state.mass, *state.wind)
+    xp = namespace(out, state.mass, state.entropy, *state.water, *state.wind, state.z, state.w, *planet)
     carried = _enthalpy_and_kinetic(state, config, planet)
     zero = xp.zeros_like(out[:1])
 

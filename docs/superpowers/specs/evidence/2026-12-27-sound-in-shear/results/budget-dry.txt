@@ -1,0 +1,7 @@
+dry limit 5.018814430001168 wind 8.98911421185625 w 7.724601865054069 (8, 6, 6) 1000.0
+dry off 0.1 damping 0.0: energy gap W/m2 with 10, 20 steps: -5.32 -4.60
+dry off 0.0 damping 0.05: energy gap W/m2 with 10, 20 steps: -7.66 -6.47
+dry off 0.1 damping 0.02: energy gap W/m2 with 10, 20 steps: -8.88 -7.03
+dry off 0.1 damping 0.05: energy gap W/m2 with 10, 20 steps: -12.28 -9.91
+dry off 0.1 damping 0.1: energy gap W/m2 with 10, 20 steps: -15.17 -13.28
+dry off 0.0 damping 0.0: energy gap W/m2 with 10, 20 steps: +2.73 +0.32

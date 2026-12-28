@@ -1,0 +1,6 @@
+Ra 1e+06, contrast .1, 24 levels, upwind5, 0.3 of the limit, dt 0.149 s: runs 2400 s, largest |u| 21.9, |w| 35.5 m/s, changing sign each step 1.8e-05 in the middle, 4.6e-04 m/s at the end
+Ra 1e+06, contrast .1, 24 levels, upwind5, 0.5 of the limit, dt 0.249 s: runs 2400 s, largest |u| 21.9, |w| 35.5 m/s, changing sign each step 4.1e-05 in the middle, 1.3e-03 m/s at the end
+Ra 1e+06, contrast .1, 24 levels, upwind5, 0.6 of the limit, dt 0.299 s: runs 2400 s, largest |u| 21.9, |w| 35.5 m/s, changing sign each step 5.7e-05 in the middle, 1.9e-03 m/s at the end
+Ra 1e+06, contrast .1, 24 levels, upwind5, 0.7 of the limit, dt 0.349 s: runs 2400 s, largest |u| 21.9, |w| 35.5 m/s, changing sign each step 7.6e-05 in the middle, 2.5e-03 m/s at the end
+Ra 1e+06, contrast .1, 24 levels, upwind5, 0.8 of the limit, dt 0.398 s: runs 2400 s, largest |u| 21.9, |w| 35.5 m/s, changing sign each step 9.6e-05 in the middle, 3.3e-03 m/s at the end
+Ra 1e+06, contrast .1, 24 levels, upwind5, 0.95 of the limit, dt 0.473 s: runs 2400 s, largest |u| 21.9, |w| 35.5 m/s, changing sign each step 1.3e-04 in the middle, 4.6e-03 m/s at the end

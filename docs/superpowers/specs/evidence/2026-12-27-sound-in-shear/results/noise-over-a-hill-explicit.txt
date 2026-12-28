@@ -1,0 +1,1 @@
+wind=20,0 hill=1000 steps=8000 n=0                           limit 1.322 s, noise after 8000 steps of 0.8, 1, 1.1 x limit: 2.2 (half way 1.7) | 4.6 (half way 0.75) | 6.2 (half way 0.94)

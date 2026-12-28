@@ -1,0 +1,8 @@
+slice of 24, NumPy, explicit: 13.6 ms a step, dt 0.087 s, 157 ms per second of the run
+slice of 24, JAX, explicit: 3.0 ms a step, dt 0.087 s, 35 ms per second of the run
+slice of 24, NumPy, 4 sub-steps: 27.5 ms a step, dt 0.398 s, 69 ms per second of the run
+slice of 24, JAX, 4 sub-steps: 4.9 ms a step, dt 0.398 s, 12 ms per second of the run
+squares of 24, NumPy, explicit: 168.1 ms a step, dt 0.071 s, 2374 ms per second of the run
+squares of 24, JAX, explicit: 141.9 ms a step, dt 0.071 s, 2003 ms per second of the run
+squares of 24, NumPy, 4 sub-steps: 316.2 ms a step, dt 0.282 s, 1122 ms per second of the run
+squares of 24, JAX, 4 sub-steps: 200.1 ms a step, dt 0.282 s, 710 ms per second of the run

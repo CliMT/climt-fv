@@ -44,7 +44,9 @@ class Sphere:
     """form      "am", the angular-momentum form; "energy" or "enstrophy", cgrid's vector-invariant schemes
     filtered  "none"; "wind": mass flux = mass x filtered wind, and the pressure force is filtered (every force in the
               vector-invariant form); "tendencies": the same mass flux, and all tendencies of the winds are filtered;
-              "flux": the mass fluxes themselves and all tendencies of the winds are filtered
+              "flux": the mass fluxes themselves and all tendencies of the winds are filtered;
+              "twice" (angular-momentum form only, issue 33): "wind", and mass x filtered wind is filtered again. The
+              pressure force takes the transpose, S(mass x S(force / mass))
     upwind    0 for centred face values, 1 for third-order upwind ones; angular-momentum form only
     polar     False: plain face values and no treatment of the poles; angular-momentum form only
     across    what the upwind flux of angular momentum between rows damps: "spin", differences of u/R, which leave rigid
@@ -101,6 +103,8 @@ class Sphere:
             F, G = S(M_u * u) / self.dx, poles(S_v(M_v * v) / self.dy)
         else:
             F, G = M_u * S(u) / self.dx, poles(M_v * S_v(v) / self.dy)
+        if self.filtered == "twice":
+            F, G = S(F), S(G)
         M_t = -(east(F) - F) - (G[1:] - G[:-1])
 
         # Angular momentum moves from cell to cell. The face value between rows sets the curvature force on v.
@@ -144,14 +148,16 @@ class Sphere:
         half = poles(.5 * v**2)
         kinetic, change = .5 * (self.north * half[1:] + self.south * half[:-1]), poles(half[2:-1] - half[1:-2])
         left = kinetic[1:] - kinetic[:-1] - .5 * (change[1:] + change[:-1])
-        if self.polar and self.third == "ring":                      # the same work around the pole, spread as v
-            G_1, v_1 = G[1:-1][ENDS], v[ENDS]
-            size = jnp.sum(G_1 * v_1, -1, keepdims=True)
-            left = left.at[ENDS].set(v_1 * jnp.sum(G_1 * left[ENDS], -1, keepdims=True) / jnp.where(size > 0, size, 1.))
+        if self.polar and self.third == "ring":                      # the same work around the pole, spread as G/M_v
+            G_1, w_1 = G[1:-1][ENDS], (G[1:-1] / M_v)[ENDS]
+            size = jnp.sum(G_1 * w_1, -1, keepdims=True)
+            left = left.at[ENDS].set(w_1 * jnp.sum(G_1 * left[ENDS], -1, keepdims=True) / jnp.where(size > 0, size, 1.))
         force = M_v * (.5 * (turning + east(turning)) - (p[1:] - p[:-1]) - left) / self.dy
         if self.filtered in ("flux", "tendencies"):
             moved = a * .5 * (M_t + west(M_t))
             return M_t, S(Z_t + push - moved) + moved, S_v(V_t + force) / M_v
+        if self.filtered == "twice":
+            push, force = M_u * S(push / M_u), M_v * S_v(force / M_v)
         return M_t, Z_t + S(push), (V_t + S_v(force)) / M_v
 
     def corner_depth(self, h_u):

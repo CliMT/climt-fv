@@ -159,7 +159,9 @@ def by_formula(process, state, config, out, ground, T, T_s):
     e_1 = H[-1] * saturation_pressure(T[-1], "full", ROUGH)
     e_ground = saturation_pressure(T_s, "full", ROUGH)
     warm = planet.cp_vap * (T_s - T[-1] - T[-1] * np.log(T_s / T[-1])) / T[-1]
-    return np.mean(ground.evaporation * (planet.r_vap * np.log(e_ground / e_1) + warm - lifted[-1] / T[-1]))
+    # Dew leaves as it was in the air and makes entropy only by the height it falls through.
+    arriving = np.where(ground.evaporation > 0, planet.r_vap * np.log(e_ground / e_1) + warm, 0.)
+    return np.mean(ground.evaporation * (arriving - lifted[-1] / T[-1]))
 
 
 PROCESSES = ("radiation", "condensation", "rain evaporating", "falling rain", "sensible heat", "friction",

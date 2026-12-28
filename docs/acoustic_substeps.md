@@ -9,8 +9,8 @@ This page explains the scheme and keeps the measurements of the prototype from w
 6 s with cells of 1 km (64 times the explicit step) and 60 s with cells of 10 km (680 times). **In three dimensions the limit is lower,** about 4.5 s per km with the package's margin of 0.8, and more sub-steps do not raise it (section 3). Two choices were open in the design:
 
 - **Off-centring:** 0.1 in the vertical solve is needed: without it sound grows in wind. In cells of 1 km and wider it is also enough, except on one extremely uneven grid. On climt's layers with cells of 250 m sound still grows a little,
-  0.02 e-foldings per hour at rest.
-- **Damping of the divergence:** not needed. In the usual form, pressure extrapolated in time, it makes gravity waves grow unless off-centring offsets it.
+  0.02 e-foldings per hour at rest; the damping stops that too.
+- **Damping of the divergence:** 0.05, needed in wind with shear (section 3, "Sound in wind with shear"). The prototype had no shear and did without. In the usual form, pressure extrapolated in time, it makes gravity waves grow unless off-centring offsets it.
 
 ## 1. The step
 
@@ -121,7 +121,7 @@ The columns are (off-centring, damping). At 100 km only damping without off-cent
 - *The extremely uneven grid* still fails, by 0.3 per hour at 250 m whatever the choice. The sub-steps do not cure it.
 
 **In the package** the same scan of whole steps gave the prototype's growth to three digits while the package pushed the winds once, at 0, 20 and 60 m/s (`tests/test_dycore_acoustic_stability.py`): at most 1.6×10⁻⁵ per hour on climt's layers, and 0.9×10⁻⁵ with half before and half after, and nothing above round-off on 10 equal layers or with the top or the lowest of them split into 4.
-On the extremely uneven grid, at rest and with cells of 1 km, a whole step of 6 s grows by 0.10 per hour. The 0.19 of the first table is for sub-steps alone, at other lengths.
+On the extremely uneven grid, at rest and with cells of 1 km, a whole step of 6 s grows by 0.10 per hour without damping, and not with the package's 0.05; with cells of 250 m it grows by 0.30 with either. The 0.19 of the first table is for sub-steps alone, at other lengths.
 
 ## 3. The longest step
 
@@ -160,26 +160,50 @@ So the bound from one layer holds in the full model, now with a tenth to spare b
 *Other winds and numbers of sub-steps*, each run once, with the winds pushed once. In the slice with the same 10 layers, no Fourier mode grows at the limit by more than 2×10⁻¹⁰ per step, with winds of 0, 20, 60 and 100 m/s and 2, 4, 8 and 12 sub-steps. In three dimensions, at 20 m/s and with 2 and 8 sub-steps, the noise falls
 in 400 steps at the limit to 0.29 to 0.41 of what it was, on squares and on hexagons.
 
-**In wind with shear the limit is lower, and the package's default step is too long.** *Measured* with the same 10 layers, cells of 1 km, `upwind3`, 4 sub-steps, a wind that changes evenly from 60 m/s in the top layer to −20 m/s in the lowest, and the winds pushed half before and half after. The air itself is stable (the lowest Richardson number is 3.6),
-and with the explicit step noise dies away. With the sub-steps some waves grow, in e-foldings per hour:
+### Sound in wind with shear
 
-| step, share of the limit | 0.5 | 0.6 | 0.65 | 0.7 | 0.8 (the default) | 1 |
-|---|---|---|---|---|---|---|
-| slice | 0 | 0 | 4.5 | 11 | 15 | 15 |
+Without damping, sound grows in wind with shear at the package's default step, 0.8 of the limit. *Measured* with the same 10 layers, cells of 1 km, `upwind3`, 4 sub-steps, and a wind that changes evenly from 60 m/s in the top layer to −20 m/s in the lowest. The air itself is stable: the lowest Richardson number is 3.6. The growth of the fastest wave,
+in e-foldings per hour:
 
-At the default step the slice blows up within 2 hours, and in three dimensions the fastest wave grows by 20 per hour on squares and 17 on hexagons. With the winds pushed once it was the same to within a tenth.
+| | step, share of the limit | no damping | 0.01 | 0.02 | 0.05 | 0.1 | 0.2 |
+|---|---|---|---|---|---|---|---|
+| slice | 0.7 | 11 | 0.4 | 0 | 0 | 0 | 0.02 |
+| | 0.8 | 15 | 6.9 | 0 | 0 | 0 | 0.02 |
+| | 1 | 15 | 6.1 | 0 | 0 | 0 | 0.03 |
+| cells of 500 m | 0.8 | 27 | 12 | 0 | 0 | 0 | – |
+| twice the shear | 0.8 | 30 | 21 | 13 | 0 | 0 | – |
+| squares | 0.8 | 20 | – | – | 0 | 0 | – |
+| hexagons | 0.8 | 17 | – | – | 0 | 0 | – |
 
-- *Which waves:* those of sound that turn through half a circle per step, 2c Δt √(Σ sin²(k Δx/2)/Δx²) ≈ π. In all growing cases above the eigenvalue sits at 0.97 to 1.00 π. A longer step moves the growth to longer waves. So a small box, which holds few waves, can miss it: noise in 12 × 12 squares grows at 0.8 and 1 times the limit and not at 1.1. Noise in 12 × 12 hexagons grew at none of the three with the winds pushed once, and grows at 0.8 and 1.1 now.
-- *Why there, a conjecture:* at half a turn per step, sound going east and sound going west both just change sign. The terms held over the stage then cannot tell them apart, and the shear lets one feed the other.
-- *Where it starts:* the shortest wave reaches half a turn at c Δt √(Σ 1/Δx²) = π/2. Below that no wave can. That is 0.56 (1 + wind/c) of the limit above.
-- *What it depends on:* at the default step, and with the lowest wind at 0, it is 0 for 20 m/s of shear over the depth, 6 for 40 and 7 for 60. With the 80 m/s of the table it is 27, 15 and 1.2 with cells of 0.5, 1 and 2 km, and 0 with cells of 4 and 10 km.
-- *What does not help:* off-centring of 0.3 (12), 8 sub-steps (14), `upwind5` (12), `centred2` (25), 20 layers (15). With 2 sub-steps nothing grows, because their step is shorter.
+- *Which waves:* those of sound that turn through half a circle per step. In the growing cases above the eigenvalue sits at 0.97 to 1.00 π. A conjecture for the reason: sound going east and sound going west then both just change sign, the terms held over the stage cannot tell them apart, and the shear lets one feed the other.
+- *When, without damping:* in the slice of the table nothing grows at 0.6 of the limit, and 4.5 per hour at 0.65. The shortest wave reaches half a turn at c Δt √(Σ 1/Δx²) = π/2, which is 0.56 (1 + wind/c) of the limit, and below that no wave can. At the default step the fastest grows by 27, 15 and 1.2 per hour with cells of 0.5, 1 and 2 km and not with
+  cells of 4 and 10 km. With the lowest wind at 0 it is 0 for 20 m/s of shear over the depth, 6 for 40 and 7 for 60. Noise in a small box, which holds few waves, can miss it.
+- *What does not help instead of damping:* off-centring of 0.3 (12 per hour), 8 sub-steps (14), `upwind5` (12), `centred2` (25), 20 layers (15).
+- *The damping* is a field of the configuration, `sound_damping`: the second push of a sub-step takes the new pressure p and adds 2 × `sound_damping` × (p − the pressure before the sub-step). The change of pressure in a sub-step is minus the convergence of the air times its stiffness, so this pushes against convergence, that is against sound, and hardly against slow motion.
+- *Why 0.05:* 0.02 is too little for twice the shear, and with 0.2 long waves begin to grow. With 0.05 no wave grew with cells of 0.5 to 100 km, 2 to 8 sub-steps, `upwind3` or `upwind5`. With `centred2` the fastest grows by 0.04 per hour, and without off-centring by 0.06.
+- *What else it cures:* sound at rest on climt's layers with cells of 250 m, from 0.02 per hour to 3×10⁻⁵.
+- *What it does not change:* the difference between two runs with other noise grows slowly in a wind of 20 m/s over a hill of 1000 m, 9 times in 3.9 hours with the damping and without. With the explicit step it does so at much the same rate, so it belongs to the flow. In still air over the hill the noise rose to 7 times its start and fell again without damping, and stays near its start with it.
+- *The longest step:* in the uniform wind of the table above, noise shrinks over 400 steps at 1.4 times the limit, in the slice, on squares and on hexagons, where without damping it grows from 1.2 times on. At 1.5 times the limit a run now blows up within 50 steps, where it grew slowly. `max_stable_dt` stays the same for 4 or more sub-steps.
+- *The longest sub-step* gets shorter. For sound of frequency ω at rest a sub-step Δτ is stable while (ω Δτ)² (1 + 2 `sound_damping`) < 4: *derived* for one wave without off-centring. A sub-step takes its two numbers, wind and pressure, by a matrix with determinant 1 − d s² and trace 2 − (1 + d) s², with s = ω Δτ and d = `sound_damping`, and the wave that changes sign each time sets the bound. With 2 sub-steps this sets the limit, 5 % shorter with 0.05, and `max_stable_dt` counts it. Without that, sound at rest between plates grew by one e-folding per step at the limit itself, though not at the default 0.8 of it.
+- *What it costs the waves* of section 4: nothing that shows with 10 layers, up to 5 % with 20, and with 40 layers and steps of 0.75 s the errors of T′, u and w rise from 0.0077, 0.0137 and 0.0383 to 0.0081, 0.0148 and 0.0400. This is an error in time: with steps of 0.375 s they are 0.0073, 0.0137 and 0.0372, and the explicit step has 0.0072, 0.0134 and 0.0380.
+- *In a run,* noise of 10⁻⁶ m/s in the slice grew 7×10⁴ times in an hour without damping and fell to 0.28 of itself with it (`tests/test_dycore_acoustic_jax.py`).
 
-Until this is cured, use `max_stable_dt(..., safety=.5)` in wind with shear and cells narrower than about 4 km.
+*What it costs.* The damping takes energy out of the motion, and like that of the off-centring it does not come back as heat:
 
-**Uniform wind and other settings.** *Measured* from noise in 800 steps on squares: at the limit nothing grows in winds of 0, 60 and 100 m/s along x or 60 m/s along both, with vapour of 0.02 at the ground, or at 20 m/s with `upwind1`, `upwind5`, `weno5z` or a limiter. `centred2`, `centred4` and `centred6` damp nothing and stay level.
+| | time | no damping | 0.05 |
+|---|---|---|---|
+| Bénard box with rain, strongly forced, 50 s after its start | 40 s | −2.5 W/m² | −7.0 W/m² |
+| | 400 s | −0.04 | −0.10 |
+| dry box, the same | 40 s | −5.3 | −12.3 |
+| a calmer box with rain after 900 s, w up to 27 m/s | 40 s | −0.07 | −0.14 |
+| | 400 s | −0.00 | −0.00 |
+
+So it matters while a start still rings with sound. In a cloud that forms from rest it takes 0.17 and 0.15 W/m² out, with cells of 400 and 200 m (section 5 has the numbers without it). Each split step now differs from the explicit one by the second order of the step in the winds too, where without damping it is the third. A dry layer beside a limited moist one can fall to −4×10⁻⁷ kg/kg, where it stayed at round-off.
+The scans, the runs and their scripts are in `docs/superpowers/specs/evidence/2026-12-27-sound-in-shear/`.
+
+**Uniform wind and other settings.** *Measured* without damping, from noise in 800 steps on squares: at the limit nothing grows in winds of 0, 60 and 100 m/s along x or 60 m/s along both, with vapour of 0.02 at the ground, or at 20 m/s with `upwind1`, `upwind5`, `weno5z` or a limiter. `centred2`, `centred4` and `centred6` damp nothing and stay level.
 Over a hill of up to 1000 m the noise goes up and down with the flow, by a factor of 7 at most, without a trend.
-Scripts for all of this: `step_limit.py`, `shear.py` and `resonance.py` in `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/`.
+Scripts for this and for the scans without damping: `step_limit.py`, `shear.py` and `resonance.py` in `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/`.
 
 ## 4. The box's benchmarks
 
@@ -205,7 +229,7 @@ Mass changes by round-off where there is no rain. A split step with 4 sub-steps 
 earlier pairs of runs. The whole run was 1.5 times faster in the first case and 1.9 to 2.8 times in the others. The ratio varies this much with the machine's load, so these times do not show whether a split step costs more in the package than in the prototype. The gain is large only where layers are much thinner than the cells are wide.
 
 **In the package, waves with 40 layers** and cells of 250 m, which the prototype's table lacks, show the price of a long step. At 1.5 s the errors of T′, u and w are 0.0090, 0.0149 and 0.0453, against 0.0072, 0.0134 and 0.0380 with the explicit step, and T′ falls by only 2.9 from 20 layers. Off-centring makes the error first order in time.
-When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0077, 0.0136 and 0.0408, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0077, 0.0137 and 0.0383. The test uses this step. Its bar for u is 0.01375 and the error 0.01374, so it passes with no margin, and this is not settled.
+When step and cells are halved together this part halves, while the error in space falls to about a quarter, so it shows on the finest grid first. Without off-centring the errors at 1.5 s are 0.0077, 0.0136 and 0.0408, but then sound grows in wind (section 2). At 0.75 s the errors are 0.0077, 0.0137 and 0.0383. The test uses this step. These numbers are without the damping of sound (section 3), which raises them; the test has bars of its own for 40 layers.
 
 **climt's 28 layers,** 16 cells, `upwind3`, from random noise in the wind:
 
@@ -234,7 +258,7 @@ Returning the loss as heat looks possible: the trapezoidal rule conserves the qu
 
 **In the package** the losses were the same while it pushed the winds once. With half before and half after they are 311 J/m² at 400 m (+13 J/m² without off-centring) and 175 J/m² at 200 m in the density current, and 41 J/m² with rain, 22 at half the step. On climt's layers with cells of 10 km the loss is 150 J/m² in the first day, a mean of 0.002 W/m², where it was 356; the package was not run for longer. The package does not return the loss as heat, and whether it should is not decided.
 
-**The violent start with nearly pure vapour** (`test_nearly_pure_vapour`, 600 s) has an energy error that was suspected to be sound. It is not: it comes from the condensation, which is held over a step. *Measured* over a ground at 305 K, the energy that the budget does not account for, W/m²:
+**The violent start with nearly pure vapour** (`test_nearly_pure_vapour`, 600 s) has an energy error that was suspected to be sound. It is not: it comes from the condensation, which is held over a step. *Measured* over a ground at 305 K and without the damping of sound, the energy that the budget does not account for, W/m²:
 
 | step | sub-steps | with condensation | without |
 |---|---|---|---|
@@ -262,7 +286,7 @@ slice with random differences between cells of 10 km, from 2.5×10⁻³ to 1.4×
 
 What the prototype asked for. Points 1 to 4 are built, with the step of the waves with 40 layers shortened (section 4). Point 5 is open.
 
-1. Off-centring 0.1 as the default, a field of the configuration; no divergence damping; 4 sub-steps; the step limited by section 3 and not by the length of a sub-step.
+1. Off-centring 0.1 as the default, a field of the configuration; no divergence damping (since then 0.05, section 3); 4 sub-steps; the step limited by section 3 and not by the length of a sub-step.
 2. The returned heat in the sub-steps, with the test that a step at rest equals its sub-steps.
 3. The scans of section 2 as a test on climt's layers, on a split top layer and on a split lowest layer, and the benchmarks at the explicit step's bars.
 4. `ws_rk3(..., fast_step=...)` fits: `aux` is the prototype's `Frozen`; `flux` must be the whole mass flux, where the prototype returns the departure alone. The tridiagonal solver is `climt_fv.tridiagonal.solve`.

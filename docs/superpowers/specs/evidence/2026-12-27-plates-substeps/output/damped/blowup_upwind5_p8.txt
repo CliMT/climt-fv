@@ -1,0 +1,1 @@
+upwind5, 4 sub-steps, 0.8 of the limit, dt 0.3846 s (0.77): runs, sign-changing at most 3.0e-03; runs, sign-changing at most 3.9e-03; runs, sign-changing at most 2.7e-03; runs, sign-changing at most 2.3e-03; runs, sign-changing at most 2.9e-03; runs, sign-changing at most 3.9e-03

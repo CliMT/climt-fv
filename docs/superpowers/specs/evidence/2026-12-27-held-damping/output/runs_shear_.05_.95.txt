@@ -1,0 +1,1 @@
+ahead .05, dt 0.4545 s (0.91 of the limit): sign-changing at most 4.9e-03, |u| 19.4 and |w| 18.7 m/s at the end; sign-changing at most 4.9e-03, |u| 20.0 and |w| 17.9 m/s at the end; sign-changing at most 5.4e-03, |u| 22.2 and |w| 20.5 m/s at the end

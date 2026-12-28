@@ -1,0 +1,3 @@
+contrast 0.3, 4600 m, held, 0.40 of the limit, dt 0.5610 s: runs 600 s, largest |w| 32.449 m/s
+contrast 0.3, 4600 m, held, 0.60 of the limit, dt 0.8414 s: fails at 214 s
+contrast 0.3, 4600 m, held, 0.80 of the limit, dt 1.1219 s: fails at 268 s

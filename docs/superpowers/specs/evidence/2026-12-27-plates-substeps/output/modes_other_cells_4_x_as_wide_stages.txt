@@ -1,0 +1,1 @@
+cells 4 x as wide, viscosity's limit 1.12 of sound's, stages: 0.4: -0.0000, 0.6: +0.0000, 0.8: +0.0000, 1: +0.0000

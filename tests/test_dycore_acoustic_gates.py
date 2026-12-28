@@ -25,8 +25,8 @@ from climt_fv.dycore.energy import total_energy  # noqa: E402
 from climt_fv.dycore.model import run  # noqa: E402
 from climt_fv.dycore.sources import raining_out  # noqa: E402
 from tests.dycore_modes import PLANET, Modes, climts_layers  # noqa: E402
-from tests.test_dycore_gates import (_accounted, _advance, _assert_waves, _bubble_on, _condensation,  # noqa: E402
-                                     _current_scores, _rest, _stating, _steps, _to_jax, _wave_errors)
+from tests.test_dycore_gates import (WAVE_BARS, _accounted, _advance, _assert_waves, _bubble_on,  # noqa: E402
+                                     _condensation, _current_scores, _rest, _stating, _steps, _to_jax, _wave_errors)
 
 
 def _split(case):
@@ -42,10 +42,9 @@ def _energy_change(start, end, config, planet, column):
 
 def test_waves():
     """The step of 40 layers is half of what halving the cells alone would give, for accuracy, not stability: at 1.5 s
-    the errors of T', u and w are .0090, .0149 and .0453, over the bars of u and w, and T' falls by only 2.87 from 20
-    layers. Off-centring is first order in time, and the scheme's error in space falls faster. At .75 s u still passes
-    at 40 layers with no margin (.01374 against .01375), as the explicit step's own error is .0134: a small change of
-    the scheme can trip it."""
+    the errors of T', u and w are .0101, .0175 and .0492, and T' falls by only 2.6 from 20 layers. Off-centring and the
+    damping of sound are errors in time, and the scheme's error in space falls faster. At .75 s they are .0081, .0148
+    and .0400, where the explicit step has .0072, .0134 and .0380, so u and w have bars of their own at 40 layers."""
     pytest.importorskip("scipy")
     errors = []
     for nz, dt in ((10, 6.), (20, 3.), (40, .75)):
@@ -56,7 +55,7 @@ def test_waves():
         print(f"waves {nz} layers, step {dt} s: rms error T', u, w = "
               + ", ".join(f"{e:.5f}" for e in errors[-1])
               + f"; unaccounted {_energy_change(_to_jax(state), end, config, planet, column):.2e} J/m2")
-    _assert_waves(errors, False)
+    _assert_waves(errors, {**WAVE_BARS[False], 40: (.008875, .0155, .042)})
 
 
 def test_rest_for_three_hours():
@@ -86,7 +85,7 @@ def _timed_current(case, dt=None):
     return end, _energy_change(start, end, config, planet, column) - float(stated), dt, seconds
 
 
-@pytest.mark.parametrize("spacing, dt, position, loss", ((400., 2.4, 15420., 395.), (200., 1.2, 15475., 225.)))
+@pytest.mark.parametrize("spacing, dt, position, loss", ((400., 2.4, 15239., 395.), (200., 1.2, 15282., 225.)))
 def test_density_current(spacing, dt, position, loss):
     case = _split(density_current(spacing))
     config, planet, _, state = case
@@ -100,9 +99,17 @@ def test_density_current(spacing, dt, position, loss):
         print(f"  explicit, step {its_dt:.3g} s, {its_seconds:.1f} s of computing: unaccounted "
               f"{its_unaccounted:.2f} J/m2")
     assert abs(got - position) < 20
-    assert asymmetry < 1e-6
+    assert asymmetry < 1e-2         # K: rounding tips switches in colella_sekora; 2e-3 measured
     assert abs(mass) < 1e-13
     assert -loss < unaccounted < 0
+
+
+def test_density_current_is_symmetric():
+    """To rounding, with a limiter that does not jump."""
+    config, planet, column, state = _split(density_current(400.))
+    case = replace(config, limiter="monotone"), planet, column, state
+    end, *_ = _timed_current(case, 2.4)
+    assert _current_scores(end, state, config, planet)[2] < 1e-6
 
 
 @functools.lru_cache(maxsize=None)
