@@ -5,6 +5,13 @@ History
 Unreleased
 ----------
 
+* **Added** — sources of mass, water, momentum, energy and tracers on the
+  hydrostatic sphere (issue 155). ``climt_fv.dycore.sphere.run`` takes
+  ``processes``, and ``tendency``, ``step`` and ``max_stable_dt`` take
+  ``sources``. The new module ``climt_fv.dycore.sphere_sources`` makes them for
+  evaporation, condensation, rain and physics that gives tendencies. Mass,
+  water and angular momentum change by exactly what is stated, energy to second
+  order in the step. Without them all results stay as they were.
 * **Fixed** — cells next to a pole no longer run dry in fast shallow water
   (``climt_fv.shallow_water.sphere``, issue 33). The polar filter now also acts
   on the flux of the depth, where it held only the winds, and in the same way on

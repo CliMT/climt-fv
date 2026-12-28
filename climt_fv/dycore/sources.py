@@ -1,4 +1,5 @@
-"""What processes bring to the air, and the one rule that turns it into rates of change (equation set, section 5).
+"""What processes bring to the air of the box, and the one rule that turns it into rates of change (equation set,
+section 5). The sphere shares the rule, :func:`heat_left`; its own makers are in :mod:`climt_fv.dycore.sphere_sources`.
 
 A process states the mass, water, momentum and energy that it brings, never a heating: :func:`source_rates` warms a
 layer by the energy brought, less what that mass would have at the layer's own temperature, wind and height, less the
