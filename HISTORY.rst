@@ -12,6 +12,16 @@ Unreleased
   evaporation, condensation, rain and physics that gives tendencies. Mass,
   water and angular momentum change by exactly what is stated, energy to second
   order in the step. Without them all results stay as they were.
+* **Added** — ``BoxConfig(imposed_wind=True)`` holds the horizontal mean wind of
+  the compressible Bénard box near a profile, ``BoxParams.mean_wind``, which it
+  takes up within ``BoxParams.tau_wind``. The work of that force is in the
+  ledger, ``Ledger.work``, a new field before ``entropy``, and in ``box.budget``;
+  the entropy budget has it as "imposed wind", which brings and makes none.
+  ``cases.pauluis_held(imposed_wind=True)`` and the option ``--imposed-wind`` of
+  ``scripts/experiments/benard_equilibrium.py`` take the mean wind of Pauluis
+  and Held (2002), without which the box makes a strong one of its own. The
+  script's lines now have the mean wind of each layer. Without the option all
+  results stay as they were.
 * **Fixed** — cells next to a pole no longer run dry in fast shallow water
   (``climt_fv.shallow_water.sphere``, issue 33). The polar filter now also acts
   on the flux of the depth, where it held only the winds, and in the same way on

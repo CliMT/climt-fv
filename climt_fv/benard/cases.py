@@ -11,6 +11,7 @@ for the bubble in hydrostatic balance.
 """
 
 import warnings
+from dataclasses import replace
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -298,7 +299,7 @@ def superadiabatic_nusselt(lid_heat, config, params, column, state):
     return (-lid_heat * depth / conductivity - adiabat) / (across - adiabat)
 
 
-def pauluis_held(kind, columns=128, levels=40, scheme="upwind3", hydrostatic=True):
+def pauluis_held(kind, columns=128, levels=40, scheme="upwind3", hydrostatic=True, imposed_wind=False):
     """The two-dimensional radiative-convective equilibrium of Pauluis and Held (2002, J. Atmos. Sci. 59, 125-139), of
     ``kind`` "dry" or "full", without their viscosity.
 
@@ -306,12 +307,25 @@ def pauluis_held(kind, columns=128, levels=40, scheme="upwind3", hydrostatic=Tru
     towards 200 K over 40 days. It starts from a lapse rate of 6.5 K/km ("full") or 9.7 K/km ("dry"), relative humidity
     0.6 and noise of 0.2 K, as :func:`compressible_box` does, and keeps the entropy budget. ``scheme`` is that of all
     fields.
+
+    ``imposed_wind`` starts it with their mean wind, 0.001/s times the height up to 5 km and 5 m/s above, and holds it
+    there within an hour; they impose it exactly. They say that two dimensions need it: without it the mean wind drifts.
+    Their layer at the lid that damps waves is missing.
     """
     if kind not in ("dry", "full"):
         raise ValueError(f'kind must be "dry" or "full", got {kind!r}')
-    return compressible_box(kind, cells=(levels, 1, columns), depth=18e3, width=2e3 * columns, hydrostatic=hydrostatic,
-                            scheme=scheme, exchange=.01, tau_rad=40 * 86400., surface="fixed", t_ground=298.15,
-                            lapse=6.5e-3 if kind == "full" else 9.7e-3, humidity=.6, noise=.2, entropy=True)
+    config, params, column, state = compressible_box(
+        kind, cells=(levels, 1, columns), depth=18e3, width=2e3 * columns, hydrostatic=hydrostatic, scheme=scheme,
+        exchange=.01, tau_rad=40 * 86400., surface="fixed", t_ground=298.15, lapse=6.5e-3 if kind == "full" else 9.7e-3,
+        humidity=.6, noise=.2, entropy=True)
+    if not imposed_wind:
+        return config, params, column, state
+    config = replace(config, imposed_wind=True)
+    height = np.mean(.5 * (state.air.z[1:] + state.air.z[:-1]), axis=(1, 2))
+    profile = 1e-3 * np.minimum(height, 5e3)
+    air = state.air._replace(wind=(profile[:, None, None] + 0 * state.air.mass,))
+    return (config, params._replace(mean_wind=(profile,), tau_wind=3600.), column,
+            BoxState(air, state.slab, zero_ledger(config)))
 
 
 def equivalent_temperature(air, params):

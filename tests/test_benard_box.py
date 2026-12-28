@@ -135,7 +135,7 @@ def test_one_step_books_what_the_processes_bring():
     np.testing.assert_allclose(new.slab.energy, state.slab.energy + .5 * ground.energy, rtol=1e-15)
     np.testing.assert_allclose(new.slab.water, state.slab.water + .5 * ground.water, rtol=1e-15)
     expected = (.5 * np.mean(np.sum(out["radiation"].energy, axis=0)), .5 * np.mean(ground.lid_heat),
-                .5 * np.mean(ground.rain), .5 * np.mean(ground.evaporation), .5 * returned)
+                .5 * np.mean(ground.rain), .5 * np.mean(ground.evaporation), .5 * returned, 0.)
     assert new.ledger.entropy == ()
     np.testing.assert_allclose(new.ledger[:-1], expected, rtol=1e-14)
     again = box.step(new, config, STRONG, column, .5)
