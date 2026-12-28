@@ -91,9 +91,10 @@ BOXES = {"slice": DycoreConfig((6, 1, 9), 2e3),
 every_box = pytest.mark.parametrize("name", BOXES)
 
 
-def box(name, share=.8):
-    """(Model, config, column, dt): moist air over hills, rough in every field, at ``share`` of its longest step."""
-    config = BOXES[name]
+def box(name, share=.8, **choices):
+    """(Model, config, column, dt): moist air over hills, rough in every field, at ``share`` of its longest step.
+    ``choices`` replace fields of the config."""
+    config = replace(BOXES[name], **choices)
     state, column = rough_state(config, PLANET, 1, hills=200.)
     dt = float(max_stable_dt(state, config, PLANET, safety=share, column=column))
 
@@ -148,7 +149,7 @@ def test_a_bad_value_stops_the_run(name):
 @pytest.mark.parametrize("name", ("slice", "hydrostatic", "hexagons"))
 def test_a_tracer_equal_to_the_vapour_follows_it(name):
     """Without sub-steps and limiters, both moving with the same fluxes and the same face values."""
-    model, _, _, _ = box(name)
+    model, _, _, _ = box(name, limiter=None)
     state = model.state._replace(tracers=np.stack(model.state.water))
     for _ in range(10):
         state = model.step(state, None, False)
@@ -217,7 +218,7 @@ def test_a_sink_that_takes_more_than_there_was_is_seen():
 
 @every_box
 def test_the_tendency_holds_the_rates_of_the_tracers(name):
-    model, config, column, _ = box(name)
+    model, config, column, _ = box(name, limiter=None)
     config = replace(config, tracer_limiter=None, tracer_positive=True)         # it has no step, so it cuts nothing
     state = model.state._replace(tracers=np.stack([.7 * model.state.mass, *model.state.water]))
     source = held_source(state)._replace(tracers=np.stack([.7 * held_source(state).mass, *held_source(state).water]))

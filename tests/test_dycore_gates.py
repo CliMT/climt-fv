@@ -136,10 +136,11 @@ def _current_scores(end, start, config, planet):
 
 
 @functools.lru_cache(maxsize=None)
-def _density_current(spacing):
+def _density_current(spacing, **choices):
     """(front in m, lowest theta' and largest asymmetry in K, relative change of mass) after 900 s; run once."""
-    case = density_current(spacing)
-    config, planet, column, state = case
+    config, planet, column, state = density_current(spacing)
+    config = replace(config, **choices)
+    case = config, planet, column, state
     end, _, _ = _advance(case, 900., diffusion(75.))
     scores = _current_scores(end, state, config, planet)
     print("density current {:.0f} m: front {:.0f} m, lowest theta' {:.2f} K, asymmetry {:.1e} K, mass {:.1e}"
@@ -151,14 +152,20 @@ def test_density_current():
     for spacing in (400., 200.):
         position, _, asymmetry, mass = _density_current(spacing)
         assert 14533 < position < 17070
-        assert asymmetry < 1e-6
+        assert asymmetry < 1e-2     # K: rounding tips switches in colella_sekora; 4e-5 to 7e-4 measured, by machine
         assert abs(mass) < 1e-13
 
 
-@pytest.mark.parametrize("spacing, position", ((400., 15406.), (200., 15474.)))
+def test_density_current_is_symmetric():
+    """To rounding, with a limiter that does not jump."""
+    assert _density_current(400., limiter="monotone")[2] < 1e-6
+
+
+@pytest.mark.parametrize("spacing, position", ((400., 15239.), (200., 15282.)))
 def test_density_current_front_has_not_moved(spacing, position):
     """A regression value, this package's own front, not a benchmark: the published range is too wide to see a
-    missing or doubled viscosity or another momentum scheme."""
+    missing or doubled viscosity or another momentum scheme. Without a limiter it is 15 406 and 15 474 m, and 15 278 m
+    in cells of 50 m."""
     assert abs(_density_current(spacing)[0] - position) < 20
 
 

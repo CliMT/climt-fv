@@ -264,7 +264,7 @@ lid and the ground**: the values beyond the ends are extrapolated linearly, so t
 negative. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top or lowest layer beside air with a vapour mass fraction of 0.01 stays at 0 or above (without a limiter it falls to −6.6×10⁻⁴ and −7.3×10⁻⁴); a top layer with 0.01 above dry air
 rises 6.7×10⁻⁴ above that, a lowest layer 7.5×10⁻⁴; a step in the middle of the column stays within its bounds to round-off.
 `limiter=("colella_sekora", "monotone")` gives entropy and water a limiter each, in this order. `colella_sekora` spares smooth peaks, which suits entropy; it lets a tracer become
-slightly negative, so water keeps `monotone`. The default is no limiter for either.
+slightly negative, so water keeps `monotone`. This pair is the default; `limiter=None` turns both off. [The page on the slice](vertical_slice.md), section 4, shows what it changes.
 
 ## How long a step may be
 
@@ -352,7 +352,7 @@ The numbers and the reason are in [the vertical slice](vertical_slice.md), secti
 
 ## Scores
 
-Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets.
+Measured with the explicit step and with `n_acoustic=4`, and held by `tests/test_dycore_gates.py` and `tests/test_dycore_acoustic_gates.py`. The explicit scores, beside the prototype's, are in [the vertical slice](vertical_slice.md), section 4. All rows are non-hydrostatic; the step is in brackets. They were measured without a limiter. With the default one the front of the density current is at 15 239 m in cells of 400 m and at 15 282 m in cells of 200 m, with either kind of step.
 
 | case | score | explicit | 4 sub-steps |
 |---|---|---|---|

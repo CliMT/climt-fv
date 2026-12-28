@@ -11,8 +11,39 @@ Unreleased
   the forces, so that the budgets close as before. Results change a little near
   the poles: the largest error of a smooth flow over them rises by 10 to 26 %,
   the mean error does not. The ground pushes on the filtered depth there.
+* **Added** — acoustic sub-steps between plates in the compressible Bénard box:
+  ``BoxConfig(surface="plates")`` takes a dycore with ``n_acoustic``, which it
+  refused before because runs blew up (issue 113). Conduction and viscosity are
+  then evaluated at every stage of a step, and the ledger has the heat of the
+  last stage. Without ``n_acoustic`` all results stay as they were.
+  Take ``max_stable_dt(..., safety=.5)``: with the default sound grows in wind
+  that changes with height (issue 136).
+* **Added** — ``climt_fv.dycore.step_with_forces`` and ``dycore.Forces``: a step
+  with momentum, energy and a force on w that are evaluated at every
+  Runge-Kutta stage, for damping too strong to be held over a step with
+  sub-steps. ``climt_fv.benard.physics.between_plates`` gives those of plates.
 * **Added** — ``scripts/experiments/benard_equilibrium.py`` reports negative rain
   as it does negative vapour (issue 147).
+* **Changed** — ``climt_fv.dycore.max_stable_dt`` of a hydrostatic run counts the
+  air that passes between two layers in a second over the mass of the lighter
+  one, as the sphere's does. Where air rushes through a thin layer the step it
+  gave was too long, in one case 22 times, and the run failed within a few
+  steps. Give it the ``column``. Steps of hydrostatic runs become shorter where
+  air passes between layers; other runs keep theirs.
+* **Fixed** — ``climt_fv.dycore.run`` names a wind that is not finite at the
+  start, where it asked for "dt <= 0 s", and refuses a column whose shares do
+  not sum to 1. ``max_stable_dt`` works with ``column.shares`` traced by JAX.
+* **Fixed** — friction between plates in the compressible Bénard box
+  (``surface="plates"``) takes the depth of the air at the faces, where the
+  wind lies, and not that of the cell to one side. Friction was not the same for
+  air and its mirror image where the depth of a layer varies: by 0.2 % in
+  convection at a Rayleigh number of 1e4.
+* **Changed** — ``DycoreConfig.limiter`` is ``("colella_sekora", "monotone")`` by
+  default, for entropy and for water, where it was None. A warm bubble no longer
+  becomes warmer than it was, and a cold front depends less on the spacing, but
+  on coarse cells its coldest air warms more (``docs/vertical_slice.md``,
+  section 4). ``limiter=None`` gives the results of before. The cases of
+  ``climt_fv.benard`` name their limiter and do not change.
 * **Added** — ``SphereConfig(polar_filter="fluxes")`` in
   ``climt_fv.dycore.sphere``: the polar filter smooths the fluxes of mass,
   entropy, waters and tracers and the whole acceleration, where the default,
@@ -113,31 +144,6 @@ Unreleased
   that would be drained exactly, as in one that would be drained by more.
   ``face_x`` and ``face_y`` refuse grids that they would get wrong: an odd
   number of columns, or fewer than 3 rows or columns.
-* **Changed** — ``climt_fv.dycore.max_stable_dt`` of a hydrostatic run counts the
-  air that passes between two layers in a second over the mass of the lighter
-  one, as the sphere's does. Where air rushes through a thin layer the step it
-  gave was too long, in one case 22 times, and the run failed within a few
-  steps. Give it the ``column``. Steps of hydrostatic runs become shorter where
-  air passes between layers; other runs keep theirs.
-* **Fixed** — ``climt_fv.dycore.run`` names a wind that is not finite at the
-  start, where it asked for "dt <= 0 s", and refuses a column whose shares do
-  not sum to 1. ``max_stable_dt`` works with ``column.shares`` traced by JAX.
-* **Fixed** — friction between plates in the compressible Bénard box
-  (``surface="plates"``) takes the depth of the air at the faces, where the
-  wind lies, and not that of the cell to one side. Friction was not the same for
-  air and its mirror image where the depth of a layer varies: by 0.2 % in
-  convection at a Rayleigh number of 1e4.
-* **Added** — acoustic sub-steps between plates in the compressible Bénard box:
-  ``BoxConfig(surface="plates")`` takes a dycore with ``n_acoustic``, which it
-  refused before because runs blew up (issue 113). Conduction and viscosity are
-  then evaluated at every stage of a step, and the ledger has the heat of the
-  last stage. Without ``n_acoustic`` all results stay as they were.
-  Take ``max_stable_dt(..., safety=.5)``: with the default sound grows in wind
-  that changes with height (issue 136).
-* **Added** — ``climt_fv.dycore.step_with_forces`` and ``dycore.Forces``: a step
-  with momentum, energy and a force on w that are evaluated at every
-  Runge-Kutta stage, for damping too strong to be held over a step with
-  sub-steps. ``climt_fv.benard.physics.between_plates`` gives those of plates.
 
 0.4.1
 -----
