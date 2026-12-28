@@ -198,7 +198,7 @@ and: `positive=True` is refused for `entropy`, `water` ("the box cannot cut wate
 
 - [ ] **Step 1: Write the failing tests:** old names against new ones, including `limiter="monotone"` → `water=Transport(positive=True)` and `replace(SphereConfig(4, 8), limiter=None).water == UNLIMITED`; `water=Transport("upwind3", None, positive=True)` keeps two waters with dry cells at or above 0 over 20 steps in the wind of `random_state`, for both `polar_filter`s, and the energy of `tendency` still closes to the bound of the present test; `max_stable_dt` takes the smallest `COURANT` of entropy, of water if there is any, and of tracers if there are any.
 - [ ] **Step 2:** Run them: FAIL.
-- [ ] **Step 3:** Implement. First `git fetch` and look whether `feature/sphere-sources` is in main; if so, merge main.
+- [ ] **Step 3:** Implement. First `git fetch` and look whether `feature/sphere-sources` is in main; if so, merge main. With its sources, `room` and `tracer_room` stay lowered by what the sources take, `room + min(source, 0)`, for every field that is cut, and `test_sources_that_take_everything_leave_nothing_below_zero` in `tests/test_dycore_sphere_sources.py` moves to the new names.
 - [ ] **Step 4:** Run the new tests, `test_transport_golden.py`, `test_dycore_sphere.py` without its slow ones: PASS. `np.array_equal` with Task 0.
 - [ ] **Step 5:** Commit: `feat(dycore): the hydrostatic sphere takes a Transport for each field`.
 
@@ -248,7 +248,7 @@ def each_as_alone(model, choices=(SMOOTH, BOUNDED, SMOOTH, UNLIMITED, replace(BO
 In `test_tracers.py`: `by_choice` returns the order of the input for the choices `a b a c`; one choice and a tuple of equal ones give the same bits; a wrong length names both numbers. For each model: a tracer that starts below 0 is refused only if its own `Transport` has `positive=True`; the one without it is not cut. Compile cost: the jaxpr of one step with 20 tracers of two kinds has less than twice the equations of that with one (counted, since timing on shared machines is not reliable).
 
 - [ ] **Step 2:** Run them: FAIL.
-- [ ] **Step 3:** Implement. `by_choice` goes around the existing `each` or stacked calls. The cut and `without_rounding` go through `by_choice` too and do nothing for a group without `positive`; `room` is passed whenever any tracer has it. The step limits of the Boussinesq box and of both spheres take the smallest over the tuple.
+- [ ] **Step 3:** Implement. `by_choice` goes around the existing `each` or stacked calls. The cut and `without_rounding` go through `by_choice` too and do nothing for a group without `positive`; `room` is passed whenever any tracer has it. On the hydrostatic sphere this includes the rounding at the end of a `step` with sources, which acts on all tracers in `feature/sphere-sources`. The step limits of the Boussinesq box and of both spheres take the smallest over the tuple.
 - [ ] **Step 4:** Run the new tests of each model and `test_transport_golden.py`: PASS. `np.array_equal` with Task 0.
 - [ ] **Step 5:** Commit after each model, the hydrostatic sphere last.
 
