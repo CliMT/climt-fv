@@ -1,5 +1,6 @@
 """Short waves (zonal wavenumbers above 20) of v on the row edges beside the poles, in saved states of the Held and
-Suarez climate at 64 rows and 20 levels (issue 25): how large, how much of them the polar filter lets through, what feeds them.
+Suarez climate at 64 rows and 20 levels (issue 25): how large they are, how much of them the polar filter lets through
+and what feeds them.
 
     PYTHONPATH=$PWD python .../pole_noise.py STATE.npz ...      each with the first four fields of SphereState
 """
@@ -52,8 +53,9 @@ def main(files):
     for name, q in sums.items():
         v, held, by_forces, by_rest, force, rest, _ = np.mean(q, axis=0)
         print(f"{name}: rms {v**.5:.2f} m/s, after the filter {held**.5:.3f}; variance grows by "
-              f"{86400 * by_forces / v:+.1f} a day by the forces and {86400 * by_rest / v:+.1f} by advection; rms of the rates "
-              f"{3600 * force**.5:.2f} and {3600 * rest**.5:.2f} m/s per hour; largest v {np.max(q, axis=0)[-1]**.5:.0f} m/s", flush=True)
+              f"{86400 * by_forces / v:+.1f} a day by the forces and {86400 * by_rest / v:+.1f} by advection; "
+              f"rms of the rates {3600 * force**.5:.2f} and {3600 * rest**.5:.2f} m/s per hour; "
+              f"largest v {np.max(q, axis=0)[-1]**.5:.0f} m/s", flush=True)
 
 
 if __name__ == "__main__":
