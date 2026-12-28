@@ -224,7 +224,7 @@ def _step_with_mistakes(carry, t, dt, traced, static):
     brings = dycore.sources.add(*wrong.values())
     air, returned = dycore.step(state.air, config.dycore, params.planet, column, dt, brings)
     brought = (xp.mean(xp.sum(out["radiation"].energy, axis=0)), 0., xp.mean(ground.rain),
-               xp.mean(ground.evaporation), returned)
+               xp.mean(ground.evaporation), returned, 0.)
     slab = Slab(state.slab.energy + dt * ground.energy, state.slab.water + dt * ground.water)
     ledger = box.Ledger(*(total + dt * rate for total, rate in zip(state.ledger[:-1], brought)), ())
     return (box.BoxState(air, slab, ledger), left_out), ()
