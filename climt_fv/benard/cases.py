@@ -24,6 +24,7 @@ from climt_fv.benard.config import BoussinesqConfig
 from climt_fv.benard.physics import _KINDS, BoxParams, air_planet, saturation_pressure, slab_at
 from climt_fv.benard.physics import saturation as saturation_mass_fraction
 from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet
+from climt_fv.transport import Transport
 
 
 class Reference(NamedTuple):
@@ -164,6 +165,12 @@ def _pressure(z, T, vapour_pressure, planet):
     return dry * (planet.p_ref + integral(rate * lighter / dry))
 
 
+def _all(scheme, entropy=None, water=None):
+    """The fields of a ``DycoreConfig`` that all have ``scheme``, with the limiters of ``entropy`` and ``water``."""
+    return {"entropy": Transport(scheme, entropy), "water": Transport(scheme, water),
+            "momentum": Transport(scheme, None), "tracers": Transport(scheme)}
+
+
 def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lattice="squares", hydrostatic=False,
                      scheme="upwind3", limiter=None, e_ref=3533., exchange=.1, tau=20., tau_rad=21600., surface="slab",
                      t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=None, seed=0,
@@ -198,8 +205,10 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     if surface == "plates":
         raise ValueError('surface must be "slab" or "fixed", got "plates": thin_layer is the case between plates')
     nz, ny, nx = cells
-    grid = DycoreConfig((nz, ny, nx), width / nx, lattice=lattice, hydrostatic=hydrostatic, scalar_scheme=scheme,
-                        momentum_scheme=scheme, limiter=limiter)
+    pair = limiter if isinstance(limiter, (tuple, list)) else (limiter, limiter)
+    if len(pair) != 2:
+        raise ValueError(f"limiter must be one name, or one for entropy and one for water, got {limiter!r}")
+    grid = DycoreConfig((nz, ny, nx), width / nx, lattice=lattice, hydrostatic=hydrostatic, **_all(scheme, *pair))
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")
     air = _KINDS[kind]
@@ -255,8 +264,7 @@ def thin_layer(ra, contrast=.1, adiabatic=.5, cells=24, hydrostatic=False, schem
     excess = contrast * middle
     depth = adiabatic * excess * planet.cp_dry / planet.g0
     total = (1 + adiabatic) * excess
-    grid = DycoreConfig((cells, 1, cells), depth / cells, hydrostatic=hydrostatic, scalar_scheme=scheme,
-                        momentum_scheme=scheme, limiter=None)
+    grid = DycoreConfig((cells, 1, cells), depth / cells, hydrostatic=hydrostatic, **_all(scheme))
     config = BoxConfig(grid, kind="dry", surface="plates", entropy=False)
 
     above = np.linspace(1., 0., cells + 1)                              # height over depth
@@ -419,8 +427,7 @@ def moist_bubble(cloud, cloud_params=(), cells=(100, 1, 200), scheme="upwind5", 
     mass = mass / lighter
     water, entropy = layers(mass, T)
 
-    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, limiter=None,
-                        n_acoustic=n_acoustic)
+    grid = DycoreConfig(tuple(cells), spacing, n_acoustic=n_acoustic, **_all(scheme))
     config = BoxConfig(grid, kind="cloudy", surface="fixed", cloud=cloud)
     params = params._replace(t_ground=float(T[-1, 0, 0]), cloud=cloud_params)
     still = tuple(np.zeros(cells) for _ in grid.geometry.shifts)

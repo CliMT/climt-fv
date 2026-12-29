@@ -84,7 +84,7 @@ def tendency(state, config, planet, column, sources=None):
 
     ``sources`` is a :class:`climt_fv.dycore.sources.Sources` or None. ``heat`` (W/m2 per layer) is that of
     ``motion.motion``. In a hydrostatic run the rates are those at the balanced heights, and those of z and w are 0.
-    Those of the tracers are not cut by ``config.tracer_positive``, which needs the length of a step.
+    Those of the tracers are not cut by ``config.tracers.positive``, which needs the length of a step.
     Raises ValueError if the shapes of the state, the column or the sources are not those of ``config``.
     """
     _check_shapes(state, config, column)
@@ -110,7 +110,7 @@ def step(state, config, planet, column, dt, sources=None):
     sub-steps move does not take its momentum along (docs/dycore_box.md, "What is not conserved").
 
     Tracers move once at the end of each stage, with the mass that the stage moved across the faces, the mean over its
-    sub-steps if there are any. They change by ``dt`` times their sources. With ``config.tracer_positive`` the flows,
+    sub-steps if there are any. They change by ``dt`` times their sources. With ``config.tracers.positive`` the flows,
     but not the sources, are cut so that no cell loses more than it held at the start of the step, less what sinks
     take; so none falls below 0 unless a sink takes more than there was.
     """
@@ -169,7 +169,7 @@ def _advanced(state, config, planet, column, dt, sources, forces):
 
     def move_tracers(start, stage, new, moved, length):
         room = None
-        if config.tracer_positive and len(tracers):
+        if config.tracers.positive and len(tracers):
             room = tracers / length + namespace(brought).minimum(brought, 0)
         rates = tracer_rates(stage[1], stage[0].mass, moved.across, mass_source, brought, config, column, room)
         after = passive.each(lambda amount, rate: amount + length * rate, tracers, rates)
@@ -302,7 +302,7 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     needs. ``vmap`` over :func:`step` works for all of them.
 
     Raises ValueError before stepping if the shapes of the state, the column or the sources are not those of
-    ``config``, if with ``config.tracer_positive`` a tracer is negative somewhere, if the column's shares do not sum to
+    ``config``, if with ``config.tracers.positive`` a tracer is negative somewhere, if the column's shares do not sum to
     1, or if ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state with this ``column``, and
     FloatingPointError("step n: ...") if a check (at step 0 and at least every ``check_every`` steps) finds a field
     that is not finite or a layer without mass or depth; at step 0 it is the initial state that is at fault.
@@ -311,7 +311,7 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, save_every
     _check_shapes(state, config, column)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")
-    air, tracers = _split(state, config, positive=config.tracer_positive)
+    air, tracers = _split(state, config, positive=config.tracers.positive)
     state = _balanced(air._replace(tracers=tracers), config, planet, column)
     wrong, = _health(namespace(state.mass, state.z, state.entropy, *state.wind), state)
     if wrong != 0:          # before the limit on dt, which a wind that is not finite would make 0

@@ -2,8 +2,10 @@
 
 import sys
 import warnings
+from dataclasses import replace
 from typing import NamedTuple
 
+from climt_fv.tracers import check_options
 from climt_fv.transport import Transport
 
 
@@ -58,6 +60,35 @@ def settle(config, defaults, allowed, old, stacklevel=4):
     if used:
         _warn(type(config).__name__, used, {name: how for name, how in fields.items() if how != defaults[name]},
               stacklevel)
+
+
+def changed(fields, names, **changes):
+    """``fields`` with ``changes`` made to the ``Transport`` of each of ``names``."""
+    return {**fields, **{name: replace(fields[name], **changes) for name in names}}
+
+
+def scheme_edit(option, names, schemes, no_eps=None):
+    """The edit of an old ``option`` that is the scheme of the fields ``names``. ``no_eps`` is what to say of
+    "weno5js"; without, it is one of the unknown."""
+    def edit(fields, scheme):
+        if scheme == "weno5js" and no_eps is not None:
+            raise ValueError(no_eps)
+        if scheme not in schemes:
+            raise ValueError(f"{option} must be one of {schemes}, got {scheme!r}")
+        return changed(fields, names, scheme=scheme)
+    return edit
+
+
+def tracer_options(limiter, positive, limiters):
+    """The old options ``tracer_limiter`` and ``tracer_positive`` as :func:`settle` takes them. Every model has them."""
+    def limit(fields, name):
+        check_options(name, False, limiters)
+        return changed(fields, ("tracers",), limiter=name)
+
+    def keep_positive(fields, flag):
+        check_options(None, flag, limiters)
+        return changed(fields, ("tracers",), positive=flag)
+    return {"tracer_limiter": (limiter, limit), "tracer_positive": (positive, keep_positive)}
 
 
 def _check(name, how, allowed):

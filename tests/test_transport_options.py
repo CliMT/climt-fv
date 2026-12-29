@@ -3,11 +3,18 @@
 import warnings
 from dataclasses import InitVar, dataclass, replace
 
+import numpy as np
 import pytest
 
 from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport
 from climt_fv._transport_options import Allowed, OldName, settle
+from climt_fv.dycore import DycoreConfig, tendency
+from climt_fv.dycore.energy import slopes
+from climt_fv.dycore.motion import motion_and_parts
+from climt_fv.planet import Planet
+from tests.dycore_helpers import rough_state
 
+PLANET = Planet.earth()
 LIMITERS = (None, "monotone", "colella_sekora")
 
 
@@ -97,3 +104,62 @@ def test_a_field_refuses_what_its_model_cannot_do():
                          (dict(water="monotone"), "water must be a .*Transport")):
         with pytest.raises(ValueError, match=words):
             Toy(**wrong)
+
+
+# ------------------------------------------------------------------ the compressible box
+
+BOX = (6, 1, 8), 2e3
+
+
+@pytest.mark.parametrize("old, new", [
+    (dict(scalar_scheme="upwind5"), dict(entropy=Transport("upwind5", "colella_sekora"), water=Transport("upwind5"),
+                                         tracers=Transport("upwind5"))),
+    (dict(momentum_scheme="centred2"), dict(momentum=Transport("centred2", None))),
+    (dict(limiter=None), dict(entropy=UNLIMITED, water=UNLIMITED)),
+    (dict(limiter="monotone"), dict(entropy=BOUNDED)),
+    (dict(limiter=[None, "monotone"]), dict(entropy=UNLIMITED)),
+    (dict(tracer_limiter=None, tracer_positive=True), dict(tracers=Transport("upwind3", None, positive=True)))])
+def test_old_names_of_the_box_are_the_new_ones(old, new):
+    with pytest.warns(DeprecationWarning):
+        assert DycoreConfig(*BOX, **old) == DycoreConfig(*BOX, **new)
+
+
+@pytest.mark.parametrize("wrong, words", (
+    (dict(entropy=replace(SMOOTH, positive=True)), "entropy.*positive"),
+    (dict(water=replace(BOUNDED, positive=True)), "water.*the box cannot cut water yet"),
+    (dict(momentum=replace(UNLIMITED, positive=True)), "momentum.*positive"),
+    (dict(momentum=BOUNDED), "momentum.*limiter"),
+    (dict(tracers=Transport("upwind3", "positive")), "tracers.*limiter")))
+def test_the_box_refuses_what_it_cannot_do(wrong, words):
+    with pytest.raises(ValueError, match=words):
+        DycoreConfig(*BOX, **wrong)
+
+
+def test_the_box_keeps_its_choices_when_something_else_is_replaced():
+    config = DycoreConfig(*BOX, entropy=UNLIMITED, water=Transport("upwind5"), momentum=Transport("centred2", None),
+                          tracers=replace(BOUNDED, positive=True))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        other = replace(config, hydrostatic=True)
+    assert other != config and replace(other, hydrostatic=False) == config
+
+
+def test_each_field_of_the_box_has_its_own_scheme():
+    """Each moves as in a run where all have its choice. Entropy also gets the heat, which depends on all, so what the
+    transport alone does is compared."""
+    choices = dict(entropy=Transport("upwind5", None), water=Transport("centred4"),
+                   tracers=Transport("upwind1", "colella_sekora"))
+    state, column = rough_state(DycoreConfig(*BOX), PLANET, 2)
+    tracers = np.random.default_rng(1).random((2, *BOX[0])) * state.mass
+
+    def moved(**options):
+        config = DycoreConfig(*BOX, **options)
+        slope = slopes(state, config, PLANET, column)
+        parts = motion_and_parts(state, slope, 0 * state.mass, config, PLANET, column)[2]
+        rates = tendency(state._replace(tracers=tracers), config, PLANET, column)[0].tracers
+        return parts.carried[0].rate, np.stack([c.rate for c in parts.carried[1:]]), rates
+
+    mixed = moved(**choices)
+    for n, how in enumerate(choices.values()):
+        np.testing.assert_array_equal(mixed[n], moved(**dict.fromkeys(choices, how))[n])
+        assert not np.array_equal(mixed[n], moved()[n])

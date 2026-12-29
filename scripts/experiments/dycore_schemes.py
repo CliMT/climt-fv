@@ -31,6 +31,7 @@ import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 
+from climt_fv import Transport  # noqa: E402
 from climt_fv._xp import tree_map  # noqa: E402
 from climt_fv.dycore import balanced_heights  # noqa: E402
 from climt_fv.dycore.cases.slice import bubble, density_current, diffusion, front, hill, wave  # noqa: E402
@@ -128,7 +129,9 @@ def score(case, scheme, limiter, quick=False):
     if quick:
         start_case, duration = quick_case, quick_duration
     config, planet, column, state = start_case()
-    config = replace(config, scalar_scheme=scheme, momentum_scheme=scheme, limiter=limiter)
+    pair = limiter if isinstance(limiter, (tuple, list)) else (limiter, limiter)
+    config = replace(config, entropy=Transport(scheme, pair[0]), water=Transport(scheme, pair[1]),
+                     momentum=Transport(scheme, None))
     each = int(np.ceil(duration / kept / max_stable_dt(state, config, planet)))
     steps = each * kept
     line = {"case": case, "scheme": scheme, "limiter": limiter, "quick": quick, "steps": steps, "dt": duration / steps}

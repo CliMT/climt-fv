@@ -143,7 +143,7 @@ def test_a_negative_tracer_is_refused_only_if_it_must_stay_positive():
     config, state, ground = sphere_helpers.random_state(10, 16)
     state = state._replace(tracers=-state.h[None])
     shallow.run(state, config, PLANET, 60., 1, ground=ground)
-    with pytest.raises(ValueError, match="tracer_positive"):
+    with pytest.raises(ValueError, match="positive=True"):
         shallow.run(state, dataclasses.replace(config, tracer_positive=True), PLANET, 60., 1, ground=ground)
 
 
@@ -232,5 +232,5 @@ def test_a_run_goes_on_from_where_a_forcing_took_all_of_a_tracer():
     end = run(state, 1.)
     assert end.tracers.min() >= 0 and end.tracers.max() < 1e-9
     run(end, 1.)
-    with pytest.raises(ValueError, match="tracer_positive"):         # a sink that takes more than there is still shows
+    with pytest.raises(ValueError, match="positive=True"):         # a sink that takes more than there is still shows
         run(run(state, 1 + 1e-9, steps=1), 0.)

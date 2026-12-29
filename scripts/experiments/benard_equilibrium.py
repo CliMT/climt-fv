@@ -60,7 +60,7 @@ import numpy as np  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)
 
-from climt_fv import dycore  # noqa: E402
+from climt_fv import Transport, dycore  # noqa: E402
 from climt_fv.benard import box, cases  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -225,7 +225,8 @@ def simulate(kind, hydrostatic, columns, levels, block, days, out, water_limiter
              imposed_wind=False):
     """Blocks of the run in the folder ``out`` until it has ``days`` days."""
     config, params, column, initial = cases.pauluis_held(kind, columns, levels, SCHEME, hydrostatic, imposed_wind)
-    config = replace(config, dycore=replace(config.dycore, limiter=(None, water_limiter), n_acoustic=n_acoustic))
+    water = Transport(SCHEME, water_limiter)
+    config = replace(config, dycore=replace(config.dycore, water=water, n_acoustic=n_acoustic))
     arguments = {"kind": kind, "hydrostatic": hydrostatic, "columns": columns, "levels": levels, "block": block,
                  "scheme": SCHEME, "check_every": CHECK_EVERY, "water_limiter": water_limiter,
                  "n_acoustic": n_acoustic, "longest_step": longest,

@@ -7,16 +7,17 @@ cell behind it in that direction; a positive flux goes from the cell behind into
 
 import math
 import numbers
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from typing import NamedTuple
 
 from .._xp import namespace
+from .._transport_options import Allowed, OldName, changed, scheme_edit, settle, tracer_options
 from ..limiters import apply_limiter, positive_parabola
 from ..reconstruct import HALO, SCHEMES, edge_pairs
-from ..tracers import check_options
+from ..transport import BOUNDED, SMOOTH, UNLIMITED, Transport
 
 _LATTICES = ("squares", "hexagons")
-_SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")  # weno5js needs an eps, which the configuration lacks
+_SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")  # weno5js needs an eps, which a Transport lacks
 _LIMITERS = (None, "monotone", "colella_sekora")  # "positive" would not suit the entropy, which has either sign
 _LEAST_STEP = 1e-150    # between layers; the square of a smaller one, in the gradient of a ratio, underflows
 
@@ -46,18 +47,34 @@ def _hexagons(d):
     return Lattice(((0, 1), (1, 0), (1, -1)), ((1., 0.), (.5, h), (-.5, h)), 2 / (3 * d), d, 2 / 3)
 
 
+def limiter_pair(waters):
+    """The edit of the old option ``limiter``: one name, or one for entropy and one for ``waters``."""
+    def edit(fields, limiter):
+        names = tuple(limiter) if isinstance(limiter, (tuple, list)) else (limiter, limiter)
+        if len(names) != 2 or any(name not in _LIMITERS for name in names):
+            raise ValueError(f"limiter must be one of {_LIMITERS} or a pair of them, for entropy and for {waters}, got "
+                             f"{limiter!r}")
+        return changed(changed(fields, ("entropy",), limiter=names[0]), ("water",), limiter=names[1])
+    return edit
+
+
 @dataclass(frozen=True)
 class DycoreConfig:
     """Shapes and scheme choices of a dycore run; hashable, so static under ``jit``.
 
     ``shape`` is (nz, ny, nx) and ``spacing`` the distance between cell centres in m. ``lattice`` is "squares"
-    (with ny = 1 a slice in x and height) or "hexagons". The schemes are those of ``reconstruct.SCHEMES`` except
-    "weno5js". ``limiter`` is None, "monotone" or "colella_sekora", which spares smooth peaks but lets water become
-    slightly negative, or a pair of these: one for entropy and one for water. It does not act on momentum. Without a
-    limiter for entropy a warm bubble becomes warmer than it was.
+    (with ny = 1 a slice in x and height) or "hexagons".
+
+    ``entropy``, ``water``, ``momentum`` and ``tracers``, each a ``climt_fv.Transport``, say how these are carried; None
+    is ``SMOOTH``, ``BOUNDED``, ``UNLIMITED`` and ``BOUNDED``. The limiters are None, "monotone" and "colella_sekora",
+    which spares smooth peaks but lets water become slightly negative; momentum takes none. Without a limiter for
+    entropy a warm bubble becomes warmer than it was.
     In the layers next to the lid and the ground "monotone" keeps water from becoming negative, but not entropy or
     water from passing the largest value around: the values beyond the ends are extrapolated linearly, so an extremum
-    there is not seen as one.
+    there is not seen as one. Tracers under "monotone" keep their range, except beside a sharp edge next to the lid or
+    the ground, where they can leave it by up to about 0.15 of it (:func:`tracer_levels`). With ``positive=True`` for
+    the tracers none falls below 0: no cell gives away more than it held at the start of the step. The other fields
+    cannot have that.
 
     ``n_acoustic`` is the number of acoustic sub-steps in the last stage of a step, an even number of at least 2;
     None is the explicit step, without sub-steps. It is for the non-hydrostatic model only. 4 is the recommended
@@ -68,26 +85,29 @@ class DycoreConfig:
     pushes the winds. With 0 sound grows in wind with shear, by 15 e-foldings per hour with 80 m/s over the depth, cells
     of 1 km and the default step. 0.05 and 0.1 stop it; with 0.2 long waves grow slowly.
 
-    ``tracer_limiter``, one of the limiters' names, is for all passive tracers. With "monotone" they keep their range,
-    except beside a sharp edge next to the lid or the ground, where they can leave it by up to about 0.15 of it
-    (:func:`tracer_levels`). ``tracer_positive`` keeps them from falling below 0: no cell gives away more than it held
-    at the start of the step.
+    ``scalar_scheme`` (of entropy, water and tracers), ``momentum_scheme``, ``limiter`` (of entropy and water, or a pair
+    with one for each), ``tracer_limiter`` and ``tracer_positive`` are old names, for one release. They can be given and
+    not read; docs/dycore_box.md has a table.
     """
 
     shape: tuple
     spacing: float
     lattice: str = "squares"
     hydrostatic: bool = False
-    scalar_scheme: str = "upwind3"
-    momentum_scheme: str = "upwind3"
-    limiter: str | tuple = ("colella_sekora", "monotone")
+    scalar_scheme: InitVar[str] = OldName("scalar_scheme", "config.entropy, .water and .tracers")
+    momentum_scheme: InitVar[str] = OldName("momentum_scheme", "config.momentum.scheme")
+    limiter: InitVar[str | tuple | None] = OldName("limiter", "config.entropy.limiter and config.water.limiter")
     n_acoustic: int | None = None
     off_centring: float = .1
     sound_damping: float = .05
-    tracer_limiter: str | None = "monotone"
-    tracer_positive: bool = False
+    tracer_limiter: InitVar[str | None] = OldName("tracer_limiter", "config.tracers.limiter")
+    tracer_positive: InitVar[bool] = OldName("tracer_positive", "config.tracers.positive")
+    entropy: Transport = None
+    water: Transport = None
+    momentum: Transport = None
+    tracers: Transport = None
 
-    def __post_init__(self):
+    def __post_init__(self, scalar_scheme, momentum_scheme, limiter, tracer_limiter, tracer_positive):
         shape = tuple(self.shape)
         if len(shape) != 3 or not all(n >= 1 and n == int(n) for n in shape):
             raise ValueError(f"shape must be three positive integers (nz, ny, nx), got {self.shape!r}")
@@ -103,17 +123,6 @@ class DycoreConfig:
             raise ValueError("shape needs ny > 1 on hexagons; use lattice='squares' for a slice")
         if not isinstance(self.hydrostatic, bool):
             raise ValueError(f"hydrostatic must be True or False, got {self.hydrostatic!r}")
-        for field in ("scalar_scheme", "momentum_scheme"):
-            scheme = getattr(self, field)
-            if scheme == "weno5js":
-                raise ValueError(f"{field}: weno5js needs an eps, which DycoreConfig does not have; use weno5z")
-            if scheme not in _SCHEMES:
-                raise ValueError(f"{field} must be one of {_SCHEMES}, got {scheme!r}")
-        if isinstance(self.limiter, list):
-            object.__setattr__(self, "limiter", tuple(self.limiter))
-        if len(self.limiters) != 2 or any(name not in _LIMITERS for name in self.limiters):
-            raise ValueError(f"limiter must be one of {_LIMITERS} or a pair of them, for entropy and for water, got "
-                             f"{self.limiter!r}")
         n = self.n_acoustic
         if n is not None:
             if isinstance(n, bool) or not isinstance(n, numbers.Integral) or n < 2 or n % 2:
@@ -130,13 +139,19 @@ class DycoreConfig:
         if not 0 <= self.sound_damping <= 1:
             raise ValueError(f"sound_damping must be from 0 (none) to 1, got {self.sound_damping!r}")
         object.__setattr__(self, "sound_damping", float(self.sound_damping))
-        check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
-        object.__setattr__(self, "tracer_positive", bool(self.tracer_positive))
-
-    @property
-    def limiters(self):
-        """The names of the limiters of (entropy, water)."""
-        return self.limiter if isinstance(self.limiter, tuple) else (self.limiter, self.limiter)
+        no_eps = "{}: weno5js needs an eps, which DycoreConfig does not have; use weno5z"
+        settle(self, {"entropy": SMOOTH, "water": BOUNDED, "momentum": UNLIMITED, "tracers": BOUNDED},
+               {"entropy": Allowed(_SCHEMES, _LIMITERS, False, "it has either sign"),
+                "water": Allowed(_SCHEMES, _LIMITERS, False, "the box cannot cut water yet; \"monotone\" keeps it from "
+                                                             "falling below 0"),
+                "momentum": Allowed(_SCHEMES, (None,), False, "it has either sign"),
+                "tracers": Allowed(_SCHEMES, _LIMITERS, True)},
+               {"scalar_scheme": (scalar_scheme, scheme_edit("scalar_scheme", ("entropy", "water", "tracers"), _SCHEMES,
+                                                             no_eps.format("scalar_scheme"))),
+                "momentum_scheme": (momentum_scheme, scheme_edit("momentum_scheme", ("momentum",), _SCHEMES,
+                                                                 no_eps.format("momentum_scheme"))),
+                "limiter": (limiter, limiter_pair("water")),
+                **tracer_options(tracer_limiter, tracer_positive, _LIMITERS)})
 
     @property
     def geometry(self):

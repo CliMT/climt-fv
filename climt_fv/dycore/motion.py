@@ -135,13 +135,14 @@ def by_mass(heat, mass):
     return (per_mass[1:] + per_mass[:-1]) * mass
 
 
-def _transport(total, mass, fluxes, config, limiter, depth=None, *, positive_ends=False):
-    """The :class:`_Carried` of ``total`` (entropy or a water); its face values are the ones the force must use.
+def _transport(total, mass, fluxes, config, transport, depth=None, *, positive_ends=False):
+    """The :class:`_Carried` of ``total`` (entropy or a water), carried as ``transport`` says; its face values are the
+    ones the force must use.
 
     With the ``depth`` of the layers (m) the values between them are those at the interfaces' height; without, the
     layers count as evenly spaced. ``positive_ends`` is that of ``level_value``.
     """
-    c, scheme = total / mass, config.scalar_scheme
+    c, scheme, limiter = total / mass, transport.scheme, transport.limiter
     lattice = config.geometry
     faces = tuple(face_value(c, f, shift, scheme, limiter) for f, shift in zip(fluxes.across, lattice.shifts))
     levels = level_value(c, fluxes.down[1:-1], scheme, limiter, positive_ends=positive_ends)
@@ -161,7 +162,7 @@ def tracer_rates(amounts, mass, across, mass_source, brought, config, column, ro
     proportion to the mass stays so. ``brought`` is what their sources bring, per area and second, (n, nz, ny, nx).
     With ``room`` of the same shape no cell loses more than that by the flows (:func:`no_more_than`).
     """
-    lattice, scheme, limiter = config.geometry, config.scalar_scheme, config.tracer_limiter
+    lattice, scheme, limiter = config.geometry, config.tracers.scheme, config.tracers.limiter
     down = _down(divergence(across, lattice) - mass_source, column)
 
     def rate(amount, source, *room):
@@ -217,7 +218,7 @@ def _momentum_advection(state, fluxes, config):
     Forces in N/m2 per direction. The heat, W/m2, is the kinetic energy that the scheme removes, half to each cell
     beside the face.
     """
-    lattice, scheme = config.geometry, config.momentum_scheme
+    lattice, scheme = config.geometry, config.momentum.scheme
     forces, heat = [], 0.
     for u, shift in zip(state.wind, lattice.shifts):
         along, lost = _advect_across(u, [face_mean(f, shift) for f in fluxes.across], scheme, lattice)
@@ -230,7 +231,7 @@ def _momentum_advection(state, fluxes, config):
 
 def _w_advection(state, fluxes, config):
     """(force, heat): advection of w, N/m2 on the interfaces without the ground, and what its scheme removes, W/m2."""
-    lattice, scheme = config.geometry, config.momentum_scheme
+    lattice, scheme = config.geometry, config.momentum.scheme
     along, lost = _advect_across(state.w, [interface_mass(f) for f in fluxes.across], scheme, lattice)
     vertical, lost_in_layers = _advect_down(with_ground(state.w), layer_mean(fluxes.down), scheme)
     return along + vertical[:-1], lost_in_layers + to_layers(lost)
@@ -351,10 +352,10 @@ def motion_and_parts(state, slopes, mass_source, config, planet, column, *, retu
                    column.p_top, column.shares, *planet)
     lattice = config.geometry
     fluxes, mass_rate = _mass_fluxes(state, mass_source, lattice, column)
-    for_entropy, for_water = config.limiters
     depth = state.z[:-1] - state.z[1:]
-    carried = [_transport(state.entropy, state.mass, fluxes, config, for_entropy, depth)]
-    carried += [_transport(water, state.mass, fluxes, config, for_water, positive_ends=for_water is not None)
+    carried = [_transport(state.entropy, state.mass, fluxes, config, config.entropy, depth)]
+    carried += [_transport(water, state.mass, fluxes, config, config.water,
+                           positive_ends=config.water.limiter is not None)
                 for water in state.water]
     p, T = pressure_temperature(state.mass, state.entropy, state.water, depth, planet)
 

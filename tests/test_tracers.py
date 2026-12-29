@@ -39,7 +39,7 @@ def test_prepared_refuses_a_negative_tracer_only_if_it_must_stay_positive():
     field = FIELDS.copy()
     field[1, 0, 0, 0] = -1e-3
     np.testing.assert_array_equal(tracers.prepared(field, SHAPE), field)
-    with pytest.raises(ValueError, match="tracer 1.*-0.001.*tracer_positive"):
+    with pytest.raises(ValueError, match="tracer 1.*-0.001.*positive=True"):
         tracers.prepared(field, SHAPE, positive=True)
 
 
