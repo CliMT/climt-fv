@@ -1,0 +1,9 @@
+dilute: energy gap 5.7e-13 W/m2 of 5.8e+03; dry air -1.6e-19; rain 2.3e-03 kg/m2/s
+half vapour: energy gap -1.4e-12 W/m2 of 6.0e+04; dry air 4.3e-18; rain 2.4e-02 kg/m2/s
+nearly pure vapour: energy gap 4.5e-12 W/m2 of 9.6e+04; dry air -1.7e-18; rain 3.8e-02 kg/m2/s
+{} 89 steps, 3e-06 K/day: ground 299.47 K, lowest air 294.95 K, rain 5.848e-05, OLR 238.0000
+{'CdU': 0.0047} 68 steps, 1e-06 K/day: ground 302.90 K, lowest air 294.99 K, rain 5.364e-05, OLR 238.0000
+{'tau_x': 1800.0} 60 steps, 2e-06 K/day: ground 300.17 K, lowest air 295.75 K, rain 5.992e-05, OLR 238.0000
+{'tau_x': 7200.0} 85 steps, 3e-06 K/day: ground 300.19 K, lowest air 295.81 K, rain 5.892e-05, OLR 238.0000
+{'S': 230.0} 95 steps, 2e-06 K/day: ground 295.23 K, lowest air 290.36 K, rain 5.001e-05, OLR 230.0000
+{'S': 245.0} 105 steps, 1e-06 K/day: ground 304.00 K, lowest air 300.19 K, rain 6.772e-05, OLR 245.0000

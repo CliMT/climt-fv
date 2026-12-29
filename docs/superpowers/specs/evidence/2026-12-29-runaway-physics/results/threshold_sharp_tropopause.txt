@@ -1,0 +1,13 @@
+compiled 25.5 s; OLR(300) 240.78791953790915
+dOLR/dTs 1.0399352702424514 by differences 1.0399334765125445
+d/d dry -0.00011127638745022695 by differences -0.0001112762466419781
+d/d kappa -312.6138413716403 by differences -312.61384242355916
+d/d tau0 -35.6525267834568 by differences -35.65252678640718
+dry 10000: threshold 256.73 W/m2 at 321.1 K, hot limit 211.6; per doubling: kappa -27.3, dry 40.9; tau0 +0.1 -0.83; rh -0.1 everywhere +3.67 W/m2, of which 10/50/90 % above 36/77/126 hPa
+dry 3000: threshold 241.66 W/m2 at 301.8 K, hot limit 208.5; per doubling: kappa -24.8, dry 26.1; tau0 +0.1 -0.81; rh -0.1 everywhere +3.39 W/m2, of which 10/50/90 % above 10/25/51 hPa
+dry 1000: threshold 228.75 W/m2 at 290.2 K, hot limit 207.5; per doubling: kappa -23.8, dry 11.8; tau0 +0.1 -0.66; rh -0.1 everywhere +3.36 W/m2, of which 10/50/90 % above 2/8/20 hPa
+dry 62.1: threshold 209.50 W/m2 at 281.0 K, hot limit 207.0; per doubling: kappa -22.8, dry 3.3; tau0 +0.1 -0.39; rh -0.1 everywhere +3.45 W/m2, of which 10/50/90 % above 0/0/1 hPa
+slope and settling time (50 m of water): 290.0K 1.84 W/m2/K 3.6 y; 300.0K 1.04 W/m2/K 6.4 y; 310.0K 1.06 W/m2/K 6.3 y; 316.0K 0.53 W/m2/K 12.6 y;
+paper's steady states: dry 62.1 at 280.0 K emits 209.5
+paper's steady states: dry 10000 at 306.29 K emits 249.6
+rh 0.6: peak 276.4734655838562 at 320

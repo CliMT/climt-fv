@@ -1,0 +1,20 @@
+N 240 W 4.0 dry 10000 Ts 321.1: OLR 256.00
+   dry: gradient 17.24, from changes of 1 and 10 %: 18.30 18.36  W/m2 per unit of ln
+   kappa: gradient -36.98, from changes of 1 and 10 %: -36.98 -37.16  W/m2 per unit of ln
+   tau0: gradient -9.13, from changes of 1 and 10 %: -9.13 -9.13  W/m2 per unit of ln
+   rh: gradient -36.37, from changes of 1 and 10 %: -36.59 -38.73  W/m2 per unit of ln
+N 240 W 4.0 dry 1000 Ts 290.2: OLR 228.13
+   dry: gradient 12.45, from changes of 1 and 10 %: 12.41 12.39  W/m2 per unit of ln
+   kappa: gradient -33.67, from changes of 1 and 10 %: -33.67 -33.79  W/m2 per unit of ln
+   tau0: gradient -7.63, from changes of 1 and 10 %: -7.63 -7.63  W/m2 per unit of ln
+   rh: gradient -33.42, from changes of 1 and 10 %: -33.61 -35.53  W/m2 per unit of ln
+N 480 W 4.0 dry 10000 Ts 321.1: OLR 256.01
+   dry: gradient 17.86, from changes of 1 and 10 %: 18.17 18.39  W/m2 per unit of ln
+   kappa: gradient -37.01, from changes of 1 and 10 %: -37.01 -37.19  W/m2 per unit of ln
+   tau0: gradient -9.14, from changes of 1 and 10 %: -9.14 -9.14  W/m2 per unit of ln
+   rh: gradient -36.37, from changes of 1 and 10 %: -36.59 -38.73  W/m2 per unit of ln
+N 480 W 4.0 dry 1000 Ts 290.2: OLR 228.12
+   dry: gradient 12.39, from changes of 1 and 10 %: 12.42 12.39  W/m2 per unit of ln
+   kappa: gradient -33.65, from changes of 1 and 10 %: -33.66 -33.79  W/m2 per unit of ln
+   tau0: gradient -7.63, from changes of 1 and 10 %: -7.63 -7.63  W/m2 per unit of ln
+   rh: gradient -33.41, from changes of 1 and 10 %: -33.60 -35.53  W/m2 per unit of ln
