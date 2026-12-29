@@ -1,6 +1,6 @@
 # Physics for steady states near the runaway greenhouse: design
 
-**Status: for Joy's review; nothing is built.** The equations were tried in throwaway code, which is in
+**Status: approved by Joy on 29 December 2026, with the three recommendations of section 9; nothing is built yet.** The equations were tried in throwaway code, which is in
 [`evidence/2026-12-29-runaway-physics/`](evidence/2026-12-29-runaway-physics/) with its output.
 
 ## 1. Why, and what for
@@ -94,6 +94,8 @@ The table's own thresholds confirm the last column: from 3000 to 10⁴ kg/m² th
 
 **A trap.** With a sharp tropopause the gradient agreed with tiny differences to nine digits and was still useless: 41 W/m² per doubling of dry air, where a change of 1 % gives 12. The tropopause jumped from level to level. Rounding the kink over 4 K cured it: 17.9 per unit of ln(dry air), against 18.2 and 18.4 from changes of 1 and 10 %. **Gradients must be tested with changes of 1 and 10 %, not only with tiny ones.**
 
+**A peak is not certain.** With 62.1 kg/m² of dry air at 60 % humidity the emission only rises, to about 236 W/m² (found while planning). Such a column has a limit and no threshold in the sense above.
+
 ## 5. What column B is
 
 Layers with fixed shares of the mass, as on the sphere, and the same exchange between them; no wind. Shares are fine near the ground and logarithmic aloft, to 0.01 hPa: the emission level is at g/κ, 1 hPa here and 10 hPa with the κ of the paper on the sphere.
@@ -120,11 +122,13 @@ So steady states of B come from stepping in time, and its sensitivities from run
 
 | Module | Holds | Used by |
 |---|---|---|
-| `climt_fv/moist.py` (models) | saturation pressure (moved from `benard.physics`), the share that condenses, the pseudoadiabat, the adjustment | column, sphere, Bénard box |
+| `climt_fv/dycore/moist.py` | saturation pressure (moved from `benard.physics`), the share that condenses, the pseudoadiabat, the adjustment | column, sphere, Bénard box |
 | `climt_fv/grey.py` (models) | up and down fluxes | column, sphere, the steam box of issue 156 |
 | `climt_fv/slab.py` (models) | the wet slab and its evaporation (shared with the box) | column, sphere, Bénard box |
 | `climt_fv/column/` (app) | `threshold`, `olr` (A); `step`, `run` (B); `cases` with the published numbers | |
 | `climt_fv/dycore/sphere_sources.py` | one more maker: vapour and dry air that convection exchanges between layers | sphere |
+
+**Corrected while planning (29 December).** The moist functions sit in `dycore`, because they need its thermodynamics and a models module may not import an app. Column A is grey only, since its stratosphere follows from grey gas; the radiation is a function handed in from column B on. The share that condenses is built with the adjustment, its first user.
 
 NumPy and JAX, constants from `Planet`, new names in `HISTORY.rst`. The radiation is any function (T, q, p at the edges, T_s) → (up, down), so that CORK fits. The plume scheme of CliMT/climt#280 can later replace the adjustment in the same way.
 
@@ -137,11 +141,11 @@ NumPy and JAX, constants from `Planet`, new names in `HISTORY.rst`. The radiatio
 5. **Column B.** Budgets to rounding; steady below the threshold of A and running away above it.
 6. **Sphere.** Without winds and with uniform sunlight every column equals B. Then a coarse grid at 300 W/m² with 10⁴, 300, 50 and 0 kg/m² of dry air. Published: 294.4, 287.4, 292.7 and 287.8 K.
 
-Steps 1 to 3 do not touch the sphere. Step 6 needs pull request 163 in `main`, and its long runs go through the simulation queue after a timing and Joy's word.
+Steps 1 to 3 do not touch the sphere. Pull request 163, which step 6 needs, is in `main` (ed4a59a). Its long runs go through the simulation queue after a timing and Joy's word.
 
 **A shallow slab at first.** The steady state of a column does not depend on C, but the time to reach it is C/(dOLR/dT). At the 1 to 1.5 W/m²/K found at 300 K, 50 m of water need 4 to 7 years and 1 m about 30 to 50 days; close to the threshold the time grows without bound. On the sphere weather makes the answer depend on C a little, so the final runs should test two depths.
 
-## 9. To decide
+## 9. Decided (Joy, 29 December: as recommended)
 
 1. **A, then B?** Recommended.
 2. **The published adjustment as the first convection scheme?** Recommended: it is the only form with published numbers in thin air. The plume scheme stays with CliMT/climt#280.
