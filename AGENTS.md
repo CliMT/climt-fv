@@ -102,8 +102,12 @@ test-only twin of the old code.
 - Never push to `main` directly; work goes through a pull request.
 - Every added, renamed or removed public name goes in `HISTORY.rst`.
 
+The test suite runs on CI, in one process (no `pytest -n`). CI runs the fast suite on every push to a
+pull request, and the slow tests nightly or on request. On the shared laptop run only the test files that
+belong to the change, also in one process: each parallel worker grows to 4 to 5 GB.
+
 ```bash
-PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q -m "not slow"   # fast suite
-PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q                 # everything
+PYTHONPATH=$PWD conda run -n climt-dev python -m pytest -q tests/test_<module>.py     # local: the files of the change
+gh workflow run tests.yml --ref <branch>                                              # CI: everything, slow tests too
 conda run -n climt-dev python -m flake8 climt_fv validation tests examples scripts    # lint
 ```
