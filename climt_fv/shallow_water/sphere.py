@@ -54,7 +54,8 @@ class SphereConfig:
     ``upwind``, from 0 (centred) to 1 (third order), scales the part of the face values that damps grid-scale waves;
     centred runs fill with noise. ``lat_cut`` (radians) is where the polar filter starts.
 
-    ``tracers``, a ``climt_fv.Transport``, says how the passive tracers are carried; None is ``BOUNDED``. The limiters
+    ``tracers``, a ``climt_fv.Transport`` or a tuple with one for each tracer, says how the passive tracers are carried;
+    None is ``BOUNDED``. The limiters
     are None, "monotone" and "colella_sekora", which spares smooth peaks. With ``positive=True`` no tracer falls below
     0: a step takes no more out of a cell than was there. Shallow, fast water can carry more than its own depth out of
     a cell in one step, and then even a uniform tracer is cut. Tracers need an even number of columns.
@@ -184,7 +185,8 @@ def tendency(state, config, planet, ground=0., *, tracer_room=None):
     """(rates, flux): the rates of change, a ``SphereState`` per second, and the :class:`StepFlux` of the state.
 
     ``ground`` is the height of the ground in m, a scalar or one value per cell. ``tracer_room``, an array like
-    ``state.tracers``, is the most that may leave a cell per second; :func:`step` sets it, and None is no bound."""
+    ``state.tracers``, is the most that may leave a cell per second; :func:`step` sets it. None is no bound, and it
+    counts only for a tracer whose ``Transport`` in ``config.tracers`` has ``positive=True``."""
     _check_shapes(config, ground=ground)
     namespace(ground)
     u, v = winds(state, config, planet)
@@ -195,15 +197,19 @@ def tendency(state, config, planet, ground=0., *, tracer_room=None):
     flow = am.advect(mass, u, v, F, G, planet.omega, rows, config.upwind)
     torque, force = am.push(mass, planet.g0 * (state.h + ground), rows)
 
-    def tracer_rate(amount, *room):
-        c, choice = amount / state.h, (config.tracers.scheme, config.tracers.limiter)
-        x, y = F * latlon.face_x(c, F, *choice), G * latlon.face_y(c, G, *choice)
-        if room:
-            cut = latlon.no_more_than(room[0] * rows.area, x, y)
-            x, y = x * cut[0], y * cut[1]
-        return -am.outflow(x, y) / rows.area
+    def tracer_rates(how, amounts, *room):
+        def rate(amount, *room):
+            c, choice = amount / state.h, (how.scheme, how.limiter)
+            x, y = F * latlon.face_x(c, F, *choice), G * latlon.face_y(c, G, *choice)
+            if room:
+                cut = latlon.no_more_than(room[0] * rows.area, x, y)
+                x, y = x * cut[0], y * cut[1]
+            return -am.outflow(x, y) / rows.area
 
-    moved = tracers.each(tracer_rate, state.tracers, *(() if tracer_room is None else (tracer_room,)))
+        return tracers.each(rate, amounts, *(room if how.positive else ()))
+
+    moved = tracers.by_choice(tracer_rates, config.tracers, state.tracers,
+                              *(() if tracer_room is None else (tracer_room,)))
     rates = SphereState(-am.outflow(F, G) / rows.area,
                         (flow.angular_momentum + _carried(rows, mass_u, torque / mass_u)) / rows.area,
                         (flow.v_momentum + _carried(rows, mass_v, (flow.turning + force) / mass_v)) / mass_v, moved)
@@ -217,7 +223,8 @@ def step(state, config, planet, dt, ground=0.):
     cell, r^2 cos(phi) dphi dlambda, to round-off."""
     if not tracers.none(state.tracers):
         state = state._replace(tracers=tracers.prepared(state.tracers, (config.rows, config.columns)))
-    room = state.tracers / dt if config.tracers.positive and not tracers.none(state.tracers) else None
+    cut = np.any(tracers.positive(config.tracers)) and not tracers.none(state.tracers)
+    room = state.tracers / dt if cut else None
     return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground, tracer_room=room), dt)
 
 
@@ -239,7 +246,9 @@ def max_stable_dt(state, config, planet, *, safety=.8):
     wave = xp.sqrt((2 * planet.omega)**2 + 4 * planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
     frequency = (xp.max(wind) + wave) / 3**.5
     if not tracers.none(state.tracers):
-        frequency = xp.maximum(frequency, xp.max(wind) / latlon.COURANT[config.tracers.scheme])
+        strictest = min(latlon.COURANT[how.scheme]
+                        for how in tracers.choices(config.tracers, len(state.tracers)))
+        frequency = xp.maximum(frequency, xp.max(wind) / strictest)
     return safety / frequency
 
 
@@ -292,7 +301,8 @@ def run(state, config, planet, dt, nsteps, *, ground=0., save_every=None, check_
     _check_shapes(config, ground=ground)
     namespace(*state[:3], ground, *planet)
     state = SphereState(*state)._replace(
-        tracers=tracers.prepared(state.tracers, (config.rows, config.columns), positive=config.tracers.positive))
+        tracers=tracers.prepared(state.tracers, (config.rows, config.columns),
+                                 positive=tracers.positive(config.tracers)))
     _guard(0, dt, *_health(namespace(*state), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")

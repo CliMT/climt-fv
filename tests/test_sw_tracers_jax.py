@@ -19,7 +19,7 @@ COMPILED = promise.in_jax(model(wrap=lambda one: jax.jit(one, static_argnums=(1,
 
 
 @pytest.mark.parametrize("check", (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone,
-                                   promise.never_negative, promise.limited))
+                                   promise.each_as_alone, promise.never_negative, promise.limited))
 def test_promises(check):
     check(COMPILED)
 

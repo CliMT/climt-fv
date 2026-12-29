@@ -119,6 +119,15 @@ One difference between the models has to survive the translation. On the sphere 
 above 0; in the box it only shrinks the parabolas beside the lid and the ground. So on the sphere the translation sets
 `positive=True` for a limited water, and in the box it does not.
 
+**As built in stages 1 and 2,** in two points otherwise than above:
+
+1. An old option beside a new one is refused only if some but not all of the new fields are given. `dataclasses.replace(config,
+   limiter=None)` gives the constructor all fields of the old configuration and `limiter`, so refusing every mixture would break it.
+   There the old option changes what the configuration holds, as it did before. Old names can no longer be read.
+2. The step limit counts the strictest scheme in use since stage 1, because entropy, water and tracers can differ from then on.
+
+`vertical`, `share`, `VAPOUR`, `CHEMISTRY` and `lin` do not exist yet.
+
 ## Inside
 
 - **Face values.** `_transport`, `tracer_rates`, `carry` and `moved` take a `Transport` in place of `scheme, limiter`. The

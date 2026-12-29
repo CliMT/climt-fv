@@ -62,6 +62,12 @@ def test_the_air_does_not_notice_under_jax(name):
     promises.air_unchanged(promises.in_jax(jitted(box(name)[0])))
 
 
+@pytest.mark.parametrize("name", KINDS)
+def test_each_tracer_has_its_own_choice_under_jax(name):
+    promises.each_as_alone(promises.in_jax(jitted(box(name)[0])))
+    promises.compiles_once_per_choice(box(name)[0])
+
+
 @pytest.mark.parametrize("name", ("slice", "slice-sub-steps"))
 def test_the_gradient_by_the_tracers_is_finite(name):
     promises.gradient(box(name)[0])

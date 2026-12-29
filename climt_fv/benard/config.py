@@ -30,7 +30,8 @@ class BoussinesqConfig:
 
     ``shape`` is (nz, ny, nx) cells and ``size`` the lengths in x and y over the depth between the plates.
     ``b``, ``q``, ``momentum`` and ``tracers``, each a ``climt_fv.Transport``, say how these are carried; None is
-    ``BOUNDED`` for the tracers and ``UNLIMITED`` for the others. The limiter "positive" is for q and the tracers only,
+    ``BOUNDED`` for the tracers and ``UNLIMITED`` for the others. ``tracers`` can also be a tuple with one for each
+    tracer. The limiter "positive" is for q and the tracers only,
     because b has no sign and would become first order wherever it is negative; momentum takes no limiter. With
     ``positive=True``, for the tracers only, none falls below 0; leave it off for one that may be negative. The face
     values of the tracers always drop to first order at a plate.

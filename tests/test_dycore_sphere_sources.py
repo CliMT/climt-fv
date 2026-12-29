@@ -1,9 +1,12 @@
 """Sources of mass, water, momentum and energy on the hydrostatic sphere
 (docs/superpowers/specs/2026-12-28-sphere-sources-design.md)."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
+from climt_fv import BOUNDED, UNLIMITED
 from climt_fv import angular_momentum as am
 from climt_fv.dycore import sources as box_sources
 from climt_fv.dycore import sphere, sphere_sources
@@ -134,6 +137,24 @@ def test_sources_that_take_everything_leave_nothing_below_zero(polar_filter):
         assert state.water[0].min() >= -1e-13 * most
         assert state.tracers.min() >= 0
     sphere.run(state, config, PLANET, column, dt, 1)        # a run can start from here
+
+
+@pytest.mark.parametrize("polar_filter", sphere.POLAR_FILTERS)
+def test_each_tracer_keeps_its_own_choice_with_sources(polar_filter):
+    """Sources take all of three tracers: each gets what it gets when all have its ``Transport``."""
+    config, state, column = random_state(water=1, polar_filter=polar_filter, wind=20.)
+    state, dt = traced(state), .3 * max_stable_dt(state, config, PLANET, column)
+    state = state._replace(tracers=np.stack([state.tracers[0]] * 3))
+    sources = nothing(state)._replace(tracers=-state.tracers / dt)
+
+    def moved(*choices):
+        return step(state, dataclasses.replace(config, tracers=choices), PLANET, column, dt, sources)[0].tracers
+
+    choices = UNLIMITED, dataclasses.replace(BOUNDED, positive=True), BOUNDED
+    together = moved(*choices)
+    for n, how in enumerate(choices):
+        np.testing.assert_array_equal(together[n], moved(how, how, how)[n])
+    assert together[0].min() < 0 and together[1].min() >= 0
 
 
 def test_longest_step_counts_the_exchange_that_sources_drive():

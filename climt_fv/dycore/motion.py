@@ -159,21 +159,26 @@ def tracer_rates(amounts, mass, across, mass_source, brought, config, column, ro
 
     They move with ``across``, the mass fluxes across the faces (kg/m/s) that move the air, and with the flux between
     the layers that these and ``mass_source`` (kg/m2/s) leave, each with the mixing ratio on its face. So a tracer in
-    proportion to the mass stays so. ``brought`` is what their sources bring, per area and second, (n, nz, ny, nx).
-    With ``room`` of the same shape no cell loses more than that by the flows (:func:`no_more_than`).
+    proportion to the mass stays so. ``brought`` is what their sources bring, per area and second, (n, nz, ny, nx). With
+    ``room`` of the same shape no cell loses more than that by the flows (:func:`no_more_than`) of a tracer whose
+    ``Transport`` in ``config.tracers`` has ``positive=True``.
     """
-    lattice, scheme, limiter = config.geometry, config.tracers.scheme, config.tracers.limiter
+    lattice = config.geometry
     down = _down(divergence(across, lattice) - mass_source, column)
 
-    def rate(amount, source, *room):
-        c = amount / mass
-        flowing = tuple(f * face_value(c, f, shift, scheme, limiter) for f, shift in zip(across, lattice.shifts))
-        sinking = down * with_ends(tracer_levels(c, down[1:-1], scheme, limiter))
-        if room:
-            flowing, sinking = no_more_than(*room, flowing, sinking, lattice)
-        return -(sinking[1:] - sinking[:-1]) - divergence(flowing, lattice) + source
+    def rates(how, amounts, brought, *room):
+        def rate(amount, source, *room):
+            c = amount / mass
+            flowing = tuple(f * face_value(c, f, shift, how.scheme, how.limiter)
+                            for f, shift in zip(across, lattice.shifts))
+            sinking = down * with_ends(tracer_levels(c, down[1:-1], how.scheme, how.limiter))
+            if room:
+                flowing, sinking = no_more_than(*room, flowing, sinking, lattice)
+            return -(sinking[1:] - sinking[:-1]) - divergence(flowing, lattice) + source
 
-    return tracers.each(rate, amounts, brought, *(() if room is None else (room,)))
+        return tracers.each(rate, amounts, brought, *(room if how.positive else ()))
+
+    return tracers.by_choice(rates, config.tracers, amounts, brought, *(() if room is None else (room,)))
 
 
 # ------------------------------------------------------------------ advection of the winds

@@ -8,10 +8,12 @@ from typing import Any, Callable, NamedTuple
 import numpy as np
 import pytest
 
+from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport
 from climt_fv._xp import is_jax_array, namespace
 
 TOLERANCE = 1e-12
 FALSE_EXTREME = .01         # largest, of the range 0 to 1, under the limiter "monotone"
+CUT = Transport("upwind3", None, positive=True)
 AT_TAPERED_ENDS = .2        # the same in the two layers next to the lid and the two next to the ground
 
 
@@ -21,9 +23,15 @@ class Model(NamedTuple):
     state: Any              # without tracers
     air: Callable           # air(state): the mass or depth per cell that carries the tracers; ones at constant density
     area: Any               # of the cells, a scalar or an array that broadcasts to them
-    step: Callable          # step(state, limiter, positive) -> state after one time step
+    step: Callable          # step(state, limiter, positive) -> state after one time step; see ``carried``
     tapered_ends: bool = False      # whether it moves tracers with ``dycore.config.tracer_levels``; levels come first
     ranged_rows: slice = slice(None)    # the rows in which a limiter keeps the range: a filter of fluxes breaks it
+
+
+def carried(limiter, positive):
+    """The ``tracers`` of a configuration for these arguments of ``Model.step``. A tuple in place of the limiter is
+    itself a ``Transport`` for each tracer."""
+    return limiter if isinstance(limiter, tuple) else Transport("upwind3", limiter, positive=positive)
 
 
 def ratios(model, n=3, seed=0):
@@ -103,6 +111,36 @@ def alone(model, steps=5, limiter="monotone", positive=True):
               _exact(model))
 
 
+def each_as_alone(model, steps=5, choices=(SMOOTH, BOUNDED, SMOOTH, UNLIMITED, CUT)):
+    """Tracers with a choice each get what they get when all share it. The ratios have no flat parts: there rounding,
+    which two programs of JAX do not share, tips a switch in the limiter "colella_sekora"."""
+    rng = np.random.default_rng(7)
+    state = with_tracers(model, rng.random((len(choices), *np.shape(model.air(model.state))))**4)
+    shared = {}
+    for how in choices:
+        if how not in shared:
+            shared[how] = np.asarray(run(model, state, steps, (how,) * len(choices)).tracers)
+            assert all((shared[how] != other).any() for name, other in shared.items() if name != how), "all the same"
+    together = run(model, state, steps, choices).tracers
+    _same(together, [shared[how][n] for n, how in enumerate(choices)], _exact(model))
+
+
+def checked_by_its_own(model, run_model):
+    """``run_model(state, transports)``, the model's own ``run``, refuses a tracer that starts below 0 only if its own
+    ``Transport`` has ``positive=True``, and both it and a step refuse another number of ``transports``."""
+    ratio = ratios(model, 2)
+    ratio[1] -= .5
+    state = with_tracers(model, ratio)
+    assert run_model(state, (CUT, UNLIMITED)).state.tracers[1].min() < 0
+    with pytest.raises(ValueError, match="tracer 1 is -.*positive=True"):
+        run_model(state, (UNLIMITED, CUT))
+    for amounts, wrong in ((state.tracers, (BOUNDED,) * 3), (state.tracers, ()), ((), (BOUNDED,))):
+        given = state._replace(tracers=amounts)
+        for act in (lambda: run_model(given, wrong), lambda: model.step(given, wrong, None)):
+            with pytest.raises(ValueError, match=f"{len(wrong)} Transports.*{len(amounts)} tracers"):
+                act()
+
+
 def never_negative(model, steps=30, limiter="monotone"):
     """No tracer falls below 0 with ``positive``. Without it and without a limiter one does, or this proves nothing."""
     state = with_tracers(model, ratios(model))
@@ -174,6 +212,23 @@ def numpy_is_jax(model, steps=5, limiter="monotone", positive=True, compiled=Non
     got = run(other, with_tracers(other, ratio), steps, limiter, positive)
     assert is_jax_array(got.tracers)
     _same(leaves(got), leaves(expected), exact=False)
+
+
+def compiles_once_per_choice(model, many=20):
+    """A step with ``many`` tracers of two kinds has less than twice the operations of one with a single tracer.
+    ``model`` is not compiled."""
+    import jax
+
+    def operations(jaxpr):
+        inner = [part for e in jaxpr.eqns for v in e.params.values() for part in (v if isinstance(v, tuple) else (v,))]
+        return len(jaxpr.eqns) + sum(operations(getattr(part, "jaxpr", part)) for part in inner
+                                     if hasattr(part, "eqns") or hasattr(part, "jaxpr"))
+
+    def count(choices):
+        state = with_tracers(in_jax(model), ratios(model, len(choices)))
+        return operations(jax.make_jaxpr(lambda s: model.step(s, choices, None))(state).jaxpr)
+
+    assert count((BOUNDED, CUT) * (many // 2)) < 2 * count((BOUNDED,))
 
 
 def gradient(model, limiter="monotone"):

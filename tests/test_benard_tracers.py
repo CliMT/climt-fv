@@ -5,13 +5,14 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from climt_fv import Transport
 from climt_fv.benard import budget, cases, max_stable_dt, run, step, tendency
 from tests import tracer_promises as promise
 from tests.benard_helpers import random_state
 from tests.benard_tracer_helpers import CONFIG, PARAMS, SPEED, model
 
-ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative,
-       promise.limited)
+ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone,
+       promise.each_as_alone, promise.never_negative, promise.limited)
 MOIST = PARAMS._replace(q_lower=1., gamma=.2, alpha=3., beta=1.2)
 
 
@@ -27,6 +28,18 @@ def test_promises(check, hydrostatic):
 def test_promises_in_other_settings(config, params):
     for check in (promise.uniform, promise.conserved, promise.air_unchanged):
         check(model(config, params))
+
+
+def test_a_tracer_is_checked_by_its_own_choice():
+    dt = max_stable_dt(CONFIG, PARAMS, speed=SPEED)
+    promise.checked_by_its_own(model(), lambda state, how: run(state, replace(CONFIG, tracers=how), PARAMS, dt, 3))
+
+
+def test_the_strictest_of_the_tracers_sets_the_step():
+    def longest(*schemes):
+        return max_stable_dt(replace(CONFIG, tracers=tuple(map(Transport, schemes))), PARAMS, speed=100.)
+
+    assert longest("upwind3", "centred6") == longest("centred6") < longest("upwind3", "upwind3")
 
 
 def test_the_cut_counts_the_diffusion():

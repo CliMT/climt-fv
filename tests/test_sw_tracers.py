@@ -20,8 +20,8 @@ from climt_fv.shallow_water import (
 from tests import tracer_promises as promise
 from tests.sw_tracer_helpers import PARAMS, model, rough
 
-ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative,
-       promise.limited)
+ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone,
+       promise.each_as_alone, promise.never_negative, promise.limited)
 DAMPED = replace(PARAMS, gamma_h=2e-5, sponges=(SpongeSpec("west", ((5e4, 1e-5),)),))
 
 
@@ -39,6 +39,11 @@ def test_uniform_stays_uniform_in_every_setting(p, positive):
 
 def test_a_bad_value_stops_the_run():
     promise.bad_value(model(), lambda state: run(state, PARAMS, max_stable_dt(PARAMS), 3))
+
+
+def test_a_tracer_is_checked_by_its_own_choice():
+    promise.checked_by_its_own(
+        model(), lambda state, how: run(state, replace(PARAMS, tracers=how), max_stable_dt(PARAMS), 3))
 
 
 def test_relaxed_water_has_the_ratio_of_its_cell():

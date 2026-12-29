@@ -7,8 +7,8 @@ from climt_fv import tracers
 from tests import tracer_promises as promise
 from tests.tracer_toy import DT, step, toy
 
-ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative,
-       promise.limited)
+ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone,
+       promise.each_as_alone, promise.never_negative, promise.limited)
 
 
 @pytest.mark.parametrize("check", ALL)
@@ -50,6 +50,18 @@ def mixed_up(state, limiter, positive):
     return new if tracers.none(new.tracers) else new._replace(tracers=new.tracers + 1e-14 * new.tracers.sum(axis=0))
 
 
+def in_the_order_of_the_choices(state, limiter, positive):
+    """Loses which tracer is which when they have different choices."""
+    new = step(state, limiter, positive)
+    if not isinstance(limiter, tuple):
+        return new
+    return new._replace(tracers=new.tracers[np.argsort([limiter.index(how) for how in limiter], kind="stable")])
+
+
+def one_choice_for_all(state, limiter, positive):
+    return step(state, limiter[:1] * len(limiter) if isinstance(limiter, tuple) else limiter, positive)
+
+
 def uncut(state, limiter, positive):
     return step(state, limiter, False)
 
@@ -61,7 +73,10 @@ def unlimited(state, limiter, positive):
 @pytest.mark.parametrize("broken, check", ((other_mass, promise.uniform), (forgotten, promise.conserved),
                                            (lost, promise.conserved),
                                            (filled_up, promise.conserved), (heavy, promise.air_unchanged),
-                                           (mixed_up, promise.alone), (uncut, promise.never_negative),
+                                           (mixed_up, promise.alone),
+                                           (in_the_order_of_the_choices, promise.each_as_alone),
+                                           (one_choice_for_all, promise.each_as_alone),
+                                           (uncut, promise.never_negative),
                                            (unlimited, promise.limited)))
 def test_a_toy_that_breaks_a_promise_is_found(broken, check):
     with pytest.raises(AssertionError):

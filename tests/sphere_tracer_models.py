@@ -5,7 +5,7 @@ import functools
 from climt_fv.dycore import sphere as hydrostatic
 from climt_fv.shallow_water import sphere as shallow
 from tests import dycore_sphere_helpers, sphere_helpers
-from tests.tracer_promises import Model
+from tests.tracer_promises import Model, carried
 
 
 def _model(module, state, air, config, *rest, **about):
@@ -19,8 +19,9 @@ def _model(module, state, air, config, *rest, **about):
         chosen = with_options(config, limiter, positive)
         return module.step(state, chosen, planet, *before, dt, *after)[0]
 
-    def run(state, steps=2):
-        return module.run(state, config, planet, *before, dt, steps, **({"ground": after[0]} if after else {}))
+    def run(state, transports=None, steps=2):
+        chosen = config if transports is None else with_options(config, transports, None)
+        return module.run(state, chosen, planet, *before, dt, steps, **({"ground": after[0]} if after else {}))
 
     return Model(state, air, area, step, **about), run
 
@@ -29,8 +30,7 @@ def _model(module, state, air, config, *rest, **about):
 def with_options(config, limiter, positive):
     import dataclasses
 
-    return dataclasses.replace(
-        config, tracers=dataclasses.replace(config.tracers, limiter=limiter, positive=positive))
+    return dataclasses.replace(config, tracers=carried(limiter, positive))
 
 
 def hydrostatic_model(wind=30., **options):
