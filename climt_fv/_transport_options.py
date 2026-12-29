@@ -10,8 +10,9 @@ from climt_fv.transport import Transport
 
 
 class OldName:
-    """The default of an old option, and what reading it from a configuration gives: no value, but words that name the
-    fields to read instead. Whatever compares it, counts on it or looks it up raises them as a TypeError."""
+    """The default of an old option. It counts as not given, and reading the option from a configuration raises an
+    AttributeError that names the fields to read instead: a value handed on to another configuration would otherwise
+    pass for one that is not given, and the defaults would come in silence."""
 
     def __init__(self, name, read):
         self._words = f"{name} is an old name and holds no value; read {read}"
@@ -19,10 +20,11 @@ class OldName:
     def __repr__(self):
         return self._words
 
-    def _refuse(self, *_):
-        raise TypeError(self._words)
-
-    __bool__ = __eq__ = __ne__ = __hash__ = __iter__ = __len__ = __getitem__ = __contains__ = _refuse
+    def __get__(self, config, owner=None):
+        # dataclasses reads it from the class, and dataclasses.replace from a configuration, to hand it on
+        if config is None or sys._getframe(1).f_globals.get("__name__") == "dataclasses":
+            return self
+        raise AttributeError(self._words)
 
 
 class Allowed(NamedTuple):
@@ -40,7 +42,7 @@ def settle(config, defaults, allowed, old, stacklevel=4):
     ``defaults`` has the ``Transport`` of every such field, for those that ``config`` holds as None, and ``allowed`` the
     :class:`Allowed` of each. ``old[name] = (value, edit)`` is an old option, in the order in which they apply:
     ``edit(fields, value)`` gives the fields, a dict like ``defaults``, that it makes of ``fields``. One that is an
-    :class:`OldName` was not given. The others give one DeprecationWarning, which shows the line to write.
+    :class:`OldName` was not given. The others give one DeprecationWarning, which shows the fields that they change.
 
     ``dataclasses.replace`` gives all fields of the old configuration beside a new option. So an old option beside some
     of the fields is refused, but beside all of them it edits what is there.
@@ -50,9 +52,10 @@ def settle(config, defaults, allowed, old, stacklevel=4):
     used = {name: how for name, how in old.items() if not isinstance(how[0], OldName)}
     if used and 0 < len(given) < len(defaults):
         raise ValueError(f"{', '.join(used)} cannot stand beside {', '.join(given)}: give each field its Transport")
-    fields = {**defaults, **given}
-    if isinstance(fields.get("tracers"), list):
-        fields["tracers"] = tuple(fields["tracers"])
+    before = {**defaults, **given}
+    if isinstance(before.get("tracers"), list):
+        before["tracers"] = tuple(before["tracers"])
+    fields = before
     for name, how in _each(fields):
         if not isinstance(how, Transport):
             raise ValueError(f"{name} must be a climt_fv.transport.Transport, got {how!r}")
@@ -63,7 +66,7 @@ def settle(config, defaults, allowed, old, stacklevel=4):
     for name, how in fields.items():
         object.__setattr__(config, name, how)
     if used:
-        _warn(type(config).__name__, used, {name: how for name, how in fields.items() if how != defaults[name]},
+        _warn(type(config).__name__, used, {name: how for name, how in fields.items() if how != before[name]},
               stacklevel)
 
 
@@ -125,4 +128,4 @@ def _warn(config, used, changed, stacklevel):
     line = ", ".join(f"{name}={how!r}" for name, how in changed.items())
     warnings.warn(f"{config}: {names} will go after one release. " + (
         f"Write {config}(..., {line}) with climt_fv.Transport" if changed else
-        f"The fields have their default Transport, so leave {names} out"), DeprecationWarning, stacklevel + 1)
+        "It changes nothing here, so leave it out"), DeprecationWarning, stacklevel + 1)

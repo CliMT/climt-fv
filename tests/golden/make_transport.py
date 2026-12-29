@@ -30,8 +30,12 @@ FILE = Path(__file__).resolve().parent / "transport.npz"
 STEPS = 3
 
 
-def _with_tracers(state, air):
+def _with_tracers(state, air, options):
+    """Tracers of 0 and 1, the complement, and random numbers. "colella_sekora" gets three of random numbers instead,
+    many of them near 0: where neighbours are equal, rounding tips a switch in it, and not the same on every machine."""
     rng = np.random.default_rng(5)
+    if options.get("tracer_limiter") == "colella_sekora":
+        return state._replace(tracers=rng.random((3, *air.shape))**4 * air)
     sharp = (rng.random(air.shape) > .6) * 1.
     return state._replace(tracers=np.stack([sharp, 1 - sharp, rng.random(air.shape)]) * air)
 
@@ -50,7 +54,7 @@ def _arrays(state):
 def _box(dt, **options):
     config, planet = dycore.DycoreConfig((6, 4, 6), 2e3, **options), Planet.earth()
     state, column = rough_state(config, planet, 2, hills=200.)
-    state = _with_tracers(state, state.mass)
+    state = _with_tracers(state, state.mass, options)
     for _ in range(STEPS):
         state = dycore.step(state, config, planet, column, dt)[0]
     return _arrays(state)
@@ -60,7 +64,7 @@ def _boussinesq(**options):
     config = benard.BoussinesqConfig((6, 4, 6), size=(1.4, .9), moist=True, **options)
     params = benard.BoussinesqParams(ra=1e6, b_lower=.5, b_upper=-.5, q_lower=1., q_upper=.2, gamma=.3, tau=.1)
     state = random_state(config)._replace(q=np.random.default_rng(3).random(config.shape))
-    state = _with_tracers(state, np.ones(config.shape))
+    state = _with_tracers(state, np.ones(config.shape), options)
     for _ in range(STEPS):
         state = benard.step(state, config, params, .01)
     return _arrays(state)
@@ -69,7 +73,7 @@ def _boussinesq(**options):
 def _shallow_water(**options):
     p = SWParams(nx=12, ny=10, Lx=1.2e5, Ly=1.5e5, nonlinear=True, A=200., tau0=0., wind="none", **options)
     state = rough(p)
-    state, dt = _with_tracers(state, state.h), sw_max_stable_dt(p, safety=.7)
+    state, dt = _with_tracers(state, state.h, options), sw_max_stable_dt(p, safety=.7)
     for _ in range(STEPS):
         state = sw_step(state, p, dt)[0]
     return _arrays(state)
@@ -77,7 +81,7 @@ def _shallow_water(**options):
 
 def _shallow_sphere(**options):
     config, state, ground = sphere_helpers.random_state(10, 16, **options)
-    state = _with_tracers(state, state.h)
+    state = _with_tracers(state, state.h, options)
     dt = shallow.max_stable_dt(state, replace(config, scalar_scheme="upwind3"), sphere_helpers.PLANET)
     for _ in range(STEPS):
         state = shallow.step(state, config, sphere_helpers.PLANET, dt, ground)[0]
@@ -87,7 +91,7 @@ def _shallow_sphere(**options):
 def _hydrostatic_sphere(**options):
     planet = dycore_sphere_helpers.PLANET
     config, state, column = dycore_sphere_helpers.random_state(5, 8, 12, water=2, **options)
-    state = _with_tracers(state, state.mass)
+    state = _with_tracers(state, state.mass, options)
     dt = hydrostatic.max_stable_dt(state, replace(config, scalar_scheme="upwind3"), planet, column)
     for _ in range(STEPS):
         state = hydrostatic.step(state, config, planet, column, dt)[0]

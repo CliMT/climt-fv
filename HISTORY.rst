@@ -31,8 +31,19 @@ Unreleased
   ``limiter``, ``tracer_limiter`` and ``tracer_positive`` of these
   configurations. For one release they can still be given, with a warning that
   says what to write instead. They can no longer be read: ``config.limiter`` is
-  now ``config.entropy.limiter`` and ``config.water.limiter``. The property
-  ``config.limiters`` is gone.
+  now ``config.entropy.limiter`` and ``config.water.limiter``, and reading it
+  raises an AttributeError that says so. The property ``config.limiters`` is
+  gone. ``dataclasses.asdict`` of a configuration makes a dict of each
+  ``Transport`` too, so it no longer gives the arguments for another one: use
+  ``dataclasses.replace``. On the sphere a limiter for the waters also kept them
+  at or above 0; a ``water`` of your own needs ``positive=True`` for that.
+* **Added** — sources of mass, water, momentum, energy and tracers on the
+  hydrostatic sphere (issue 155). ``climt_fv.dycore.sphere.run`` takes
+  ``processes``, and ``tendency``, ``step`` and ``max_stable_dt`` take
+  ``sources``. The new module ``climt_fv.dycore.sphere_sources`` makes them for
+  evaporation, condensation, rain and physics that gives tendencies. Mass,
+  water and angular momentum change by exactly what is stated, energy to second
+  order in the step. Without them all results stay as they were.
 * **Added** — ``BoxConfig(imposed_wind=True)`` holds the horizontal mean wind of
   the compressible Bénard box near a profile, ``BoxParams.mean_wind``, which it
   takes up within ``BoxParams.tau_wind``. The work of that force is in the

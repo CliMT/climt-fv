@@ -209,8 +209,10 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
         raise ValueError('surface must be "slab" or "fixed", got "plates": thin_layer is the case between plates')
     nz, ny, nx = cells
     pair = limiter if isinstance(limiter, (tuple, list)) else (limiter, limiter)
-    if len(pair) != 2:
-        raise ValueError(f"limiter must be one name, or one for entropy and one for water, got {limiter!r}")
+    known = None, "monotone", "colella_sekora"
+    if len(pair) != 2 or any(name not in known for name in pair):
+        raise ValueError(f"limiter must be one of {known} or a pair of them, for entropy and for water, got "
+                         f"{limiter!r}")
     grid = DycoreConfig((nz, ny, nx), width / nx, lattice=lattice, hydrostatic=hydrostatic, **_all(scheme, *pair))
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")

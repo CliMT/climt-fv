@@ -36,7 +36,8 @@ assert T[-1, 6].mean() > T[-1, 0].mean() + 2            # the tropics are warmer
 - **Your own state** comes from `from_winds(mass, u, v, T, water, config, planet, column)`. Arrays are (level, row, column), level 0 at the top and row 0 in the south. All is at `latitudes` × `longitudes`, but u is half a cell further west and v
   on the `latitude_edges`. `water` is `()`, `(vapour,)` or `(vapour, *condensates)`, in kg/m².
 - **`SphereColumn`** holds the pressure at the lid, each layer's share of a change of the column's mass (δB of hybrid levels) and the height of the ground.
-- **A forcing** is a function `(state, dt, config, planet, column) → state` that acts after each step. Processes that bring rates of mass and energy, the box's `Sources`, are not connected to the sphere yet.
+- **A forcing** is a function `(state, dt, config, planet, column) → state` that acts after each step. It may change anything, and what it adds is in no budget.
+- **Processes** bring rates of mass, water, momentum and energy into the step itself, and their budgets close: see [below](#evaporation-and-rain).
 - **The other cases** are `baroclinic_wave`, `mountain` and `tropical_cyclone`; the last one runs with `climt_fv.dycore.cases.simple_physics.forcing()`.
 
 ## What is conserved, and what is not
@@ -60,8 +61,46 @@ assert abs(after.kinetic + after.rest - before.kinetic - before.rest) < 1e-11 * 
 
 - **Mass, water and angular momentum** also keep over a time step.
 - **Energy** changes over a step by the error of RK3: over a fixed time, half the step leaves about a seventh. `Report.heat` says how much heat was returned, and `Report.removed` which part of it the upwind faces took from the winds.
-- **Water never becomes negative** with `positive=True` in `config.water`, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step.
+- **Water never becomes negative** with `positive=True` in `config.water`, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step. A `water` of your own needs `positive=True` too:
+  `water=BOUNDED` alone lets it fall a little below zero. `replace(config.water, scheme="upwind5")` keeps what was there.
 - **Not conserved:** potential vorticity, entropy, and what the two test forcings do. Held and Suarez's drag loses its energy, and the simple physics keeps the mass of a layer when vapour leaves it, both as published.
+
+## Evaporation and rain
+
+Vapour is part of the air's mass, so rain makes the air lighter. A process therefore says what it brings, per area and second: mass, waters, momentum and energy, never a heating. The model finds the warming, and the exchange between the layers that keeps their shares. This can be formalised as
+
+    heat of a layer = energy brought − energy that this mass and water have in the layer as it is − work done on the winds
+
+To put it another way, whatever a process brings, the energy of the air changes by the energy it states. `run` calls `processes(state, t, config, planet, column)` once per step, and once more before the first to check `dt`; `climt_fv.dycore.sphere_sources` makes what it returns:
+
+```python
+from climt_fv.dycore import sphere_sources
+
+config, planet, column, state = cases.tropical_cyclone(12, 10)
+into_rain = 1e-5 * (np.arange(10) > 4)[:, None, None]                           # kg/m2/s in each layer
+
+
+def processes(state, t, config, planet, column):
+    rain, fallen = sphere_sources.raining_out(into_rain, state, config, planet, column)
+    vapour = sphere_sources.from_ground(3e-5, 300., state, config, planet, column)
+    return sphere_sources.add(rain, vapour)
+
+
+new = run(state, config, planet, column, 600., 3, processes=processes).state
+got = sphere_sources.brought(processes(state, 0., config, planet, column), config, planet)
+before, after = totals(state, config, planet, column), totals(new, config, planet, column)
+assert abs(after.mass - before.mass - 3 * 600 * got.mass) < 1e-13 * before.mass     # these rates do not change
+```
+
+- **Makers:** `from_ground` (vapour at the ground's temperature, turning with the planet), `raining_out` and `falling` (rain takes the enthalpy, wind and kinetic energy of the layer it leaves; they also return what reaches the ground), `condensation` and
+  `conversion` (cloud that stays), `leaving` (condensate that is just gone), `from_tendencies` (dT/dt and dq/dt of physics that counts on layers of fixed mass, as climt's does), `add` and `zero`.
+- **Mass, water and angular momentum** change by exactly the step times what was stated. **Energy** follows to second order in the step, because the heat is computed at every stage: with rain of 500 mm/day at its peak, an hour leaves 3×10⁻⁴ W/m² at 600 s and
+  7×10⁻⁵ at 300 s. Computed once per step, it left 1.6 W/m².
+- **`from_tendencies` is slow near pure vapour.** The layer gets lighter as its vapour goes, so its share q changes by (1 − q) of the dq asked for. In air rich in vapour, solve for the mass that condenses and use `raining_out`.
+- **The polar filter does not act on what sources do to the winds.** Rain that alternates from cell to cell left noise in the winds beside the poles, but the same without that push, and as much near the equator: it comes from the uneven heating.
+- **Not checked:** a source that takes more water than there is leaves negative water. `run` checks `dt` against the sources of the first step only; `max_stable_dt(..., sources=...)` does it for any.
+- **Dew and frost are not negative evaporation.** `from_ground` brings vapour that is at rest on the ground. Vapour that settles has the wind of the air, so give it to `leaving` in the lowest layer, and cut the rate of a bulk formula at 0 for `from_ground`.
+- **The ground is yours.** `run` does not hand on what reaches it. A model with an ocean calls `step(..., sources=...)` itself.
 
 ## Tracers
 
@@ -135,7 +174,7 @@ square of the spacing, unless `polar_filter="fluxes"`. So a climate run takes it
 
 ## Scores
 
-From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" marks bars set from runs of the prototype, so they only guard against getting worse. "Prototype" means that the numbers are those of the
+From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" marks bars set from runs of the prototype or, for the rain, of the library, so they only guard against getting worse. "Prototype" means that the numbers are those of the
 [prototype's runs](superpowers/specs/evidence/2026-12-25-hydrostatic-sphere/), whose rates the library reproduces to 10⁻¹², and that the library has not repeated the run.
 
 | Case | Rows | Result | Bar | Run by |
@@ -150,6 +189,8 @@ From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" mark
 | Held and Suarez, 20 levels, mean of days 120 to 240: jets, against the core's 46° S and 43° N | 64 | 44° S, 44° N | 3° | library |
 | the same, rms of the zonal-mean wind by mass | 64 | 2.0 m/s | 3 † | library |
 | Cyclone with simple physics, 2 days: lowest vapour | 64 | 10⁻⁸ g/kg | ≥ 0 | library |
+| Rain that takes mass, 10 levels, 2 days, vapour 1 % of the mass: energy not accounted for | 32 | −1.0×10⁻⁴ W/m² | 2×10⁻⁴ † | library |
+| the same, 30 hPa of dry air and vapour up to 21 % | 32 | −4×10⁻⁵ W/m² | 8×10⁻⁵ † | library |
 
 The core is climt's spectral GFS core, one run each and not shown to be converged. The wave is late and too weak at 32 to 64 rows, and both errors shrink as the grid gets finer: on day 9 it is about 5° of longitude behind the core at 64 rows and 1° at 180, where the lowest pressure is 941.7 hPa against the core's 942.5 on the same grid.
 The run at 180 rows is not among the tests ([script and output](superpowers/specs/evidence/2026-12-27-waiting-simulations/)). Its bar was read off a figure to about 15 %, so the 0.106 hPa of day 7 is level with CAM-FV and not better. CAM-FV's references differ among themselves by 0.12 and 0.41 hPa, as much as is left here. The cyclone tests the code and not the storm: at 2.8° the vortex is as wide as a cell.

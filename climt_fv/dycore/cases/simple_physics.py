@@ -4,8 +4,9 @@ Large-scale condensation that rains out at once, surface fluxes of momentum, hea
 layer, one after the other. The formulas and constants are those of climt's ``SimplePhysics``, a port of the DCMIP
 Fortran, and on columns with the winds at the centres ``columns`` gives its numbers.
 
-As in the paper, a layer keeps its mass: the vapour that leaves or enters is replaced by dry air. So the budgets of dry
-air and energy do not close by this physics. The winds are mixed on their own faces with the means of the two cells'
+As in the paper, a layer keeps its mass: the vapour that leaves or enters is replaced by dry air. So the budgets of
+dry air and energy do not close by this physics; rain that takes its mass along is in
+``climt_fv.dycore.sphere_sources``. The winds are mixed on their own faces with the means of the two cells'
 coefficients, in flux form: mixing keeps each column's angular momentum, and only the drag at the surface takes it."""
 
 from typing import Any, NamedTuple
