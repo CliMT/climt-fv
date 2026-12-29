@@ -28,10 +28,15 @@ from ..transport import BOUNDED, UNLIMITED, Transport
 from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, limiter_pair, tracer_levels, with_ends
 from .model import _text
 from .motion import by_height, by_mass
+from .sources import (Sources, _check_directions, _check_fields, _check_is_sources, _check_tracers, _check_waters,
+                      _tracer_rate, heat_left)
 from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water, sigma
 
 #: What the polar filter smooths, see :class:`SphereConfig`.
 POLAR_FILTERS = ("winds", "fluxes")
+
+# Of less than this a cell may keep up to 1e-150 below 0, which ``latlon_transport`` counts as nothing.
+_LEAST_HELD = 1e-136
 
 
 @functools.lru_cache(maxsize=32)
@@ -174,7 +179,7 @@ class Report(NamedTuple):
     F: Any          # eastward mass flux through the west faces, kg/s
     G: Any          # northward through all row edges, kg/s
     down: Any       # downward through the interfaces, kg/m2/s
-    heat: Any       # returned to the air, W/m2 per layer
+    heat: Any       # returned to the air, W/m2 per layer, without that of sources
     removed: Any    # the part of it that is kinetic energy removed by the upwind faces, W/m2 per layer
     torque: Any     # push of the ground on the air, N m
 
@@ -264,13 +269,75 @@ def _to_cells(x, y):
     return .5 * (x + _east(x) + y[..., 1:, :] + y[..., :-1, :])
 
 
+def kinetic(state, config, planet):
+    """Kinetic energy of the winds in the layers, J/kg: of each wind half to each cell beside its face."""
+    return _kinetic(*winds(state, config, planet))
+
+
+def _kinetic(u, v):
+    return _to_cells(.5 * u**2, .5 * v**2)
+
+
+# ------------------------------------------------------------------ sources
+
+
+class _Slopes(NamedTuple):
+    """Energy that a layer gains per kg that arrives, at its own temperature, wind and height, J/kg."""
+
+    mass: Any
+    water: tuple
+
+
+def _known_not_zero(field):
+    """Whether ``field`` is not 0 somewhere; no if JAX does not know its values yet."""
+    try:
+        return bool(np.any(np.asarray(field) != 0))
+    except Exception:       # a tracer
+        return False
+
+
+def _fitted(sources, state, config):
+    """``sources`` with every field in full shape and ``force_w`` 0; refuses those that do not fit ``state``."""
+    _check_is_sources(sources)
+    _check_waters(state.water, sources.water, "the state", "the sources")
+    faces = config.shape, (config.levels, config.rows - 1, config.columns)
+    _check_directions(faces, sources.momentum, "the state", "the sources")
+    _check_fields(sources, config.shape, faces)
+    _check_tracers(state.tracers, sources.tracers, "the state", "sources.tracers")
+    if _known_not_zero(sources.force_w):
+        raise ValueError("sources.force_w must be 0 on the sphere: it is hydrostatic, so there is no w to push")
+    along_x, along_v = sources.momentum
+    namespace(state.mass, sources.mass, *sources.water, along_x, along_v, sources.energy, *sources.tracers)
+    layers = 0 * state.mass
+    return Sources(sources.mass + layers, tuple(water + layers for water in sources.water),
+                   (along_x + layers, along_v + 0 * state.v), sources.energy + layers, 0.,
+                   _tracer_rate(sources.tracers, state))
+
+
+def _pushed_and_heated(sources, state, at, u, g, config, planet, rows):
+    """(rate of v, m/s2, heat, W/m2) by ``sources``, already fitted, in the air ``at`` with the Gibbs energies ``g``.
+
+    Mass that arrives brings a wind of 0 unless the source gives it momentum, so ``momentum`` less what the mass has at
+    the wind it finds pushes the wind, and this does work."""
+    area, v = rows.area, state.v
+    arrives = sources.mass * area
+    along_x, along_v = sources.momentum
+    torque = along_x * area - am.u_mass(arrives) * rows.R * (u + planet.omega * rows.R)
+    push = along_v * am.v_mass(area + 0 * arrives) - am.v_mass(arrives) * v
+    g_dry, *g_water = g
+    slopes = _Slopes(planet.g0 * layer_mean(at.z) + g_dry + _kinetic(u, v),
+                     tuple(each - g_dry for each in per_water(*g_water, state.water)))
+    heat = heat_left(sources, slopes, _to_cells(u * torque / rows.R, v * push) / area)
+    return push / am.v_mass(state.mass * area), heat
+
+
 # ------------------------------------------------------------------ motion
 
 
-def _exchange(F, G, area, column):
-    """(mass that each cell loses along the ground, mass that sinks through the interfaces), kg/m2/s: what keeps each
-    layer's share of a change of the column's mass."""
-    lost = am.outflow(F, G) / area
+def _exchange(F, G, area, column, arrives=0.):
+    """(mass that each cell loses along the ground, less what ``arrives`` from sources; mass that sinks through the
+    interfaces), kg/m2/s: what keeps each layer's share of a change of the column's mass."""
+    lost = am.outflow(F, G) / area - arrives
     xp = namespace(lost, column.shares)
     uneven = lost - column.shares * xp.sum(lost, axis=0)
     return lost, with_ends(-xp.cumsum(uneven, axis=0)[:-1])
@@ -289,8 +356,15 @@ def _mass_fluxes(cell, u, v, rows, config):
     return (F, G), (rows.smooth(F), smooth_y(G)), (rows.smooth, smooth_y)
 
 
-def tendency(state, config, planet, column, *, room=None, tracer_room=None, return_heat=True):
-    """(rates, report): the rates of change, a ``SphereState`` per second, and the :class:`Report`.
+def tendency(state, config, planet, column, sources=None, *, room=None, tracer_room=None, return_heat=True):
+    """(rates, report): the rates of change by the motion and by ``sources``, a ``SphereState`` per second, and the
+    :class:`Report`.
+
+    ``sources`` is None or a :class:`climt_fv.dycore.sources.Sources` whose ``momentum`` is (angular momentum per area
+    on the west faces, kg/s2, momentum per area on the row edges between the poles, N/m2) and whose ``force_w`` is 0
+    (one whose value JAX does not know yet is ignored); :mod:`climt_fv.dycore.sphere_sources` makes them. The energy
+    changes by ``sources.energy``: a layer warms by what is left of it
+    (:func:`climt_fv.dycore.sources.heat_left`). The polar filter does not act on what they do to the winds.
 
     ``room`` holds, for each water, the most that may leave a cell, kg/m2/s; :func:`step` sets it. None is no bound,
     and it counts only with ``config.water.positive``. ``tracer_room`` is the same for the tracers, one array like
@@ -298,6 +372,9 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     then energy is not conserved. It is for negative controls only."""
     _check(state, config, column)
     xp = namespace(*state[:4], *state.water, *state.tracers, *column, *planet)
+    if sources is not None:
+        sources = _fitted(sources, state, config)
+    arrives = 0. if sources is None else sources.mass
     rows = rows_of(config, planet)
     area, mass, v = rows.area, state.mass, state.v
     at = air(state, planet, column)
@@ -307,11 +384,11 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     # mass
     (F_0, G_0), (F, G), (smooth_x, smooth_y) = _mass_fluxes(cell, u, v, rows, config)
     G_in = G[..., 1:-1, :]
-    lost, down = _exchange(F, G, area, column)
+    lost, down = _exchange(F, G, area, column, arrives)
     mass_rate = -lost - (down[1:] - down[:-1])
 
     # entropy and water, with the energy that their fluxes and that of the mass climb
-    g_dry, *g_water = gibbs(at.T, at.p, planet)
+    g_dry, *g_water = g = gibbs(at.T, at.p, planet)
     static = planet.g0 * layer_mean(at.z) + g_dry
     paid_x, paid_y, climb_z = F * (static - _west(static)), G_in * _north(static), static[1:] - static[:-1]
     rates = []
@@ -384,8 +461,9 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     if config.polar_filter == "winds":
         new_a, new_v, held = moved_a + rows.smooth(torque), moved_v + rows.smooth(push_v), 0.
     else:
-        # all of the acceleration is filtered, but not what a change of mass brings at the same wind
-        with_mass = rows.R * (u + planet.omega * rows.R) * am.u_mass(mass_rate * area)
+        # All of the acceleration is filtered, but not what a change of mass brings at the same wind. What the mass of
+        # the sources brings is in their own momentum, so it does not count here.
+        with_mass = rows.R * (u + planet.omega * rows.R) * am.u_mass((mass_rate - arrives) * area)
         new_a = rows.smooth(moved_a + torque - with_mass) + with_mass
         new_v = rows.smooth(moved_v + push_v)
         # The work withheld from the winds. Left in the cells beside, it would be moved by no filter and shorten the
@@ -399,6 +477,12 @@ def tendency(state, config, planet, column, *, room=None, tracer_room=None, retu
     if return_heat:
         rates[0] = rates[0] + heat / at.T
     new = SphereState(mass_rate, new_a / area, new_v / am.v_mass(cell), rates[0], tuple(rates[1:]), tracer_rates)
+    if sources is not None:
+        push, warming = _pushed_and_heated(sources, state, at, u, g, config, planet, rows)
+        new = SphereState(new.mass, new.angular_momentum + sources.momentum[0], new.v + push,
+                          new.entropy + warming / at.T,
+                          tuple(rate + brought for rate, brought in zip(new.water, sources.water, strict=True)),
+                          new.tracers if tracers.none(state.tracers) else new.tracers + sources.tracers)
     return new, Report(F, G, down, heat, removed / area, -xp.sum(on_slope[-1] * area) / rows.dlam)
 
 
@@ -425,21 +509,36 @@ def _extra(c, flux, config):
 # ------------------------------------------------------------------ time
 
 
-def step(state, config, planet, column, dt):
+def step(state, config, planet, column, dt, sources=None):
     """(state, report) after one Wicker-Skamarock RK3 step of ``dt`` seconds. The :class:`Report` is that of the last
-    stage, so the mass changes by -dt times the divergence of its fluxes to round-off."""
+    stage, so the mass changes by -dt times the divergence of its fluxes to round-off, and by dt times that of
+    ``sources``.
+
+    ``sources``, as in :func:`tendency`, are held over the step: mass, waters, tracers and, with the torque of the
+    ground, angular momentum change by exactly ``dt`` times what they bring. The heat that is left of their energy
+    depends on the state and is computed at every stage, so the energy follows theirs to second order in ``dt``. The cut
+    of waters and tracers with ``positive=True`` leaves room for what sources take; those that take more than there is
+    leave less than nothing."""
     if not tracers.none(state.tracers):
         state = state._replace(tracers=tracers.prepared(state.tracers, config.shape))
     # every stage starts from here and goes no further than dt
     room = tuple(water / dt for water in state.water)
     tracer_room = state.tracers / dt if config.tracers.positive and not tracers.none(state.tracers) else None
+    if sources is not None:                 # the flows get what these leave
+        sources = _fitted(sources, state, config)
+        least = namespace(state.mass, sources.mass).minimum
+        room = tuple(most + least(taken, 0.) for most, taken in zip(room, sources.water, strict=True))
+        tracer_room = None if tracer_room is None else tracer_room + least(sources.tracers, 0.)
     new, report = ws_rk3(
-        state, lambda stage: tendency(stage, config, planet, column, room=room, tracer_room=tracer_room), dt)
+        state, lambda stage: tendency(stage, config, planet, column, sources, room=room, tracer_room=tracer_room), dt)
     if config.polar_filter == "fluxes":     # the mending of a row leaves rounding, of either sign, in emptied cells
         if config.water.positive:
             new = new._replace(water=tuple(map(_without_rounding, new.water, state.water)))
         if tracer_room is not None:
             new = new._replace(tracers=_without_rounding(new.tracers, state.tracers))
+    if sources is not None and tracer_room is not None:     # a source that takes all leaves rounding too
+        held = namespace(state.tracers).maximum(state.tracers, _LEAST_HELD)
+        new = new._replace(tracers=tracers.without_rounding(new.tracers, held))
     return new, report
 
 
@@ -450,7 +549,7 @@ def _without_rounding(after, before):
     return tracers.without_rounding(after, 10 * most)
 
 
-def max_stable_dt(state, config, planet, column, *, safety=.8):
+def max_stable_dt(state, config, planet, column, *, safety=.8, sources=None):
     """``safety`` times an estimate of the longest stable RK3 step for ``state``, s:
 
         1 / dt = (largest wind + waves) / sqrt(3) + max(|mass sinking per second| / mass of the lighter layer beside)
@@ -458,12 +557,13 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
     with |u|/dx + |v|/dy for the wind and, for waves at the speed of sound c on a planet that turns with Omega, sqrt((2
     Omega)^2 + 4 c^2 (1/dx^2 + 1/dy^2)). Entropy, water and tracers feel the wind alone, but their scheme may allow less
     than sqrt(3) (``latlon_transport.COURANT``); the first term is at least that of those there are. The thickness of
-    the layers does not matter to the waves; the last term counts where air rushes through a thin layer. The polar
-    filter holds the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole
-    pass: a wind W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from
-    the winds to come, not from air at rest. With "fluxes" the wind too is held, to 2 |u| / dx at ``lat_cut``. The 2 is
-    there because the filter lets broad waves pass, which the wind carries faster than the shortest ones. An estimate,
-    not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2 times it."""
+    the layers does not matter to the waves; the last term counts where air rushes through a thin layer, also the air
+    that ``sources`` make sink or rise by taking mass from one layer or bringing it to another. The polar filter holds
+    the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole pass: a wind
+    W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from the winds to
+    come, not from air at rest. With "fluxes" the wind too is held, to 2 |u| / dx at ``lat_cut``. The 2 is there because
+    the filter lets broad waves pass, which the wind carries faster than the shortest ones. An estimate, not a
+    guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2 times it."""
     _check(state, config, column)
     u, v = winds(state, config, planet)
     xp = namespace(*state[:4], *state.water, *column, *planet)
@@ -482,14 +582,16 @@ def max_stable_dt(state, config, planet, column, *, safety=.8):
     waves = 2 * xp.sqrt(planet.omega**2 + sound**2 * (1 / dx_cut**2 + 1 / rows.dy**2))
     used = [config.entropy] + [config.water] * bool(state.water) + [config.tracers] * (not tracers.none(state.tracers))
     along = xp.maximum((wind + waves) / 3**.5, wind / min(latlon.COURANT[how.scheme] for how in used))
-    down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column)[1][1:-1]
+    arrives = 0. if sources is None else _fitted(sources, state, config).mass
+    down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column, arrives)[1][1:-1]
     return safety / (along + xp.max(abs(down) / xp.minimum(state.mass[1:], state.mass[:-1])))
 
 
 def _step(state, t, dt, traced, static):
-    config, forcing = static
+    config, processes, forcing = static
     planet, column = traced
-    new, report = step(state, config, planet, column, dt)
+    sources = None if processes is None else processes(state, t, config, planet, column)
+    new, report = step(state, config, planet, column, dt, sources)
     if forcing is None:
         return new, report
     forced = forcing(new, dt, config, planet, column)
@@ -513,29 +615,33 @@ def _guard(n, dt, wrong):
         return
     if wrong == 1:
         raise FloatingPointError(f"step {n}: a tracer is not finite, but the air is (t = {n * dt:.6g} s); correct "
-                                 "the initial tracers or what the forcing does to them")
+                                 "the initial tracers or what the processes or the forcing do to them")
     if n == 0:
         raise FloatingPointError("step 0: the initial state has a field that is not finite or a layer without mass; "
                                  "correct the state")
     raise FloatingPointError(f"step {n}: a field is no longer finite or a layer has no mass (t = {n * dt:.6g} s). The "
-                             "run became unstable: reduce dt. Wind over a pole shortens the longest step, and so does "
-                             "air that rushes through a thin layer; max_stable_dt of a state shortly before says by "
-                             "how much.")
+                             "run became unstable, or a process took more than there was: reduce dt. Wind over a pole "
+                             "shortens the longest step, and so does air that rushes through a thin layer; "
+                             "max_stable_dt of a state shortly before, with its sources, says by how much.")
 
 
-def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=None, check_every=200, snapshot=None):
+def run(state, config, planet, column, dt, nsteps, *, processes=None, forcing=None, save_every=None, check_every=200,
+        snapshot=None):
     """Advance ``state`` by ``nsteps`` steps of ``dt`` seconds; returns ``climt_fv.driver.RunResult``.
 
-    ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None is none. With
-    ``config.tracers.positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state runs a
-    Python loop, a JAX state a jitted scan with ``config`` and ``forcing`` static (compared by identity: a function made
-    anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after steps save_every,
-    2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of the last step.
+    ``processes(state, t, config, planet, column) -> Sources`` gives what arrives in the step that starts at ``t``, as
+    in :func:`step`; None is nothing. ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None
+    is none. With ``config.tracers.positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state
+    runs a Python loop, a JAX state a jitted scan with ``config``, ``processes`` and ``forcing`` static (compared by
+    identity: a function made anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after
+    steps save_every, 2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of
+    the last step.
 
     Raises ValueError before stepping if a shape is not that of ``config``, if the column's shares do not sum to 1 or if
-    ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state, and FloatingPointError("step n: ...") if a
-    check, at step 0 and at least every ``check_every`` steps, finds a field that is not finite or a layer without
-    mass."""
+    ``dt`` exceeds ``max_stable_dt(..., safety=1)`` of the initial state and its sources, for which ``processes`` is
+    called once more before the first step (so ``jax.vmap`` of ``run`` over something they use fails; ``vmap`` over
+    :func:`step` works), and FloatingPointError("step n: ...") if a check, at step 0 and at least every ``check_every``
+    steps, finds a field that is not finite or a layer without mass."""
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config, column)
     state = SphereState(*state)._replace(
@@ -546,12 +652,15 @@ def run(state, config, planet, column, dt, nsteps, *, forcing=None, save_every=N
     whole = column.shares.sum()
     if not abs(whole - 1) < 1e-6:
         raise ValueError(f"the column's shares must sum to 1, got {_text(whole)}: divide them by their sum")
-    limit = max_stable_dt(state, config, planet, column, safety=1.)
+    first = None if processes is None or nsteps == 0 else processes(state, 0., config, planet, column)
+    limit = max_stable_dt(state, config, planet, column, safety=1., sources=first)
     if dt > limit:
+        given = "" if first is None else ", sources=..."
         raise ValueError(f"dt = {_text(dt)} s exceeds the stability limit max_stable_dt(state, config, planet, column, "
-                         f"safety=1) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
+                         f"safety=1{given}) = {_text(limit)} s; use a shorter step, dt <= {_text(.8 * limit)} s")
     return driver.run(_step, state, dt, nsteps, health=_health, guard=_guard, traced=(planet, column),
-                      static=(config, forcing), save_every=save_every, check_every=check_every, snapshot=snapshot)
+                      static=(config, processes, forcing), save_every=save_every, check_every=check_every,
+                      snapshot=snapshot)
 
 
 # ------------------------------------------------------------------ budgets
