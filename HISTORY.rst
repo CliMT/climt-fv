@@ -11,6 +11,13 @@ History
   where these are zero. ``climt_fv.layers.max_stable_dt`` gives the longest
   explicit step of the diffusion. ``LatLonGrid`` has ``spacing_x`` and
   ``spacing_y``, the distances between the centres of its cells.
+* **Added** — sources of mass, water, momentum, energy and tracers on the
+  hydrostatic sphere (issue 155). ``climt_fv.dycore.sphere.run`` takes
+  ``processes``, and ``tendency``, ``step`` and ``max_stable_dt`` take
+  ``sources``. The new module ``climt_fv.dycore.sphere_sources`` makes them for
+  evaporation, condensation, rain and physics that gives tendencies. Mass,
+  water and angular momentum change by exactly what is stated, energy to second
+  order in the step. Without them all results stay as they were.
 * **Added** — ``BoxConfig(imposed_wind=True)`` holds the horizontal mean wind of
   the compressible Bénard box near a profile, ``BoxParams.mean_wind``, which it
   takes up within ``BoxParams.tau_wind``. The work of that force is in the

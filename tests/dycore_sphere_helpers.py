@@ -3,6 +3,7 @@
 import numpy as np
 
 from climt_fv import angular_momentum as am
+from climt_fv.dycore.sources import Sources
 from climt_fv.dycore.sphere import SphereColumn, SphereConfig, air, from_winds, rows_of, winds
 from climt_fv.dycore.thermo import gibbs, per_water
 from climt_fv.planet import Planet
@@ -24,6 +25,25 @@ def random_state(levels=6, rows=10, columns=12, *, water=0, seed=0, wind=30., **
     T = 260 * (1 + .05 * k.standard_normal(config.shape))
     waters = tuple(mass * .02 * k.random(config.shape) for _ in range(water))
     return config, from_winds(mass, u, v, T, waters, config, PLANET, column), column
+
+
+def with_water(state, config, column, *shares):
+    """``state`` with the waters of these shares of the mass, at the same winds and temperatures."""
+    water = tuple(share * state.mass for share in shares)
+    return from_winds(state.mass, *winds(state, config, PLANET), air(state, PLANET, column).T, water, config, PLANET,
+                      column)
+
+
+def random_sources(state, seed=1):
+    """Sources of either sign in every layer and on every face: 1e-3 kg/m2/s, 1e6 kg/s2, 1 N/m2 and 1000 W/m2."""
+    k = np.random.default_rng(seed)
+
+    def noise(size, like):
+        return size * k.standard_normal(np.shape(like))
+
+    return Sources(noise(1e-3, state.mass), tuple(noise(1e-3, water) for water in state.water),
+                   (noise(1e6, state.mass), noise(1., state.v)), noise(1e3, state.mass), 0.,
+                   noise(1e-3, state.tracers) if len(state.tracers) else ())
 
 
 def over_the_poles(rows, W, levels=4, **options):
