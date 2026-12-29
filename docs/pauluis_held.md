@@ -50,8 +50,8 @@ By day 60 the free run has made itself a strong mean wind, although nothing push
 
 Pauluis and Held hold the mean wind for this reason. In two dimensions, they write, it would otherwise oscillate as the wind of the tropical
 stratosphere does, because gravity waves are absorbed aloft; they refer to Held et al. (1993). With `imposed_wind=True` the box pulls the mean wind of
-each layer to their profile within an hour, by the same acceleration in all columns. That alone restores the balance, so in this set-up the runaway wind was the cause.
-The missing damping layer at the top is not needed for the balance. The force does next to no work, −0.02 W/m².
+each layer to their profile within an hour, by the same acceleration in all columns. That alone restores the balance, so in this set-up the runaway
+wind was the cause. The missing damping layer at the top is not needed for the balance. The force does next to no work, −0.02 W/m².
 
 Means of days 40 to 60, hydrostatic:
 
@@ -70,7 +70,8 @@ Means of days 40 to 60, hydrostatic:
 Moistening is evaporation at the ground and from rain, condensation, and the mixing of vapour by the scheme. "Winds slowed down" is the returned heat
 and the friction of the ground; in the paper it is the dissipation of their closure. The total here also holds 0.1 from the ground warming the air.
 
-- With the wind held, sensible and latent heat add up to 159.2, against 159.8 in the paper. The split differs by about 5 W/m² each way. We did not look into why; the drag at the ground is one difference.
+- With the wind held, sensible and latent heat add up to 159.2, against 159.8 in the paper. The split differs by about 5 W/m² each way.
+  We did not look into why; the drag at the ground is one difference.
 - **Not explained:** how the shear lowers the evaporation. The transfer velocity is fixed, so the wind at the ground does not enter directly. The lowest
   air must hold more vapour. Why it does was not looked at.
 
