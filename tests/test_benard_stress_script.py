@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from climt_fv import Transport
 from climt_fv.benard import BoussinesqConfig, BoussinesqParams, box, cases, run, tendency
 from tests.benard_helpers import on_jax, random_state
 
@@ -98,8 +99,8 @@ def test_every_number_comes_from_its_part_of_the_run(script, monkeypatch, hydros
 @pytest.mark.parametrize("hydrostatic", (False, True))
 @pytest.mark.parametrize("scheme", ("centred2", "centred4", "upwind3", "upwind5", "weno5z"))
 def test_the_losses_in_z_and_in_x_and_y_add_up(script, scheme, hydrostatic):
-    config = BoussinesqConfig((8, 6, 10), size=(2., 3.), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme)
+    config = BoussinesqConfig((8, 6, 10), size=(2., 3.), hydrostatic=hydrostatic, b=Transport(scheme, None),
+                              momentum=Transport(scheme, None))
     state = on_jax(random_state(config))
     split = script.jax.jit(script.loss_by_direction, static_argnums=1)
     along_z, across = split(state, config)
@@ -120,8 +121,8 @@ def test_the_losses_in_z_and_in_x_and_y_add_up(script, scheme, hydrostatic):
 def test_each_direction_counts_the_wind_along_it(script, scheme, hydrostatic):
     """Without a wind along a direction nothing is lost in it. And the loss of a wind that is carried is quadratic in
     it, so that the part in one direction does not see the sign of the winds along the others."""
-    config = BoussinesqConfig((8, 6, 10), size=(2., 3.), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme)
+    config = BoussinesqConfig((8, 6, 10), size=(2., 3.), hydrostatic=hydrostatic, b=Transport(scheme, None),
+                              momentum=Transport(scheme, None))
     state = on_jax(random_state(config))
     split = script.jax.jit(script.loss_by_direction, static_argnums=1)
     along_z, across = split(state, config)
