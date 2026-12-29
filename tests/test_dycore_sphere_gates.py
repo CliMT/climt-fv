@@ -19,9 +19,12 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
+from climt_fv.dycore import sphere_sources  # noqa: E402
 from climt_fv.dycore.cases import simple_physics  # noqa: E402
 from climt_fv.dycore.cases import sphere as cases  # noqa: E402
-from climt_fv.dycore.sphere import max_stable_dt, run, totals, winds  # noqa: E402
+from climt_fv.dycore.sphere import (  # noqa: E402
+    SphereColumn, SphereConfig, air, from_winds, max_stable_dt, rows_of, run, totals, winds)
+from climt_fv.dycore.thermo import latent_heat, mixture  # noqa: E402
 from tests.dycore_sphere_helpers import over_the_poles  # noqa: E402
 
 
@@ -184,3 +187,84 @@ def test_cyclone_runs_and_vapour_stays_positive():
     print(f"lowest pressure {p[-1]:.1f} hPa, lowest vapour {1e3 * q.min():.0e} g/kg, mass "
           f"{float(last.mass / first.mass - 1):+.0e}, vapour {float(last.water[0] / first.water[0] - 1):+.0e}")
     assert q.min() >= 0 and abs(last.mass / first.mass - 1) < 1e-13
+
+
+# ------------------------------------------------------------------ rain that takes mass
+
+
+def _saturation(T, p, planet):
+    """Vapour's share of the mass at saturation, over dry air; 1 where the air would boil."""
+    e = 611.2 * np.exp(planet.latent_ref / planet.r_vap * (1 / 273.16 - 1 / T))
+    ratio = planet.r_dry / planet.r_vap
+    return np.where(e < p, ratio * e / np.maximum(p - (1 - ratio) * e, ratio * e), 1.)
+
+
+def _wet_planet(p_ground, p_top, ground):
+    """(case, processes): air at rest at 95 % of saturation over a wet ground whose temperature falls by 10 K from
+    ``ground`` to the poles. Vapour above saturation condenses within 1800 s, by the mass that leaves the layer just
+    saturated once it has warmed, and falls to the ground at once; the ground evaporates by a bulk formula."""
+    planet = cases.PLANET
+    config = SphereConfig(10, 32)
+    column = SphereColumn(p_top, np.full((10, 1, 1), .1), 0.)
+    T_ground = (ground - 10 * np.sin(config.latitudes)**2)[:, None] + np.zeros(config.shape[1:])
+    mass = np.full(config.shape, .1 * (p_ground - p_top) / planet.g0)
+    p = (p_top + (np.arange(10) + .5) * .1 * (p_ground - p_top))[:, None, None]
+    T = np.maximum(T_ground * (p / p_ground)**.1, 200.) + .1 * np.random.default_rng(0).standard_normal(config.shape)
+    vapour = .95 * _saturation(T, p, planet) * mass
+    state = from_winds(mass, 0 * mass, np.zeros((10, 31, 64)), T, (vapour,), config, planet, column)
+
+    def processes(state, t, config, planet, column):
+        at, m, q = air(state, planet, column), state.mass, state.water[0] / state.mass
+        wet, L = _saturation(at.T, at.p, planet), latent_heat(at.T, planet)
+        warmer = wet * L / (planet.r_vap * at.T**2) * L / mixture(m, state.water, planet)[1]
+        condensing = np.maximum(m * (q - wet) / (1 - q + warmer), 0.) / 1800.
+        u, v = winds(state, config, planet)
+        K = .25 * (u[-1]**2 + np.roll(u[-1], -1, -1)**2) + .25 * (np.pad(v[-1]**2, ((1, 0), (0, 0)))
+                                                                  + np.pad(v[-1]**2, ((0, 1), (0, 0))))
+        density = at.p[-1] / mixture(m, state.water, planet)[0][-1] / at.T[-1]
+        dry = np.maximum(_saturation(T_ground, at.p_i[-1], planet) - q[-1], 0.)
+        more = state, config, planet, column
+        return sphere_sources.add(
+            sphere_sources.raining_out(condensing, *more)[0],
+            sphere_sources.from_ground(.0011 * density * np.sqrt(2 * K + 1.) * dry, T_ground, *more))
+
+    return (config, planet, column, state), processes
+
+
+@pytest.mark.parametrize("p_ground, p_top, ground, share, gap", ((1e5, 1e4, 300., .010, 2e-4),
+                                                                 (4.2e3, 100., 283., .075, 8e-5)))
+def test_two_days_of_rain_that_takes_mass(p_ground, p_top, ground, share, gap):
+    """The second is 30 hPa of dry air with 12 hPa of vapour at the equator: a fifth of the mass near the ground there,
+    ``share`` of all. Mass, waters and angular momentum follow what the sources bring to round-off, the energy to the
+    order of the time step; bars of the energy measured, twice 1.0e-4 and 4.1e-5 W/m2."""
+    (config, planet, column, state), processes = _wet_planet(p_ground, p_top, ground)
+    dt = cases.DAY / np.ceil(cases.DAY / (.7 * max_stable_dt(state, config, planet, column)))
+    area, gained, lowest = rows_of(config, planet).area, {}, []
+
+    def noted(state, t, *more):
+        sources = processes(state, t, *more)
+        rain = np.minimum(sources.mass, 0.)
+        gained[t] = sphere_sources.brought(sources, config, planet), -(rain * area).sum()
+        lowest.append(state.water[0].min())
+        return sources
+
+    end = run(state, config, planet, column, dt, round(2 * cases.DAY / dt), processes=noted).state
+    first, last = (totals(one, config, planet, column) for one in (state, end))
+    got = [dt * sum(getattr(one, name) for one, _ in gained.values())
+           for name in ("mass", "angular_momentum", "energy")]
+    water = dt * sum(one.water[0] for one, _ in gained.values())
+    globe = (area * np.ones(config.shape[1:])).sum()
+    energy = (last.kinetic + last.rest - first.kinetic - first.rest - got[2]) / globe / (2 * cases.DAY)
+    wind = max(abs(one).max() for one in winds(end, config, planet))
+    rain = dt * sum(each for _, each in gained.values()) / globe / 2
+    print(f"vapour {first.water[0] / first.mass:.3f} to {last.water[0] / last.mass:.3f} of the mass, at most "
+          f"{(end.water[0] / end.mass).max():.2f}; rain {rain:.2f} mm/day; largest wind {wind:.0f} m/s; energy "
+          f"{energy:+.1e} W/m2")
+    assert first.water[0] / first.mass == pytest.approx(share, rel=.1) and rain > .3
+    assert abs(energy) < gap
+    assert abs(last.mass - first.mass - got[0]) < 1e-12 * first.mass
+    assert abs(last.water[0] - first.water[0] - water) < 1e-12 * first.water[0]
+    assert abs((last.mass - last.water[0]) / (first.mass - first.water[0]) - 1) < 1e-12
+    turning = [one.wind + one.rotation for one in (first, last)]
+    assert abs(turning[1] - turning[0] - got[1]) < 1e-12 * turning[0]
+    assert min(lowest) >= -1e-13 * state.water[0].max()

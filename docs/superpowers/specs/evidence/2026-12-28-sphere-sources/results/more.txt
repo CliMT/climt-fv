@@ -1,0 +1,11 @@
+two waters 0.02 miss of dT/dt 1e-10
+two waters 0.6 miss of dT/dt 1e-10
+drain winds share taken per step 0.0 lowest vapour kg/m2 1.8e-02 largest at start 4.6e+01
+drain winds share taken per step 0.5 lowest vapour kg/m2 3.9e-04 largest at start 4.6e+01
+drain winds share taken per step 1.0 lowest vapour kg/m2 -3.6e-15 largest at start 4.6e+01
+drain fluxes share taken per step 0.0 lowest vapour kg/m2 0.0e+00 largest at start 4.6e+01
+drain fluxes share taken per step 0.5 lowest vapour kg/m2 0.0e+00 largest at start 4.6e+01
+drain fluxes share taken per step 1.0 lowest vapour kg/m2 -1.3e-168 largest at start 4.6e+01
+box: energy 2e-16, entropy rate 5e-16, to the ground 0e+00
+jax against numpy 7.711848070763075e-17
+gradient against difference 2e-08

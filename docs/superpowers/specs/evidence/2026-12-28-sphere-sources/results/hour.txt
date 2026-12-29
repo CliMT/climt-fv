@@ -1,0 +1,24 @@
+fluxes 0.01 no rain: gap W/m2 at 600,300,150 s -3.06e-03 -3.82e-04 -4.73e-05
+fluxes 0.01 100 mm/day held      gap added by rain 6.68e-02 3.34e-02 1.67e-02 rel. mass, water, ang.mom. 7e-17 5e-17 2e-17
+fluxes 0.01 100 mm/day each stage gap added by rain 2.72e-07 6.59e-07 2.39e-07 rel. mass, water, ang.mom. 7e-17 5e-17 5e-17
+fluxes 0.01 500 mm/day held      gap added by rain 1.65e+00 8.24e-01 4.11e-01 rel. mass, water, ang.mom. 4e-16 8e-17 7e-17
+fluxes 0.01 500 mm/day each stage gap added by rain -3.19e-04 -6.97e-05 -1.61e-05 rel. mass, water, ang.mom. 4e-16 9e-17 8e-17
+fluxes 0.01 control, energy of the rain ignored: -1.53e+02
+fluxes 0.9 no rain: gap W/m2 at 600,300,150 s -3.45e-03 -4.30e-04 -5.31e-05
+fluxes 0.9 100 mm/day held      gap added by rain 3.82e-02 1.91e-02 9.55e-03 rel. mass, water, ang.mom. 7e-17 2e-16 6e-17
+fluxes 0.9 100 mm/day each stage gap added by rain 4.02e-06 1.44e-06 4.14e-07 rel. mass, water, ang.mom. 7e-17 2e-16 3e-17
+fluxes 0.9 500 mm/day held      gap added by rain 9.50e-01 4.74e-01 2.37e-01 rel. mass, water, ang.mom. 4e-16 2e-16 3e-17
+fluxes 0.9 500 mm/day each stage gap added by rain -4.22e-05 -3.29e-06 1.07e-07 rel. mass, water, ang.mom. 4e-16 2e-16 2e-16
+fluxes 0.9 control, energy of the rain ignored: -1.53e+02
+winds 0.01 no rain: gap W/m2 at 600,300,150 s -3.06e-03 -3.82e-04 -4.73e-05
+winds 0.01 100 mm/day held      gap added by rain 6.68e-02 3.34e-02 1.67e-02 rel. mass, water, ang.mom. 7e-17 5e-17 3e-17
+winds 0.01 100 mm/day each stage gap added by rain 2.72e-07 6.59e-07 2.39e-07 rel. mass, water, ang.mom. 7e-17 5e-17 6e-17
+winds 0.01 500 mm/day held      gap added by rain 1.65e+00 8.24e-01 4.11e-01 rel. mass, water, ang.mom. 4e-16 9e-17 2e-17
+winds 0.01 500 mm/day each stage gap added by rain -3.19e-04 -6.97e-05 -1.61e-05 rel. mass, water, ang.mom. 4e-16 8e-17 1e-16
+winds 0.01 control, energy of the rain ignored: -1.53e+02
+winds 0.9 no rain: gap W/m2 at 600,300,150 s -3.45e-03 -4.29e-04 -5.31e-05
+winds 0.9 100 mm/day held      gap added by rain 3.82e-02 1.91e-02 9.55e-03 rel. mass, water, ang.mom. 7e-17 4e-17 6e-17
+winds 0.9 100 mm/day each stage gap added by rain 4.02e-06 1.44e-06 4.14e-07 rel. mass, water, ang.mom. 7e-17 2e-16 1e-16
+winds 0.9 500 mm/day held      gap added by rain 9.50e-01 4.74e-01 2.37e-01 rel. mass, water, ang.mom. 4e-16 2e-16 1e-16
+winds 0.9 500 mm/day each stage gap added by rain -4.22e-05 -3.29e-06 1.07e-07 rel. mass, water, ang.mom. 4e-16 7e-17 7e-17
+winds 0.9 control, energy of the rain ignored: -1.53e+02
