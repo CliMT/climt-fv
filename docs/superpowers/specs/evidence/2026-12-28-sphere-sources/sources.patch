@@ -1,0 +1,100 @@
+--- a/climt_fv/dycore/sphere.py
++++ b/climt_fv/dycore/sphere.py
+@@ -261,10 +261,10 @@
+ # ------------------------------------------------------------------ motion
+ 
+ 
+-def _exchange(F, G, area, column):
++def _exchange(F, G, area, column, source=0.):
+     """(mass that each cell loses along the ground, mass that sinks through the interfaces), kg/m2/s: what keeps each
+     layer's share of a change of the column's mass."""
+-    lost = am.outflow(F, G) / area
++    lost = am.outflow(F, G) / area - source
+     xp = namespace(lost, column.shares)
+     uneven = lost - column.shares * xp.sum(lost, axis=0)
+     return lost, with_ends(-xp.cumsum(uneven, axis=0)[:-1])
+@@ -283,7 +283,7 @@
+     return (F, G), (rows.smooth(F), smooth_y(G)), (rows.smooth, smooth_y)
+ 
+ 
+-def tendency(state, config, planet, column, *, room=None, tracer_room=None, return_heat=True):
++def tendency(state, config, planet, column, *, room=None, tracer_room=None, return_heat=True, sources=None, given=None):
+     """(rates, report): the rates of change, a ``SphereState`` per second, and the :class:`Report`.
+ 
+     ``room`` holds, for each water, the most that may leave a cell, kg/m2/s; :func:`step` sets it. None is no bound,
+@@ -301,7 +301,7 @@
+     # mass
+     (F_0, G_0), (F, G), (smooth_x, smooth_y) = _mass_fluxes(cell, u, v, rows, config)
+     G_in = G[..., 1:-1, :]
+-    lost, down = _exchange(F, G, area, column)
++    lost, down = _exchange(F, G, area, column, 0. if sources is None else sources.mass)
+     mass_rate = -lost - (down[1:] - down[:-1])
+ 
+     # entropy and water, with the energy that their fluxes and that of the mass climb
+@@ -378,7 +378,7 @@
+         new_a, new_v, held = moved_a + rows.smooth(torque), moved_v + rows.smooth(push_v), 0.
+     else:
+         # all of the acceleration is filtered, but not what a change of mass brings at the same wind
+-        with_mass = rows.R * (u + planet.omega * rows.R) * am.u_mass(mass_rate * area)
++        with_mass = rows.R * (u + planet.omega * rows.R) * am.u_mass((mass_rate - (0. if sources is None else sources.mass)) * area)
+         new_a = rows.smooth(moved_a + torque - with_mass) + with_mass
+         new_v = rows.smooth(moved_v + push_v)
+         # The work withheld from the winds. Left in the cells beside, it would be moved by no filter and shorten the
+@@ -392,9 +392,33 @@
+     if return_heat:
+         rates[0] = rates[0] + heat / at.T
+     new = SphereState(mass_rate, new_a / area, new_v / am.v_mass(cell), rates[0], tuple(rates[1:]), tracer_rates)
++    if sources is not None:
++        add = source_rates(sources, state, config, planet, column) if given is None else given
++        new = SphereState(new.mass, *(a + b for a, b in zip(new[1:4], add[1:4])),
++                          tuple(a + b for a, b in zip(new.water, add.water)), new.tracers)
+     return new, Report(F, G, down, heat, removed / area, -xp.sum(on_slope[-1] * area) / rows.dlam)
+ 
+ 
++def source_rates(sources, state, config, planet, column):
++    """Rates by sources = (mass, water, (angular momentum on the west faces, v momentum on the row edges), energy)."""
++    xp = namespace(state.mass, sources.mass)
++    rows, at = rows_of(config, planet), air(state, planet, column)
++    u, v = winds(state, config, planet)
++    area, R = rows.area, rows.R
++    m_area, s_area = state.mass * area, sources.mass * area
++    push_a = sources.momentum[0] * area - am.u_mass(s_area) * R * (u + planet.omega * R)
++    push_v = sources.momentum[1] * am.v_mass(0 * state.mass + area) - am.v_mass(s_area) * v
++    K = _to_cells(.5 * u**2, .5 * v**2 )
++    # per cell: half of each face's u2/2; for v too, since v_mass is the plain mean
++    work = _to_cells(u * push_a / R, v * push_v) / area
++    g_dry, *g_water = gibbs(at.T, at.p, planet)
++    heat = sources.energy - (planet.g0 * layer_mean(at.z) + g_dry + K) * sources.mass - work
++    for w, g in zip(sources.water, per_water(*g_water, state.water)):
++        heat = heat - (g - g_dry) * w
++    return SphereState(0 * state.mass, push_a / area + am.u_mass(sources.mass) * R * (u + planet.omega * R),
++                       push_v / am.v_mass(m_area), heat / at.T, tuple(w + 0 * state.mass for w in sources.water), ())
++
++
+ def _carry_down(c, flux, config):
+     """(force, energy removed on the interfaces) of c on layers moved by ``flux`` (kg/s, down) between them."""
+     step, extra = _extra(c, flux, config)
+@@ -418,16 +442,21 @@
+ # ------------------------------------------------------------------ time
+ 
+ 
+-def step(state, config, planet, column, dt):
++def step(state, config, planet, column, dt, sources=None, each_stage=True):
+     """(state, report) after one Wicker-Skamarock RK3 step of ``dt`` seconds. The :class:`Report` is that of the last
+     stage, so the mass changes by -dt times the divergence of its fluxes to round-off."""
+     if not tracers.none(state.tracers):
+         state = state._replace(tracers=tracers.prepared(state.tracers, config.shape))
+     # every stage starts from here and goes no further than dt
+     room = tuple(water / dt for water in state.water)
++    held = None
++    if sources is not None:
++        room = tuple(r + namespace(w).minimum(w, 0.) for r, w in zip(room, sources.water))
++        if not each_stage:
++            held = source_rates(sources, state, config, planet, column)
+     tracer_room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
+     new, report = ws_rk3(
+-        state, lambda stage: tendency(stage, config, planet, column, room=room, tracer_room=tracer_room), dt)
++        state, lambda stage: tendency(stage, config, planet, column, room=room, tracer_room=tracer_room, sources=sources, given=held), dt)
+     if config.polar_filter == "fluxes":     # the mending of a row leaves rounding, of either sign, in emptied cells
+         if config.limiters[1] is not None:
+             new = new._replace(water=tuple(map(_without_rounding, new.water, state.water)))
