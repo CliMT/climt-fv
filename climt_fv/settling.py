@@ -115,9 +115,9 @@ def _check(content, depth, speed, exchange, leaves, passes):
     if np.shape(factor) not in ((), shape):
         raise ValueError(f"the factor of speed is a number or has the shape of content, {shape}; got "
                          f"{np.shape(factor)}")
-    if type(exponent) in (int, float) and exponent < 0:
+    if isinstance(exponent, (int, float)) and exponent < 0:
         raise ValueError(f"the exponent of speed must not be below 0: more must not fall more slowly; got {exponent}")
-    if type(least) in (int, float) and least <= 0:
+    if isinstance(least, (int, float)) and least <= 0:
         raise ValueError(f"the least content of speed must be above 0: a power has no slope there; got {least}")
     if any(np.shape(leaf)[:1] != shape[:1] for leaf in leaves):
         raise ValueError(f"every array in layers needs {shape[0]} layers along axis 0")

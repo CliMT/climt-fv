@@ -171,7 +171,8 @@ def test_a_speed_for_each_layer(convert):
     (dict(content=np.ones(4)), "content"), (dict(depth=np.ones((4, 1))), "depth"),
     (dict(speed=(np.ones(4), .1, 1e-9)), "factor"), (dict(exchange=lose, layers={"rate": np.ones((3, 2))}), "layers"),
     (dict(exchange=lose, layers={"rate": 1.}), "layers"), (dict(exchange=lose, layers=None, passes=0), "passes"),
-    (dict(speed=(15., -.1, 1e-9)), "exponent"), (dict(speed=(15., .1, 0.)), "least")])
+    (dict(speed=(15., -.1, 1e-9)), "exponent"), (dict(speed=(15., .1, 0.)), "least"),
+    (dict(speed=(15., np.float64(-.1), 1e-9)), "exponent"), (dict(speed=(15., .1, np.float64(-1.))), "least")])
 def test_what_does_not_fit_is_refused(bad, message):
     with pytest.raises(ValueError, match=message):
         settle_column(**{**dict(content=np.ones((4, 2)), depth=np.ones((4, 2)), dt=1., speed=RAIN), **bad})
