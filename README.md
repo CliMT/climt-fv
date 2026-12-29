@@ -16,7 +16,8 @@ Imports point down only: apps use models and core, models use core.
   including RK3 with acoustic sub-steps.
 - **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
   latitude-longitude grids; `climt_fv.angular_momentum`, advection on the sphere with exact angular momentum;
-  `climt_fv.filters`, the polar Fourier filter; `climt_fv.planet`, the constants of a planet.
+  `climt_fv.filters`, the polar Fourier filter; `climt_fv.planet`, the constants of a planet; `climt_fv.grey`, the
+  emission of a grey gas.
 - **Apps**: `climt_fv.shallow_water`, rotating shallow water with any number of passive tracers, and `climt_fv.lcs`,
   built on it.
   `climt_fv.shallow_water.sphere` is shallow water on the whole sphere ([its page](docs/shallow_water_sphere.md)).
@@ -30,7 +31,8 @@ Imports point down only: apps use models and core, models use core.
   with acoustic sub-steps; [its page](docs/dycore_box.md) says how to use it. `climt_fv.dycore.sphere` is a hydrostatic
   dynamical core on the sphere ([its page](docs/dycore_sphere.md)). The non-hydrostatic sphere is
   [designed](docs/superpowers/specs/2026-12-23-compressible-dycore-design.md) but not written yet; the
-  [equations](docs/dycore_equations.md) are derived and checked with sympy.
+  [equations](docs/dycore_equations.md) are derived and checked with sympy. `climt_fv.column` finds the runaway threshold
+  of a saturated column of grey gas, and what moves it ([its page](docs/runaway_column.md)).
 
 [AGENTS.md](AGENTS.md) has the rules for adding to each layer.
 

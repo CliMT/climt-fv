@@ -5,6 +5,19 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.column``: the emission to space of a saturated column of
+  grey gas at a given ground temperature (``olr``, ``profile``), its highest
+  value, the runaway threshold (``threshold``), and with JAX the derivative of
+  the threshold by every parameter (``threshold_gradient``). ``Config``,
+  ``Params``, ``Profile`` and ``Threshold`` are its types, and
+  ``cases.ding_pierrehumbert`` is a published case. ``docs/runaway_column.md``
+  is its page.
+* **Added** — ``climt_fv.grey``: ``Grey``, ``optical_depth`` and ``outgoing``,
+  the emission to space of a grey gas.
+* **Added** — ``climt_fv.dycore.moist``: ``saturation_pressure``,
+  ``vapour_share`` and ``pseudoadiabat``, for any share of vapour. The saturation
+  pressure is that of the compressible Bénard box, which now takes it from here;
+  its results stay as they were.
 * **Added** — sources of mass, water, momentum, energy and tracers on the
   hydrostatic sphere (issue 155). ``climt_fv.dycore.sphere.run`` takes
   ``processes``, and ``tendency``, ``step`` and ``max_stable_dt`` take

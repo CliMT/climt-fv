@@ -8,8 +8,8 @@ Rules for anyone, person or agent, who adds to climt-fv. The design behind them 
 ## Layers and imports
 
 ```
-apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
-models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
+apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore   column
+models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet   grey
 core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   tracers
 ```
 
@@ -40,6 +40,8 @@ core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   
 | The rule from what a process brings to heat | `climt_fv.dycore.sources.heat_left`, for the box (`source_rates`) and the sphere |
 | What evaporation, rain and physics bring | `climt_fv.dycore.sources` for the box, `climt_fv.dycore.sphere_sources` for the sphere; a column of rain for both is `sources.rain_column` |
 | Cloud and rain physics, tunable or for one condensible | not here: an argument that returns amounts and speeds (`climt_fv.benard.physics.Cloud`); climt is to provide it |
+| Saturation pressure and the pseudoadiabat, for any share of vapour | `climt_fv.dycore.moist` |
+| Optical depth and emission of a grey gas | `climt_fv.grey` |
 | What condensing does to temperature and entropy, whatever the amount | `climt_fv.dycore.sources.condensed` |
 | Each test case (initial state, parameters, reference values) | the app's `cases` module |
 | Equation set | one tendency and one fast step (`climt_fv.dycore.acoustic`), with switches |
