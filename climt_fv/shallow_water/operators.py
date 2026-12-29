@@ -32,10 +32,9 @@ def h_at_v(h, p):
 def h_at_q(h, p):
     """h at corners: mean of the cells that exist around the corner.
 
-    Four cells inside, two on a wall, one in a basin corner. The mean of the
-    existing cells is the product of the two one-axis means, each of which
-    takes the one existing cell at a wall."""
-    return h_at_v(h_at_u(h, p), p)
+    Four cells inside, two on a wall, one in a basin corner
+    (``cgrid.to_corners``)."""
+    return cgrid.to_corners(h, _cgrid_metrics(p))
 
 
 def mass_fluxes(state, p, phys=None):

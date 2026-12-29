@@ -21,6 +21,11 @@ convention extends it to walls and poles.
 ``grad_to_faces``, ``pv_flux`` and ``laplacian_vector`` return exactly 0 on wall and polar faces, where the normal
 velocity is held at 0; ``to_faces`` returns the averages above there.
 
+Coasts: with ``CGridMetrics.cartesian(..., wet=mask)`` a face beside a land cell is closed, as one in a wall is. The
+operators count velocities and fluxes on closed faces as 0, use no value from land, and return 0 on both. So what a
+field holds there does not matter, as long as it is finite. The averages ``to_faces`` and ``to_centres`` know nothing of
+coasts. ``close_faces`` closes the faces of anything else, such as a stress.
+
 Every operator is ``xp``-generic (NumPy or jax.numpy, no in-place writes).
 """
 
@@ -30,6 +35,7 @@ import numpy as np
 
 from climt_fv._xp import namespace
 from climt_fv.flux import flux_divergence
+from climt_fv.stencil import check_wet, open_faces
 
 
 class CGridMetrics(NamedTuple):
@@ -43,7 +49,9 @@ class CGridMetrics(NamedTuple):
     ``area`` is that of a cell. ``len_u`` and ``len_v`` are the lengths of the x-face and of the y-face; ``dist_u``
     and ``dist_v`` the distances between the centres either side of them. ``corner_area`` is the area that the
     circulation of a corner encloses; at a pole it is one cell's share of the polar cap that ends at the first row of
-    centres. ``len_v`` and ``dist_v`` are 0 at the poles."""
+    centres. ``len_v`` and ``dist_v`` are 0 at the poles.
+
+    The last four say where the coasts are, and are None without any: NumPy arrays, constants under ``jax.jit``."""
 
     periodic_x: bool
     periodic_y: bool
@@ -55,12 +63,26 @@ class CGridMetrics(NamedTuple):
     dist_u: Any
     dist_v: Any
     corner_area: Any
+    wet: Any = None  # cells, bool
+    open_u: Any = None  # x-faces with wet cells on both sides, bool
+    open_v: Any = None  # y-faces, likewise
+    wet_corners: Any = None  # how many of the four cells around a corner are wet; those beyond a wall are not
 
     @classmethod
-    def cartesian(cls, dx, dy, periodic_x, periodic_y):
-        """Metrics of a uniform grid of spacing ``dx``, ``dy``; an axis that is not periodic ends in walls."""
-        return cls(periodic_x, periodic_y, False, 1.0, area=dx * dy, len_u=dy, len_v=dx, dist_u=dx, dist_v=dy,
-                   corner_area=dx * dy)
+    def cartesian(cls, dx, dy, periodic_x, periodic_y, wet=None):
+        """Metrics of a uniform grid of spacing ``dx``, ``dy``; an axis that is not periodic ends in walls.
+
+        ``wet``, of shape (ny, nx), is True (or 1) for wet cells and False (or 0) for land, the same on all levels."""
+        m = cls(periodic_x, periodic_y, False, 1.0, area=dx * dy, len_u=dy, len_v=dx, dist_u=dx, dist_v=dy,
+                corner_area=dx * dy)
+        if wet is None:
+            return m
+        wet = check_wet(wet)
+        if wet.ndim != 2:
+            raise ValueError(f"the mask of wet cells needs two axes, (ny, nx); got the shape {wet.shape}")
+        return m._replace(wet=wet, open_u=open_faces(wet, -1, periodic=periodic_x),
+                          open_v=open_faces(wet, -2, periodic=periodic_y),
+                          wet_corners=_sum_around_corners(wet.astype(float), m).astype(int))
 
     @classmethod
     def latlon(cls, grid):
@@ -131,6 +153,19 @@ def mask_walls(a, axis, m):
     return namespace(a).where(_ends(a, axis), 0.0, a)
 
 
+def close_faces(a, axis, m):
+    """``a`` on the faces along ``axis``, with 0 on all that are closed: in walls, at poles and beside land."""
+    is_open = m.open_u if axis == -1 else m.open_v
+    if is_open is None:
+        return mask_walls(a, axis, m)
+    return namespace(a).where(is_open, a, 0.0)
+
+
+def _close_coasts(a, axis, m):
+    """``close_faces`` if there are coasts; without, ``a`` as it is, whatever it has on the walls."""
+    return a if m.wet is None else close_faces(a, axis, m)
+
+
 # ------------------------------------------------------------------ averages
 
 
@@ -160,13 +195,28 @@ def to_centres(f, axis, m):
     return xp.moveaxis(c, -1, axis)
 
 
+def _sum_around_corners(c, m):
+    """The sum of the four cells around each corner; a cell beyond a wall counts as 0."""
+    return 4.0 * to_faces(to_faces(c, -1, m), -2, m)
+
+
+def to_corners(c, m):
+    """The mean of the wet cells around each corner: four inside, two on a straight wall or coast.
+
+    At a corner without any it is 0, so guard a division by it: there all faces around are closed, and what stands at
+    the corner does not matter as long as it is finite."""
+    if m.wet is None:
+        return to_faces(to_faces(c, -1, m, existing=True), -2, m, existing=True)
+    return _sum_around_corners(namespace(c).where(m.wet, c, 0.0), m) / np.maximum(m.wet_corners, 1)
+
+
 # ------------------------------------------------------------------ derivatives
 
 
 def grad_to_faces(c, axis, m):
-    """∂c/∂x (``axis`` −1) or ∂c/∂y (−2) on faces; 0 on wall and polar faces."""
+    """∂c/∂x (``axis`` −1) or ∂c/∂y (−2) on faces; 0 on closed faces: walls, poles and coasts."""
     xp = namespace(c, *m)
-    d = _diff_to_faces(xp, c, axis, m, ghost=1.0)
+    d = _close_coasts(_diff_to_faces(xp, c, axis, m, ghost=1.0), axis, m)
     if axis == -1:
         return d / m.dist_u
     return m.sign_y * d / _nonzero(xp, m.dist_v)
@@ -175,6 +225,7 @@ def grad_to_faces(c, axis, m):
 def divergence(U, V, m):
     """∇·(U, V) at centres: the net outflow through the four faces over the cell area."""
     namespace(U, V, *m)  # the float64 check, before the product with a float64 metric hides a float32 input
+    U, V = _close_coasts(U, -1, m), _close_coasts(V, -2, m)
     return (flux_divergence(U * m.len_u, axis=-1, periodic=m.periodic_x)
             + m.sign_y * flux_divergence(V * m.len_v, axis=-2, periodic=m.periodic_y)) / m.area
 
@@ -225,6 +276,7 @@ def kinetic_energy(u, v, m):
     grows with L: 3.0, 5.9 and 11.7 U²/r at L = 32, 64 and 128, against 0.07, 0.03 and 0.02 U²/r on "dh", where the
     weights are within 1e-3 of 1. Rescaling the "gl" weights to 1 would break the energy conservation."""
     namespace(u, v, *m)  # the float64 check, before the product with a float64 metric hides a float32 input
+    u, v = _close_coasts(u, -1, m), _close_coasts(v, -2, m)
     return 0.5 * (to_centres(u**2 * (m.len_u * m.dist_u), -1, m)
                   + to_centres(v**2 * (m.len_v * m.dist_v), -2, m)) / m.area
 
@@ -248,10 +300,12 @@ def pv_flux(q, U, V, m, scheme):
     For uniform q on a uniform grid C_u = +q V̄ and C_v = −q Ū. The energy form does no work,
     Σ len_u·dist_u·U·C_u + Σ len_v·dist_v·V·C_v = 0, because avg_x(V·len_v)·q·avg_y(U·len_u) appears with opposite
     signs once each average is moved onto the other factor (the averages are adjoint). The enstrophy form conserves
-    potential enstrophy on a doubly periodic uniform grid."""
+    potential enstrophy on a doubly periodic uniform grid. Beside coasts the energy form still does no work; the
+    enstrophy form makes no promise there."""
     if scheme not in ("energy", "enstrophy"):
         raise ValueError(f'scheme must be "energy" or "enstrophy", got {scheme!r}')
     xp = namespace(q, U, V, *m)
+    U, V = _close_coasts(U, -1, m), _close_coasts(V, -2, m)
     Vq = to_faces(V * m.len_v, -1, m)  # northward transport at corners
     Uq = to_faces(U * m.len_u, -2, m)  # eastward transport at corners
     if scheme == "energy":
@@ -260,7 +314,7 @@ def pv_flux(q, U, V, m, scheme):
     else:
         Cu = to_centres(q, -2, m) * to_centres(Vq, -2, m)
         Cv = -to_centres(q, -1, m) * to_centres(Uq, -1, m)
-    return mask_walls(Cu / m.dist_u, -1, m), mask_walls(Cv / _nonzero(xp, m.dist_v), -2, m)
+    return close_faces(Cu / m.dist_u, -1, m), close_faces(Cv / _nonzero(xp, m.dist_v), -2, m)
 
 
 def laplacian_vector(u, v, m, A, *, walls="no-slip"):

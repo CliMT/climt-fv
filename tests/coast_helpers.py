@@ -18,3 +18,20 @@ def with_land_edge(ny, nx):
     wet = np.zeros((ny + 1, nx + 1), bool)
     wet[:ny, :nx] = True
     return wet
+
+
+def embed(a, shape, fill):
+    """``a`` in the lower corner of an array of ``shape`` (its last two axes) that is ``fill`` elsewhere."""
+    out = np.full((*a.shape[:-2], *shape), float(fill))
+    out[..., :a.shape[-2], :a.shape[-1]] = a
+    return out
+
+
+def random_fields(shape, periodic_x, periodic_y, seed=6, layers=2):
+    """Normal random numbers on a C grid: h and p at cells, u and U, v and V on faces, q at corners."""
+    ny, nx = shape
+    nyv, nxu = ny + (not periodic_y), nx + (not periodic_x)
+    shapes = {"h": (ny, nx), "p": (ny, nx), "u": (ny, nxu), "U": (ny, nxu), "v": (nyv, nx), "V": (nyv, nx),
+              "q": (nyv, nxu)}
+    rng = np.random.default_rng(seed)
+    return {name: rng.normal(size=(layers, *s)) for name, s in shapes.items()}

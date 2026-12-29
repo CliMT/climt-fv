@@ -4,10 +4,21 @@ import numpy as np
 import pytest
 
 from climt_fv import reconstruct
+from climt_fv.cgrid import (
+    CGridMetrics,
+    close_faces,
+    divergence,
+    grad_to_faces,
+    kinetic_energy,
+    pv_flux,
+    to_corners,
+    to_faces,
+)
 from climt_fv.grids import CartesianGrid
+from climt_fv.limiters import colella_sekora
 from climt_fv.stencil import open_faces
 from climt_fv.transport import face_value, ffsl_sweep
-from tests.coast_helpers import random_coast, with_land_edge
+from tests.coast_helpers import TOPOLOGIES, embed, random_coast, random_fields, with_land_edge
 
 SCHEMES = [scheme for scheme in reconstruct.SCHEMES if scheme != "weno5js"]  # which needs an eps
 LIMITERS = (None, "positive", "monotone", "colella_sekora")
@@ -95,11 +106,9 @@ def test_land_along_the_edge_is_a_wall(scheme, limiter, axis):
     plane = CartesianGrid((ny + 1, nx + 1), (1.0, 1.0), (True, True), wet=with_land_edge(ny, nx))
     rng = np.random.default_rng(4)
     q, flux = rng.random((ny, nx)), rng.normal(size=basin.face_shape(axis))
-    with_land, flux_beside_land = np.full((ny + 1, nx + 1), 1e9), np.zeros((ny + 1, nx + 1))
-    with_land[:ny, :nx] = q
-    flux_beside_land[:flux.shape[0], :flux.shape[1]] = flux
     expected = face_value(q, flux, basin, axis=axis, scheme=scheme, limiter=limiter)
-    got = face_value(with_land, flux_beside_land, plane, axis=axis, scheme=scheme, limiter=limiter)
+    got = face_value(embed(q, plane.shape, 1e9), embed(flux, plane.shape, 0.0), plane, axis=axis, scheme=scheme,
+                     limiter=limiter)
     inner = (slice(None), slice(1, -1)) if axis == -1 else (slice(1, -1), slice(None))
     np.testing.assert_allclose(got[:flux.shape[0], :flux.shape[1]][inner], expected[inner], rtol=0, atol=1e-13)
 
@@ -112,3 +121,107 @@ def test_ffsl_sweep_does_not_see_land():
     low, high = (ffsl_sweep(mass, np.where(wet, q, land), grid, -1, mass_flux=flux, limiter="colella_sekora")[1]
                  for land in (0.0, 1e9))
     assert np.array_equal(low[wet], high[wet])
+
+
+@pytest.mark.parametrize("axis", (-1, -2))
+def test_the_limiter_is_as_it_was_beside_walls(axis):
+    """There the padding already repeats the last cell."""
+    grid = CartesianGrid((9, 11), (1.0, 1.0), (False, False))
+    padded = grid.pad(np.random.default_rng(6).random((9, 11)), axis)
+    edges = reconstruct.edge_pairs(padded, "upwind3", axis=axis, open_cells=grid.open_cells(axis))
+    old = colella_sekora(padded, *edges, axis=axis)
+    new = colella_sekora(padded, *edges, axis=axis, open_cells=grid.open_cells(axis))
+    assert all(np.array_equal(a, b) for a, b in zip(old, new))
+
+
+# ------------------------------------------------------------------ momentum and mass on the C grid
+
+DX, DY = 1.0e5, 1.5e5
+
+
+@pytest.fixture(params=list(TOPOLOGIES))
+def coast(request):
+    """(metrics with a random coast, random fields in two layers), for each kind of edges."""
+    topology = TOPOLOGIES[request.param]
+    return CGridMetrics.cartesian(DX, DY, *topology, wet=random_coast()), random_fields((9, 11), *topology)
+
+
+def _operators(f, m):
+    """Everything on the C grid that knows of coasts, by name and position."""
+    out = {("grad_x", "u"): grad_to_faces(f["p"], -1, m), ("grad_y", "v"): grad_to_faces(f["p"], -2, m),
+           ("divergence", "h"): divergence(f["U"], f["V"], m),
+           ("kinetic_energy", "h"): kinetic_energy(f["u"], f["v"], m),
+           ("to_corners", "q"): to_corners(f["h"], m)}
+    for scheme in ("energy", "enstrophy"):
+        out[f"Cu_{scheme}", "u"], out[f"Cv_{scheme}", "v"] = pv_flux(f["q"], f["U"], f["V"], m, scheme)
+    return out
+
+
+def test_the_flux_of_vorticity_does_no_work_beside_coasts(coast):
+    m, f = coast
+    U, V = close_faces(f["U"], -1, m), close_faces(f["V"], -2, m)
+    Cu, Cv = pv_flux(f["q"], U, V, m, "energy")
+    assert abs(U * Cu).sum() > 0
+    assert abs((U * Cu).sum() + (V * Cv).sum()) < 1e-13 * (abs(U * Cu).sum() + abs(V * Cv).sum())
+
+
+def test_pressure_work_is_what_the_flux_brings(coast):
+    m, f = coast
+    work = (f["U"] * grad_to_faces(f["p"], -1, m)).sum() + (f["V"] * grad_to_faces(f["p"], -2, m)).sum()
+    np.testing.assert_allclose(work, -(f["p"] * divergence(f["U"], f["V"], m)).sum(), rtol=1e-12)
+
+
+def test_corners_average_wet_cells_only():
+    m = CGridMetrics.cartesian(1.0, 1.0, False, False, wet=[[1, 1], [1, 0]])
+    got = to_corners(np.array([[1.0, 2.0], [3.0, 1e9]]), m)
+    assert got.tolist() == [[1.0, 1.5, 2.0], [2.0, 2.0, 2.0], [3.0, 3.0, 0.0]]
+    assert m.wet_corners.tolist() == [[1, 2, 1], [2, 3, 1], [1, 1, 0]]
+
+
+def test_corners_without_a_mask_average_the_cells_that_exist():
+    m = CGridMetrics.cartesian(1.0, 1.0, False, True)
+    h = random_fields((9, 11), False, True)["h"]
+    assert np.array_equal(to_corners(h, m), to_faces(to_faces(h, -1, m, existing=True), -2, m, existing=True))
+
+
+def test_faces_are_closed_by_walls_and_coasts():
+    walls = CGridMetrics.cartesian(1.0, 1.0, False, False)
+    coast = CGridMetrics.cartesian(1.0, 1.0, False, False, wet=[[1, 1], [1, 0]])
+    assert close_faces(np.ones((2, 3)), -1, walls).tolist() == [[0, 1, 0], [0, 1, 0]]
+    assert close_faces(np.ones((2, 3)), -1, coast).tolist() == [[0, 1, 0], [0, 0, 0]]
+    assert close_faces(np.ones((3, 2)), -2, coast).tolist() == [[0, 0], [1, 0], [0, 0]]
+
+
+def test_land_and_closed_faces_do_not_matter(coast):
+    m, f = coast
+    is_open = {"h": m.wet, "p": m.wet, "u": m.open_u, "U": m.open_u, "v": m.open_v, "V": m.open_v,
+               "q": m.wet_corners > 0}
+    low, high = (_operators({name: np.where(is_open[name], a, land) for name, a in f.items()}, m)
+                 for land in (0.0, 1e9))
+    for (name, position), a in low.items():
+        assert np.array_equal(a, high[name, position]), name
+        assert np.all(a[:, ~is_open[position]] == 0.0) and np.any(a != 0.0), name
+
+
+def test_land_along_the_edge_is_a_wall_for_momentum():
+    f = random_fields((9, 11), False, False)
+    basin = CGridMetrics.cartesian(DX, DY, False, False)
+    plane = CGridMetrics.cartesian(DX, DY, True, True, wet=with_land_edge(9, 11))
+    for name, axis in (("u", -1), ("U", -1), ("v", -2), ("V", -2)):
+        f[name] = close_faces(f[name], axis, basin)
+    got = _operators({name: embed(a, (10, 12), 1e9) for name, a in f.items()}, plane)
+    for key, a in _operators(f, basin).items():
+        np.testing.assert_allclose(got[key], embed(a, (10, 12), 0.0), rtol=0, atol=1e-13 * abs(a).max(), err_msg=key[0])
+
+
+def test_no_mask_leaves_the_metrics_as_they_were():
+    m = CGridMetrics.cartesian(1.0, 2.0, True, False)
+    assert m.wet is m.open_u is m.open_v is m.wet_corners is None
+    assert m == CGridMetrics.cartesian(1.0, 2.0, True, False)
+
+
+def test_metrics_refuse_a_mask_they_cannot_use():
+    with pytest.raises(ValueError, match="0 or 1"):
+        CGridMetrics.cartesian(1.0, 1.0, True, True, wet=0.3 * random_coast())
+    with pytest.raises(ValueError, match="two axes"):
+        CGridMetrics.cartesian(1.0, 1.0, True, True, wet=np.ones((2, 9, 11), bool))
