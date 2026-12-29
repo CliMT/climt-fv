@@ -39,6 +39,15 @@ def test_nan_where_no_column_exists():
         assert np.isfinite(field[:, 0]).all() and np.isnan(field[:, 1:]).all()
 
 
+@pytest.mark.parametrize("dry_mass", [62.1 * (1 - 1e-4), 62.1, 62.1 * (1 + 1e-4)])
+def test_columns_close_to_the_last_one_are_found(dry_mass):
+    """At humidity .9 the last column is over a ground of 302.2 K. Newton's method is slowest there."""
+    config, given = cases.ding_pierrehumbert(dry_mass, humidity=.9, levels=240)
+    air = profile(np.array([301., 302., 303.]), given, config)
+    np.testing.assert_allclose(dry_air(air)[:2], dry_mass, rtol=1e-9)
+    assert np.isnan(air.p[:, 2]).all()
+
+
 def test_grid_converges():
     t_ground = np.array([300., 320.])
     fine = olr(t_ground, params(1e4), Config(960))
@@ -142,6 +151,24 @@ def test_no_peak_before_the_end_is_an_error():
 def test_a_peak_outside_the_bracket_is_an_error(between):
     with pytest.raises(ValueError, match="between"):
         threshold(params(1e4), Config(120), between)
+
+
+def test_steam_has_a_limit_and_no_peak():
+    """The emission rises to its limit, so the search must send the reader there, not to a wider bracket alone."""
+    config, given = cases.ding_pierrehumbert(1e-3, levels=120)
+    with pytest.raises(ValueError, match="(?s)between.*little dry air.*limit.*olr"):
+        threshold(given, config)
+
+
+def test_background_fixed_per_kg_of_air():
+    """Dry air raises the threshold by thinning a background of fixed optical depth. If the background absorbs a fixed
+    share per kg, thick air hides the ground and more of it changes nothing."""
+    config, given = cases.ding_pierrehumbert(levels=240)
+    thicker = given._replace(dry_mass=2 * given.dry_mass)
+    more_of_all = thicker._replace(grey=given.grey._replace(tau_background=2 * given.grey.tau_background))
+    alone = threshold(given, config, (260., 380.)).olr
+    assert abs(threshold(more_of_all, config, (260., 380.)).olr - alone) < .5
+    assert threshold(thicker, config, (260., 380.)).olr - alone > 7.
 
 
 def test_no_column_in_the_bracket_is_an_error():

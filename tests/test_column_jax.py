@@ -61,6 +61,15 @@ def test_gradient_against_real_changes(name):
     assert slope == pytest.approx(changes[.1], rel=.1)
 
 
+def test_gradient_close_to_the_last_column():
+    """At 301.5 K, .7 K below the last column with this dry air, where the slope of Newton's method changes fast."""
+    given = PARAMS._replace(dry_mass=62.1, humidity=np.full(240, .9))
+    _, gradient = _olr_and_gradient(CONFIG)(on_jax(given), 301.5)
+    change = float(olr(301.5, scaled(given, "dry_mass", 1 + 1e-4), CONFIG)
+                   - olr(301.5, scaled(given, "dry_mass", 1 - 1e-4), CONFIG)) / 2e-4
+    assert float(gradient.dry_mass) * 62.1 == pytest.approx(change, rel=1e-3)
+
+
 def test_threshold_gradient():
     top, gradient = threshold_gradient(PARAMS._replace(humidity=1.), CONFIG)
     assert top == threshold(PARAMS, CONFIG)

@@ -20,9 +20,9 @@ import numpy as np
 from climt_fv import dycore, grey
 from climt_fv._xp import namespace, tree_map
 
-_NEWTON_STEPS = 6
+_NEWTON_STEPS = 8      # 3 are enough but for the last 10 K or so below the last column that exists
 _STRATOSPHERE_PASSES = 3
-_STEP = 1e-4            # of ln p_d, for the slope of Newton's method
+_STEP = 1e-4            # of ln p_d, for slopes
 _DRY_AIR = 1e-6         # the largest relative error of the dry air in a result
 _SEARCHES, _TRIED = 5, 21       # of ``threshold``: rounds, and ground temperatures in each
 
@@ -47,7 +47,7 @@ class Params(NamedTuple):
     dry_mass: Any       # dry air, kg/m2, above 0
     humidity: Any       # vapour pressure over that of saturation, in (0, 1]: a number, or one per level from the top
     p_top: Any          # pressure of the top level, Pa; with 1 the emission is within .05 W/m2 of that with .001
-    rounding: Any       # K over which the tropopause is rounded; a sharp one makes gradients useless
+    rounding: Any       # K over which the tropopause is rounded. 0 is refused: a sharp one makes gradients useless
 
 
 class Profile(NamedTuple):
@@ -83,8 +83,8 @@ def threshold(params, config=Config(), between=(260., 360.)):
 
     Searched on 21 temperatures, then on 21 between the neighbours of the highest, five rounds in all, which gives the
     temperature to 1e-5 of the bracket. Only columns that exist count. ``ValueError`` if the emission has no peak in the
-    bracket: it is highest at one of its ends, or still rises where the columns end. Runs on known values, not under
-    ``jit``."""
+    bracket: it is highest at one of its ends, as that of steam, which rises to a limit, or it still rises where the
+    columns end. Runs on known values, not under ``jit``."""
     params = tree_map(np.asarray, params)
     low, high = between
     for _ in range(_SEARCHES):
@@ -94,12 +94,15 @@ def threshold(params, config=Config(), between=(260., 360.)):
         if not exists.any():
             raise ValueError(f"no column with dry_mass = {params.dry_mass:.4g} kg/m2 exists in this description at "
                              f"ground temperatures between {low:.4g} and {high:.4g} K. Lower them, or give more dry "
-                             "air or a higher humidity; for steam take humidity 1 and 1e-3 kg/m2")
+                             "air (at humidity 1 at least 1e-3 kg/m2) or a higher humidity")
         top = int(np.nanargmax(emission))
         found = Threshold(float(tried[top]), float(emission[top]))
         if top in (0, _TRIED - 1):
+            limit = "" if found.t_ground < max(between) else (
+                ". With little dry air the emission may have no peak and only approach a limit, that of steam: that is "
+                "then the threshold, and olr gives it at a high t_ground")
             raise ValueError(f"the emission is highest at an end of between = ({between[0]:.4g}, {between[1]:.4g}): "
-                             f"{found.olr:.2f} W/m2 at {found.t_ground:.2f} K. Widen it on that side")
+                             f"{found.olr:.2f} W/m2 at {found.t_ground:.2f} K. Widen it on that side{limit}")
         low, high = tried[top - 1], tried[top + 1]
     if not (exists[top - 1] and exists[top + 1]):
         raise ValueError(f"the emission still rises at {found.t_ground:.2f} K, where it is {found.olr:.2f} W/m2, and "
@@ -176,10 +179,16 @@ def _column(t_ground, params, config):
 def _dry_pressure(t_ground, params, config, xp):
     """ln of the pressure (Pa) that, with saturation at the ground, gives a column with ``params.dry_mass``.
 
-    Newton's method. JAX differentiates only its last step, taken from a solution and a slope that are held: that is the
-    exact first derivative of the solution, without one through the iterations."""
+    Newton's method in p_d itself, in which the dry air is nearly linear, with p_d changed by a factor of e at most. JAX
+    differentiates only one more step, from a solution and a slope there that are held: that is the exact first
+    derivative of the solution, without one through the iterations."""
     def excess(x, t_ground, params):
+        """ln of the dry air over the one asked for."""
         return xp.log(_air(t_ground, x, params, config, xp)[2] / params.dry_mass)
+
+    def with_slope(x, *held):
+        below, here, above = excess(xp.stack([x - _STEP, x, x + _STEP]), *held)
+        return here, (above - below) / (2 * _STEP)
 
     held = t_ground, params
     if xp is not np:
@@ -187,9 +196,9 @@ def _dry_pressure(t_ground, params, config, xp):
         held = tree_map(lax.stop_gradient, held)
     x = xp.log(held[1].dry_mass * held[1].planet.g0) + 0 * held[0]
     for _ in range(_NEWTON_STEPS):
-        below, here, above = excess(xp.stack([x - _STEP, x, x + _STEP]), *held)
-        slope = (above - below) / (2 * _STEP)
-        x = x - xp.clip(here / slope, -1., 1.)
+        here, slope = with_slope(x, *held)
+        x = x + xp.log(xp.clip(1 + xp.expm1(-here) / slope, np.exp(-1), np.e))
+    _, slope = with_slope(x, *held)
     return x - excess(x, t_ground, params) / slope
 
 
