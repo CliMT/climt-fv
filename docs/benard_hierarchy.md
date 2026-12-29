@@ -619,10 +619,8 @@ the energy over 200 s after the average, with the step dt and with dt/2. A resta
   and another start gives 0.3 and 1.8 %.
 - **Variance of b and q.** The faces, and the limiter above all, also remove or add variance of the scalars. The model does not record it.
 - **Three-dimensional rain between the plates.** The rainy case there is two-dimensional. The box is three-dimensional.
-- **Equilibrium in the box.** The slab and the air cool during the runs. The runs to the equilibrium of Pauluis and Held (2002),
-  `scripts/experiments/benard_equilibrium.py`, are under way ([issue 63](https://github.com/CliMT/climt-fv/issues/63)). In two of them, with
-  rain and 60 days long, the horizontal mean wind grew to about 25 m/s one way at 3 km and 16 m/s the other way at 11 km, and the air went on
-  cooling by about 10 W/m². `BoxConfig(imposed_wind=True)` holds the mean wind, as they do; whether that restores the balance is not known yet.
+- **Equilibrium in the box.** The slab and the air cool during the runs above. Runs of 40 and 60 days to the equilibrium of Pauluis and Held
+  (2002), dry and with rain, are on [a page of their own](pauluis_held.md).
 - **Clouds and entrainment.** The box has no cloud water that stays in the air ([issue 67](https://github.com/CliMT/climt-fv/issues/67)), and
   its cells of 1.3 km say nothing about entrainment ([issue 64](https://github.com/CliMT/climt-fv/issues/64)).
 - **Geometry and rotation.** Both models are flat, periodic and do not rotate.

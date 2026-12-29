@@ -5,6 +5,11 @@ History
 Unreleased
 ----------
 
+* **Documentation** — ``docs/pauluis_held.md`` reports the runs of
+  ``cases.pauluis_held`` to equilibrium: moistening makes most of the entropy, as
+  in the paper; a moist run in two dimensions needs its mean wind held; and at a
+  spacing of 2 km hydrostatic balance hardly changes the heat fluxes or the total
+  entropy production.
 * **Added** — ``BoxConfig(imposed_wind=True)`` holds the horizontal mean wind of
   the compressible Bénard box near a profile, ``BoxParams.mean_wind``, which it
   takes up within ``BoxParams.tau_wind``. The work of that force is in the
