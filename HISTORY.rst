@@ -2,9 +2,13 @@
 History
 =======
 
-Unreleased
-----------
+0.6.0
+-----
 
+* **Added** — ``settle_column`` (it returns a ``Settled``): rain that falls
+  through the layers of a column in one implicit step of any length, with a
+  speed that is a power of the content. What it gains and loses on the way is an
+  argument, a function that returns amounts, so there is no cloud physics in it.
 * **Added** — each tracer can have its own ``Transport`` (issue 120): ``tracers``
   of every configuration takes a tuple with one for each, in the order of
   ``state.tracers``. An anomaly can go without a limiter beside a tag that is
