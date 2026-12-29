@@ -1,5 +1,8 @@
 """Transport operators: method-of-lines tendency (spec §5.7.1) and the 1-D
-FFSL sweep with its two-field update (spec §5.6.2, §5.7.2)."""
+FFSL sweep with its two-field update (spec §5.6.2, §5.7.2). ``Transport``
+says how a model carries a field."""
+
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -16,10 +19,51 @@ from climt_fv.flux import (
 from climt_fv.integrate import ssp_rk3, ws_rk3
 from climt_fv.limiters import apply_limiter
 from climt_fv.positivity import renormalise_outflow
-from climt_fv.reconstruct import edge_pairs
+from climt_fv.reconstruct import SCHEMES, edge_pairs
 
 
 WALLS = ("lower_order", "extrapolate")
+_LIMITERS = (None, "positive", "monotone", "colella_sekora")     # the names of ``limiters.apply_limiter``
+
+
+@dataclass(frozen=True)
+class Transport:
+    """How a model carries a field; its configuration takes one for each. Hashable, so static under ``jit``.
+
+    ``scheme`` is one of ``reconstruct.SCHEMES`` but "weno5js", which needs an eps, and ``limiter`` one of the names of
+    ``limiters.apply_limiter``. With ``positive`` no cell gives away more in a step than it held at the start, so that
+    the field does not fall below 0. A model refuses what it cannot do with a field.
+
+    Ready-made: ``BOUNDED`` for tags, sharp edges, and a tracer beside its complement; ``SMOOTH``, which spares smooth
+    peaks, for entropy and long-lived gases; ``UNLIMITED`` for anomalies, momentum and studies of waves."""
+
+    scheme: str = "upwind3"
+    limiter: str | None = "monotone"
+    positive: bool = field(default=False, kw_only=True)
+
+    def __post_init__(self):
+        if self.scheme == "weno5js":
+            raise ValueError("scheme 'weno5js' needs an eps, which Transport does not hold; use 'weno5z'")
+        for name, names in (("scheme", tuple(s for s in SCHEMES if s != "weno5js")), ("limiter", _LIMITERS)):
+            if getattr(self, name) not in names:
+                raise ValueError(f"{name} must be one of {names}, got {getattr(self, name)!r}")
+        if not isinstance(self.positive, (bool, np.bool_)):
+            raise ValueError(f"positive must be True or False, got {self.positive!r}")
+        object.__setattr__(self, "positive", bool(self.positive))
+
+    def __repr__(self):
+        """The shortest call that makes it."""
+        given = [] if self.scheme == "upwind3" and self.limiter == "monotone" else [repr(self.scheme)]
+        if self.limiter != "monotone":
+            given.append(repr(self.limiter))
+        if self.positive:
+            given.append("positive=True")
+        return f"Transport({', '.join(given)})"
+
+
+BOUNDED = Transport()
+SMOOTH = Transport("upwind3", "colella_sekora")
+UNLIMITED = Transport("upwind3", None)
 
 
 def _check_limiter(limiter, q, grid, *air):
