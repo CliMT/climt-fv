@@ -164,10 +164,9 @@ def saturation_pressure(T, kind, params):
     """Saturation pressure (Pa) at T (K): Clausius-Clapeyron with the latent heat of ``thermo.latent_heat``, or a
     constant one if dilute."""
     planet = params.planet
-    xp = namespace(T, params.e_ref, *planet)
-    slope = 0. if _KINDS[kind].dilute else planet.cp_vap - planet.cp_cond
-    return params.e_ref * xp.exp((planet.latent_ref - slope * planet.t_ref) / planet.r_vap * (1 / planet.t_ref - 1 / T)
-                                 + slope / planet.r_vap * xp.log(T / planet.t_ref))
+    if _KINDS[kind].dilute:
+        planet = planet._replace(cp_cond=planet.cp_vap)
+    return dycore.moist.saturation_pressure(T, params.e_ref, planet)
 
 
 def _gas_ratio(mass, water, kind, params):
