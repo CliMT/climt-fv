@@ -106,14 +106,33 @@ def ppm_monotone(qbar, qL, qR):
     return newL, newR
 
 
-def _cells(q, axis):
-    """``cell(j)`` = q̄[i + j] for the interior cells i of the padded ``q``, |j| ≤ HALO, cell axis last."""
-    q = namespace(q).moveaxis(q, axis, -1)
+def _cells(q, axis, open_cells=None):
+    """``cell(j)`` = q̄[i + j] for the interior cells i of the padded ``q``, |j| ≤ HALO, cell axis last.
+
+    With ``open_cells`` it is the last cell on the way from i to i + j before a closed face, which is what the
+    padding of a bounded axis repeats beyond its walls."""
+    xp = namespace(q)
+    q = xp.moveaxis(q, axis, -1)
     n = q.shape[-1] - 2 * HALO
-    return lambda j: q[..., HALO + j : HALO + j + n]
+
+    def at(j):
+        return q[..., HALO + j : HALO + j + n]
+
+    def cell(j):
+        if open_cells is None or j == 0:
+            return at(j)
+        reach, step = (open_cells.right, 1) if j > 0 else (open_cells.left, -1)
+        if np.all(reach >= abs(j)):
+            return at(j)
+        value = at(0)
+        for k in range(1, abs(j) + 1):
+            value = xp.where(reach >= k, at(step * k), value)
+        return value
+
+    return cell
 
 
-def colella_sekora(q, qL, qR, *, axis=-1):
+def colella_sekora(q, qL, qR, *, axis=-1, open_cells=None):
     """A limiter that leaves smooth peaks alone: Colella & Sekora (2008), after Sekora & Colella (2009).
 
     With D_i = q̄_{i−1} − 2q̄_i + q̄_{i+1} and C = ``COLELLA_SEKORA_C`` (equation
@@ -132,7 +151,9 @@ def colella_sekora(q, qL, qR, *, axis=-1):
     Waves of fewer than about 16 cells still lose some, less than with
     "monotone": the edges of a wave of 8 cells move by up to 0.12 of its
     amplitude, against 0.21, those of 16 cells by 0.002, against 0.05. ``q``
-    is padded by ``HALO`` along ``axis``.
+    is padded by ``HALO`` along ``axis``. The second differences reach two
+    cells from i; with ``open_cells`` (as in ``reconstruct.edge_pairs``) none
+    looks past a closed face, beyond which the last cell is repeated.
 
     What it does not hold, unlike "monotone":
 
@@ -149,7 +170,7 @@ def colella_sekora(q, qL, qR, *, axis=-1):
 
     Gradients under JAX are those on one side of such a jump."""
     xp = namespace(q, qL, qR)
-    cell = _cells(q, axis)
+    cell = _cells(q, axis, open_cells)
     D = {j: cell(j - 1) - 2.0 * cell(j) + cell(j + 1) for j in (-1, 0, 1)}
 
     def smallest(own, *others):
@@ -176,7 +197,7 @@ def colella_sekora(q, qL, qR, *, axis=-1):
     return xp.moveaxis(qbar + newL, -1, axis), xp.moveaxis(qbar + newR, -1, axis)
 
 
-def _apply_each(q, qL, qR, names, axis):
+def _apply_each(q, qL, qR, names, axis, open_cells):
     """``apply_limiter`` with ``names[i]`` on tracer i: one call for the tracers that share a name."""
     if len(names) != q.shape[0] or axis in (0, -q.ndim):
         raise ValueError(f"limiter must have one name for each tracer along the first axis of q: got {len(names)} "
@@ -187,32 +208,36 @@ def _apply_each(q, qL, qR, names, axis):
     for i, name in enumerate(names):
         groups.setdefault(name, []).append(i)
     if len(groups) == 1:
-        return apply_limiter(q, qL, qR, names[0], axis=axis)
+        return apply_limiter(q, qL, qR, names[0], axis=axis, open_cells=open_cells)
     xp = namespace(q, qL, qR)
     indices = [np.array(i) for i in groups.values()]
-    parts = [apply_limiter(q[i], qL[i], qR[i], name, axis=axis) for name, i in zip(groups, indices)]
+    parts = [apply_limiter(q[i], qL[i], qR[i], name, axis=axis, open_cells=open_cells)
+             for name, i in zip(groups, indices)]
     back = np.argsort(np.concatenate(indices))
     return tuple(xp.concatenate(edges)[back] for edges in zip(*parts))
 
 
-def apply_limiter(q, qL, qR, limiter, *, axis=-1):
+def apply_limiter(q, qL, qR, limiter, *, axis=-1, open_cells=None):
     """Apply ``limiter`` ∈ {None, "monotone", "positive", "colella_sekora"} to edge pairs.
 
     ``q`` is padded by ``HALO`` along ``axis``. "monotone" clips the edges to
     the neighbouring means, then applies ``ppm_monotone``; "positive" applies
     ``positive_parabola``; "colella_sekora" applies ``colella_sekora``, which
-    spares smooth peaks.
+    spares smooth peaks. If ``edge_pairs`` was given ``open_cells``, because
+    there are closed faces between the cells, give them here too:
+    "colella_sekora" would look across. The others do not, as the edge at a
+    closed face is the mean of its cell.
 
     A tuple or list has one name for each tracer, in the order of the first
     axis of ``q``, which must not be ``axis``: each tracer gets exactly what
     it would get alone with its own limiter. **Tracers whose sum matters must
     share "monotone" or None;** nothing checks this."""
     if isinstance(limiter, (tuple, list)):
-        return _apply_each(q, qL, qR, tuple(limiter), axis)
+        return _apply_each(q, qL, qR, tuple(limiter), axis, open_cells)
     if limiter is None:
         return qL, qR
     if limiter == "colella_sekora":
-        return colella_sekora(q, qL, qR, axis=axis)
+        return colella_sekora(q, qL, qR, axis=axis, open_cells=open_cells)
     xp = namespace(q, qL, qR)
     qm = xp.moveaxis(q, axis, -1)
     n = qm.shape[-1] - 2 * HALO

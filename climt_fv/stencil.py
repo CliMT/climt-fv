@@ -59,7 +59,7 @@ def check_wet(wet) -> np.ndarray:
     """A read-only bool copy of a mask that is 1 or True where a cell is wet and 0 or False on land."""
     wet = np.asarray(wet)
     if not np.all((wet == 0) | (wet == 1)):
-        raise ValueError("a mask of wet cells must be 0 or 1 everywhere, or False and True; a cell cannot be partly land")
+        raise ValueError("a mask of wet cells must be 0 or 1 everywhere, or False and True; no cell is partly land")
     wet = wet.astype(bool)
     wet.flags.writeable = False
     return wet

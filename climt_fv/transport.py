@@ -89,7 +89,7 @@ def _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls):
     else:
         qp, open_cells = grid.pad(q, axis), grid.open_cells(axis)
     qL, qR = edge_pairs(qp, scheme, axis=axis, open_cells=open_cells, eps=eps, p=p)
-    return apply_limiter(qp, qL, qR, limiter, axis=axis)
+    return apply_limiter(qp, qL, qR, limiter, axis=axis, open_cells=open_cells)
 
 
 def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2, walls="lower_order"):
@@ -100,6 +100,10 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
     ``mol_tendency`` with the same arguments. Where ``mass_flux`` is 0 it is
     the mean of the two edge values, and on the walls of a bounded axis it is
     0. ``q`` is the mixing ratio, not the tracer mass.
+
+    Beside a coast (``CartesianGrid(wet=...)``) the order falls as at a wall
+    with "lower_order", and ``q`` on land does not matter but must be finite.
+    The value on a closed face means nothing: ``mass_flux`` must be 0 there.
 
     ``limiter`` is one name of ``limiters.apply_limiter`` or, if ``q`` has one
     leading axis of tracers besides those of ``grid``, a tuple or list with
@@ -235,7 +239,7 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     def edges(field, lim):
         padded = grid.pad(field, axis)
         qL, qR = edge_pairs(padded, scheme, axis=axis, open_cells=open_cells, eps=eps, p=p)
-        return apply_limiter(padded, qL, qR, lim, axis=axis)
+        return apply_limiter(padded, qL, qR, lim, axis=axis, open_cells=open_cells)
 
     if courant is not None:
         courant = xp.asarray(courant)
