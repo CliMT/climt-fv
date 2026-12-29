@@ -94,7 +94,17 @@ The table's own thresholds confirm the last column: from 3000 to 10⁴ kg/m² th
 
 **A trap.** With a sharp tropopause the gradient agreed with tiny differences to nine digits and was still useless: 41 W/m² per doubling of dry air, where a change of 1 % gives 12. The tropopause jumped from level to level. Rounding the kink over 4 K cured it: 17.9 per unit of ln(dry air), against 18.2 and 18.4 from changes of 1 and 10 %. **Gradients must be tested with changes of 1 and 10 %, not only with tiny ones.**
 
-**A peak is not certain.** With 62.1 kg/m² of dry air at 60 % humidity the emission only rises, to about 236 W/m² (found while planning). Such a column has a limit and no threshold in the sense above.
+**Dry, thin columns end early.** (Corrected on 29 December. An earlier version said that 62.1 kg/m² of dry air at 60 % humidity gives a limit of 236 W/m² and no peak. That was a solver that had not converged: it held up to 52 times the dry air asked for.) The temperature follows the saturated pseudoadiabat, so p is at least e_s, and at humidity h at least 1 − h of the molecules are dry air. Above some ground temperature a column with little dry air therefore does not exist in this description:
+
+| Dry air, kg/m² | Humidity | Exists up to | Highest emission, W/m² |
+|---|---|---|---|
+| 62.1 | 0.9 | 302 K | 213.2 at 282 K, a peak |
+| 62.1 | 0.8 | 291 K | 217.5 at 284 K, a peak |
+| 62.1 | 0.6 | 282 K | 228.3 at 282 K, the end: no threshold found |
+| 1000 | 0.6 | 332 K | 246.0 at 293 K, a peak |
+| 10⁴ | 0.6 | 392 K | 275.8 at 319 K, a peak |
+
+This is a limit of the description and not of nature: steam below saturation can have p below e_s, but then it does not lie on a saturated pseudoadiabat. So column A cannot say what dry regions do in thin, vapour-rich air. That is for the full column and the sphere.
 
 ## 5. What column B is
 

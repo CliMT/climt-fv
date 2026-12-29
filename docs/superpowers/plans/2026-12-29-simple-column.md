@@ -10,6 +10,12 @@
 
 **Spec:** [`docs/superpowers/specs/2026-12-29-runaway-physics-design.md`](../specs/2026-12-29-runaway-physics-design.md), sections 2 to 4 and steps 1 to 3 of section 8. Tracked in CliMT/climt-fv#166. Trial code that gives every number below is in `docs/superpowers/specs/evidence/2026-12-29-runaway-physics/simple_column/`. It shows the formulas; it is not the code to merge.
 
+**Corrected on 29 December, after the builder's review:** columns that cannot exist (Tasks 3 and 4), and the small points here, which hold over the text of the tasks:
+- `tests/test_layers.py` also changes: `grey` in models, `column` in apps, and `climt_fv/column/model.py` as a user of `lax.scan`.
+- The column writes `from climt_fv import dycore` and `dycore.moist`, not `from climt_fv.dycore import moist`.
+- `test_columns_side_by_side` compares to a relative 1e-14, not with `==`: NumPy adds one column in another order than several.
+- The gradient test for `humidity` starts from 0.9, so that changes of 1 and 10 % stay within (0, 1].
+
 **Not in this plan:** the convective adjustment, the wet ground, the column that steps in time, fluxes up and down through layers, and the condensation solver. Each comes with the plan of its first user.
 
 ## Global Constraints
@@ -22,7 +28,7 @@
 
 ## Review Focus
 
-- A column without a peak, such as 62.1 kg/m² of dry air at 60 % humidity, whose emission only rises to a limit: `threshold` raises and says so; it returns no number. (Task 4)
+- A column that cannot exist: at humidity h at least 1 − h of the molecules are dry air, so 62.1 kg/m² at 60 % humidity ends at 282 K. `olr` and `profile` give NaN there and never a number for other dry air than asked; `threshold` raises if the emission still rises where the column ends. (Tasks 3 and 4)
 - `dry_mass` of 0 or below: `ValueError` that names it and suggests a small positive mass for steam. (Task 3)
 - `humidity` with a length other than `levels`, or outside (0, 1]: `ValueError` with both lengths, or the range. (Task 3)
 - Air so thin that the ground's pressure is not above `p_top`: `ValueError` with both pressures, not a column upside down. (Task 3)
@@ -83,10 +89,11 @@
 4. x = humidity · min(e_s/p, 1); q its mass share, then the smallest q from the ground up to each level (`minimum.accumulate`), so that the cold trap sets the vapour above it.
 5. Dry air: ∫(1 − q) dp/g0, plus (1 − q[0]) p[0]/g0 above the top.
 
-p_d solves step 5 = `dry_mass` by Newton's method in ln p_d: 6 steps from `dry_mass · g0`, each at most 1 long, slope by central differences of 1e-4 with the three values computed side by side.
+p_d solves step 5 = `dry_mass` by Newton's method in ln p_d: 6 steps from `dry_mass · g0`, each at most 1 long, slope by central differences of 1e-4 with the three values computed side by side. **Where the dry air then misses `dry_mass` by more than 1e-6 of it, or is not finite, the results are NaN.** Newton's method otherwise returns another column without a word.
 
 - [ ] Write the failing tests. `params(dry)` is `Params(Planet.earth()._replace(g0=9.8), Grey(.1, 1.2, 5.670374e-8), 3533., dry, 1., 1., 4.)`:
   - `test_holds_the_dry_air`: dry = 1e4, 1e3, 62.1, 1, 1e-3; t_ground = 260 to 430 K by 10: the integral over `profile` meets `dry_mass` within 1e-6.
+  - `test_nan_where_no_column_exists`: 62.1 kg/m² at 60 % humidity: finite and holding its dry air at 280 K, NaN at 285, 300 and 360 K, from `olr` and from every field of `profile`. Without this rule the 360 K column holds 52 times the dry air.
   - `test_grid_converges`: at 300 and 320 K, dry 1e4: 240 levels are within .01 W/m² of 960 (measured .008); at 120 levels within .06.
   - `test_steam_reaches_its_limit`: dry = .1, 330 to 430 K: rises, and changes by less than .5 W/m².
   - `test_cold_trap_and_stratosphere`: q never falls downwards; T at the top is within 1 K of (OLR / 2σ)^¼.
@@ -100,12 +107,13 @@ p_d solves step 5 = `dry_mass` by Newton's method in ln p_d: 6 steps from `dry_m
 **Files:** Modify `climt_fv/column/model.py`; Create `climt_fv/column/cases.py`; Test `tests/test_column.py`, `tests/test_column_gates.py`
 
 **Interfaces (produces):**
-- `Threshold(t_ground, olr)`; `threshold(params, config=Config(), between=(260., 360.))`: 21 temperatures in the bracket, then again between the neighbours of the highest, five rounds in all. If the highest is at an end of the bracket in any round: `ValueError` with the bracket, the emission at that end, and that the emission may rise to a limit without a peak. Runs on known values, not under `jit`.
+- `Threshold(t_ground, olr)`; `threshold(params, config=Config(), between=(260., 360.))`: 21 temperatures in the bracket, then again between the neighbours of the highest, five rounds in all. It looks only at temperatures where the column exists (`olr` is not NaN). `ValueError`, with the temperature and the emission there, if the highest is the last one at which the column exists (the message says that no such column exists above it), if it is at an end of `between`, or if no column in the bracket exists (the message suggests 1e-3 kg/m² for steam). Runs on known values, not under `jit`.
 - `cases.ding_pierrehumbert(dry_mass=1e4, humidity=1., levels=480) -> (config, params)`: κ .1 m²/kg, background 1.2, g0 9.8, `p_top` 1 Pa, `rounding` 4 K; water with `t_ref` 273.16 K, `latent_ref` 2.5e6 J/kg, `e_ref` 611.66 Pa. The docstring names the paper, and says that the water constants and the rounding are ours.
 
 - [ ] Write the failing tests:
   - `test_threshold_is_the_highest`: `olr` 3 K to either side is lower than `threshold(...).olr`.
-  - `test_no_peak_is_an_error`: `ding_pierrehumbert(62.1, humidity=.6)` raises; the message contains "limit".
+  - `test_peak_below_the_end_of_the_column`: `ding_pierrehumbert(62.1, humidity=.9)` gives 213.15 W/m² within .3 at 282 ± 2 K, though the column ends at 302 K.
+  - `test_no_peak_before_the_end_is_an_error`: `ding_pierrehumbert(62.1, humidity=.6)` raises; the message contains "exists".
   - `test_threshold_grows_with_dry_air_and_dryness`: 62.1, 1e3, 3e3, 1e4 kg/m² give 209.4, 228.6, 241.5, 256.5 W/m² within .3; 1e4 at 60 % humidity gives 275.8 within .3.
   - Gate (markers `slow`, `gate`), with the paper's values as bars: peak 258 ± 3 W/m² at 320 ± 3 K; 210 ± 3 W/m² at 420 K; the steady state at 279.89 K with 62.1 kg/m² emits 208.5 ± 1.5 W/m² (measured 256.5 at 318.2; 211.5; 209.4).
 - [ ] Run, expect failures; write the code; run again, expect a pass.
