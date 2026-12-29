@@ -1,7 +1,11 @@
 # Physics for steady states near the runaway greenhouse: design
 
-**Status: approved by Joy on 29 December 2026, with the three recommendations of section 9; nothing is built yet.** The equations were tried in throwaway code, which is in
+**Status: approved by Joy on 29 December 2026, with the three recommendations of section 9.** The equations were tried in throwaway code, which is in
 [`evidence/2026-12-29-runaway-physics/`](evidence/2026-12-29-runaway-physics/) with its output.
+
+**Moved on 29 December.** Radiation, convection and the columns are physics, not numerics. They live in climt-research, folder `runaway-greenhouse`, and use climt-fv as a library. climt-fv keeps the sphere and its sources. So the paths in climt-fv that this design names for them (`dycore/moist.py`, `grey.py`, `column/`) no longer hold; the equations, tests and order of the steps do. The simple column is built there (branch `study/runaway-greenhouse`). Issue 166 has the state of the work.
+
+**Added after the review of the simple column.** Dry air raises the threshold only because the optical depth of the background is held fixed. With a fixed absorption per kg of air the threshold does not depend on the dry air once the ground is hidden. The sphere runs must choose which one they hold (issue 166).
 
 ## 1. Why, and what for
 

@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Done, then moved, on 29 December:** built on `feature/simple-column` (not merged, kept as a record), then moved to climt-research, folder `runaway-greenhouse`. Do not carry out this plan in climt-fv.
+
 **Goal:** Give the emission to space of a saturated column at any ground temperature, the runaway threshold, and the threshold's gradient with respect to every parameter.
 
 **Architecture:** Moist thermodynamics joins `climt_fv.dycore`, where the Bénard box and the column both reach it. Grey emission is a small module below the apps. The column is a new app, `climt_fv.column`: it climbs the pseudoadiabat from the ground, sets a grey stratosphere, finds the dry pressure that holds the given mass of dry air, and adds up the emission.
