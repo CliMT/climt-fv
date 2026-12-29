@@ -11,11 +11,13 @@ from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport, benard
 from climt_fv._transport_options import Allowed, OldName, settle
 from climt_fv.dycore import DycoreConfig, tendency
 from climt_fv.dycore import sphere as hydrostatic
+from climt_fv.dycore.cases import slice as slice_cases
 from climt_fv.dycore.cases import sphere as sphere_cases
 from climt_fv.dycore.energy import slopes
 from climt_fv.dycore.motion import motion_and_parts
 from climt_fv.planet import Planet
 from climt_fv.shallow_water import SWParams
+from climt_fv.shallow_water import cases as shallow_cases
 from climt_fv.shallow_water import sphere as shallow_sphere
 from tests import benard_tracer_helpers, dycore_sphere_helpers, sphere_helpers, tracer_promises
 from tests.benard_helpers import random_state
@@ -344,3 +346,29 @@ def test_the_strictest_scheme_in_use_sets_the_step_of_the_sphere():
     assert longest(state, water=strict) == longest(state, entropy=strict) < longest(state)
     assert longest(dry, water=strict) == longest(dry) == longest(dry, tracers=strict)
     assert longest(dry._replace(tracers=state.mass[None]), tracers=strict) == longest(dry, entropy=strict)
+
+
+# ------------------------------------------------------------------ the library itself
+
+A_CLOUD = benard.physics.Cloud(lambda air, planet, params: air, lambda air, params: None)
+CASES = {
+    "rolls": lambda: benard.cases.rolls(2e3, levels=4),
+    "box": lambda: benard.cases.box(1e4, cells=4),
+    "rainy": lambda: benard.cases.rainy(1e4, .1, levels=4),
+    "compressible_box": lambda: benard.cases.compressible_box(cells=(6, 1, 8)),
+    "thin_layer": lambda: benard.cases.thin_layer(2e3, cells=4),
+    "pauluis_held": lambda: benard.cases.pauluis_held("full", columns=4, levels=10),
+    "moist_bubble": lambda: benard.cases.moist_bubble(A_CLOUD, cells=(6, 1, 8)),
+    "wave": lambda: slice_cases.wave(4), "hill": lambda: slice_cases.hill(4),
+    "density_current": lambda: slice_cases.density_current(800.), "bubble": lambda: slice_cases.bubble(1e3),
+    **{f"sphere {case.__name__}": functools.partial(case, 8, 6, columns=8) for case in (
+        sphere_cases.baroclinic_wave, sphere_cases.held_suarez, sphere_cases.mountain, sphere_cases.tropical_cyclone)},
+    **{f"shallow {case.__name__}": functools.partial(case, 8) for case in (
+        shallow_cases.steady_flow, shallow_cases.mountain, shallow_cases.rossby_haurwitz, shallow_cases.jet,
+        shallow_cases.noise)}}
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("case", CASES)
+def test_the_library_uses_no_old_names(case):
+    CASES[case]()

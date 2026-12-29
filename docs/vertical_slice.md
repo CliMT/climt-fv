@@ -382,7 +382,7 @@ the two cases where the choice matters:
 
 - **`colella_sekora` can jump:** rounding tips a switch in it, so the two halves of the current differ from the first minutes on, by 10⁻⁵ to 2×10⁻³ K at the end and not the same on every machine. With `monotone` or no limiter they agree to 10⁻¹² K.
 
-So `("colella_sekora", "monotone")` has been the default of `DycoreConfig.limiter` since these runs. The other results on this page are without a limiter.
+So `colella_sekora` for entropy and `monotone` for water have been the defaults of `DycoreConfig` since these runs. The other results on this page are without a limiter.
 
 *Does not show:* anything on rain, on three dimensions or on the sphere, or the time a limiter costs, because other programs shared the machine. The 50 m front was run without a limiter, so it is not an independent reference.
 

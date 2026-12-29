@@ -18,7 +18,7 @@ from climt_fv.benard import box, cases
 from tests.benard_helpers import on_jax
 
 pytest.importorskip("jax")
-pytestmark = pytest.mark.jax
+pytestmark = [pytest.mark.jax, pytest.mark.filterwarnings("error:.*will go after one release")]    # no old names
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "experiments" / "benard_equilibrium.py"

@@ -140,13 +140,14 @@ A state can carry any number of tracers that the air takes along and that do not
 ```python
 from dataclasses import replace
 
+from climt_fv import BOUNDED
 from climt_fv.dycore import per_dry_air
 
 config, planet, column, state = cases.bubble(500., humidity=.008)
 low = np.zeros(config.shape)
 low[-2:] = 1.                                               # a tag for the air of the two lowest layers
 state = state._replace(tracers=np.stack([state.mass * low, state.mass * (1 - low)]))
-tagged = replace(config, tracer_positive=True)              # nothing below 0; tracer_limiter="monotone" is the default
+tagged = replace(config, tracers=replace(BOUNDED, positive=True))   # nothing below 0; the default is BOUNDED
 dt = 120. / np.ceil(120. / max_stable_dt(state, tagged, planet))
 end = run(state, tagged, planet, column, dt, round(120. / dt)).state
 before, after = totals(state, tagged, planet, column), totals(end, tagged, planet, column)
@@ -155,28 +156,28 @@ print(f"tagged air: {before.tracers[0]:.6f} kg/m2 before, {after.tracers[0]:.6f}
 assert abs(after.tracers[0] / before.tracers[0] - 1) < 1e-12 and end.tracers.min() >= 0
 ```
 
-**How they move.** At the end of each stage of a step, once, with the mass that this stage moved across the faces (the mean over its sub-steps, if there are any) times the mixing ratio there, by `scalar_scheme`. If the ratio is 1 everywhere this is the equation of the mass,
+**How they move.** At the end of each stage of a step, once, with the mass that this stage moved across the faces (the mean over its sub-steps, if there are any) times the mixing ratio there, by the scheme of `config.tracers`. If the ratio is 1 everywhere this is the equation of the mass,
 so a uniform tracer stays uniform to round-off. The total of each tracer is kept, and the air is the same with and without them (`tests/test_dycore_tracers.py`).
 
 **The mixing ratio is per total mass,** water included, because that is what the fluxes move. Rain and evaporation change it a little, not the amount. `per_dry_air(state)` gives the ratio that rain leaves alone.
 
 **Sources.** `Sources.tracers` holds what arrives, in amount per area and second: an array of the tracers' shape, or a tuple with one entry per tracer, each a scalar or of shape (nz, ny, nx). `()`, the default, means that nothing arrives, however many tracers there are, so a process that knows nothing of tracers needs no change.
 
-**Two options act on all tracers of a run.** *Measured* from random fields of 0 and 1, the roughest there are ([the design](superpowers/specs/2026-12-26-tracers-design.md), with sub-steps):
+**The limiter and `positive` of `config.tracers` act on all tracers of a run.** *Measured* from random fields of 0 and 1, the roughest there are ([the design](superpowers/specs/2026-12-26-tracers-design.md), with sub-steps):
 
-| `tracer_limiter` | `tracer_positive` | sharp edges | a tag + the rest = 1 | a tag = the sum of its parts |
+| `limiter` | `positive` | sharp edges | a tag + the rest = 1 | a tag = the sum of its parts |
 |---|---|---|---|---|
 | "monotone" (default) | False (default) | false extremes of about 0.002; next to the lid and the ground up to 0.12 | to round-off | no: off by 0.12 |
 | None | False | false extremes of 0.5 | to round-off | to round-off |
 | "monotone" | True | the same, nothing below 0 | off by up to 0.12 next to the lid and the ground | no: off by 0.12 |
 | None | True | nothing below 0, 0.5 above 1 | no: off by 0.5 | no: off by 0.24 |
 
-- **If you add up more than two tags,** as in a budget of entrainment, take `tracer_limiter=None` without `tracer_positive` and accept the false extremes.
-- **`tracer_positive`** scales the flows out of a cell down where together they would take more than the cell held at the start of the step. `run` then refuses a tracer that starts below 0. Sources are never cut: a sink that takes more than there was makes the tracer negative,
+- **If you add up more than two tags,** as in a budget of entrainment, take `tracers=UNLIMITED` and accept the false extremes.
+- **`positive=True`** scales the flows out of a cell down where together they would take more than the cell held at the start of the step. `run` then refuses a tracer that starts below 0. Sources are never cut: a sink that takes more than there was makes the tracer negative,
   and one that takes exactly all of it leaves 0 to round-off, never less. A cell that loses more than its whole mass in a step is cut even if the tracer is uniform. `tendency` has no step, so its rates are not cut.
 - **With "monotone" the layers next to the lid and the ground keep their slope only where the profile goes on beside them.** Nothing beyond them tells the limiter whether such a layer is an extreme. In a smooth profile the slope stays whole; where the profile turns or is flat it is 0.
   So a tracer can leave its range there beside a sharp edge, by up to 0.12 of it from random fields of 0 and 1, and by about 0.002 two or more layers inside. The error of the lowest layer in a smooth overturning flow on 20 layers was 0.088, against 0.077 with the whole slope, 0.110 with none and 0.061 without a limiter.
-  Check that a result about air from the ground does not change with thinner lowest layers or with `tracer_limiter=None`.
+  Check that a result about air from the ground does not change with thinner lowest layers or with `tracers=UNLIMITED`.
 
 **Many tracers cost little to compile.** *Measured* under JAX for one step with 4 sub-steps (one run each, on a busy laptop): 2.5 s without tracers, 2.6 s with 1 and 3.7 s with 50.
 
@@ -256,15 +257,41 @@ print(f"momentum of the air changes by {of_the_air:.6f} N/m2; pressure on the sl
 assert abs(of_the_air - on_the_ground) < 1e-10
 ```
 
+**How each field is carried** is a `climt_fv.Transport(scheme, limiter, positive=False)`, one for each field of the configuration. `scheme` is the reconstruction on the faces, `limiter` what
+keeps it from making new extremes, and `positive=True` cuts the flows out of a cell so that nothing falls below 0. Three are ready-made: `BOUNDED` ("upwind3", "monotone"), `SMOOTH` ("upwind3", "colella_sekora") and `UNLIMITED` ("upwind3", None).
+
+```python
+from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport
+from climt_fv.dycore import DycoreConfig
+
+config = DycoreConfig((10, 8, 8), 1e3, momentum=Transport("upwind5", None), tracers=replace(BOUNDED, positive=True))
+assert (config.entropy, config.water) == (SMOOTH, BOUNDED)          # what is not given keeps its default
+```
+
+| configuration | fields and their defaults | `positive=True` for |
+|---|---|---|
+| `dycore.DycoreConfig` | `entropy=SMOOTH`, `water=BOUNDED`, `momentum=UNLIMITED`, `tracers=BOUNDED` | tracers |
+| `dycore.sphere.SphereConfig` | `entropy=UNLIMITED`, `water=replace(BOUNDED, positive=True)`, `tracers=BOUNDED` | water, tracers |
+| `benard.BoussinesqConfig` | `b=UNLIMITED`, `q=UNLIMITED`, `momentum=UNLIMITED`, `tracers=BOUNDED` | tracers |
+| `shallow_water.SWParams`, `shallow_water.sphere.SphereConfig` | `tracers=BOUNDED` | tracers |
+
+A configuration refuses what its model cannot do, such as a limiter for momentum. The names of before can still be given for one release, with a warning that says what to write; they can no longer be read, and cannot be mixed with only some of the new ones:
+
+| old name | what it changes |
+|---|---|
+| `scalar_scheme` | the scheme of every field but momentum |
+| `momentum_scheme` | the scheme of `momentum` |
+| `limiter`, one or a pair | the limiter of `entropy` and of `water`; on the sphere, one for the waters also sets `water.positive` and None clears it. Between plates that of `b` and `q`, where "positive" is for `q` alone |
+| `tracer_limiter`, `tracer_positive` | `tracers.limiter`, `tracers.positive` |
+
 **w momentum of arriving mass.** Rain and vapour from the ground carry no w of their own: mass that arrives takes the w it finds. So w momentum is not conserved, and the
 difference in kinetic energy goes to heat, of either sign.
 
-**Water** can become slightly negative. `limiter="monotone"`, which acts on entropy and water, prevents this. Inside the column it also keeps water below its largest value, **but not in the layers next to the
+**Water** can become slightly negative without a limiter. `water=BOUNDED`, the default, prevents this. Inside the column it also keeps water below its largest value, **but not in the layers next to the
 lid and the ground**: the values beyond the ends are extrapolated linearly, so the limiter does not see a minimum or maximum there as one. Any limiter for water therefore also shrinks the parabola of the two end layers until it is nowhere
 negative. *Measured* with 10 layers in an overturning wind, 40 steps: a dry top or lowest layer beside air with a vapour mass fraction of 0.01 stays at 0 or above (without a limiter it falls to −6.6×10⁻⁴ and −7.3×10⁻⁴); a top layer with 0.01 above dry air
 rises 6.7×10⁻⁴ above that, a lowest layer 7.5×10⁻⁴; a step in the middle of the column stays within its bounds to round-off.
-`limiter=("colella_sekora", "monotone")` gives entropy and water a limiter each, in this order. `colella_sekora` spares smooth peaks, which suits entropy; it lets a tracer become
-slightly negative, so water keeps `monotone`. This pair is the default; `limiter=None` turns both off. [The page on the slice](vertical_slice.md), section 4, shows what it changes.
+Entropy has `SMOOTH`: its limiter `colella_sekora` spares smooth peaks, which suits entropy; it lets water become slightly negative, so water keeps `monotone`. `entropy=UNLIMITED, water=UNLIMITED` turns both off. [The page on the slice](vertical_slice.md), section 4, shows what it changes.
 
 ## How long a step may be
 
@@ -337,7 +364,7 @@ With 10 and 20 layers the errors of the split step are at most 3 % above those o
 
 The sources of a process are held over the whole step, so a longer step makes their error larger too. A process that acts faster than the step needs a shorter one.
 
-**Water.** With `limiter="monotone"` water stays at 0 or above with the sub-steps too, in the one case tried: a dry layer next to the lid or the ground beside vapour of 0.01, in an overturning wind, 40 steps at the longest step. Without a limiter it falls to −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground. The limiter
+**Water.** With the limiter `monotone` water stays at 0 or above with the sub-steps too, in the one case tried: a dry layer next to the lid or the ground beside vapour of 0.01, in an overturning wind, 40 steps at the longest step. Without a limiter it falls to −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground. The limiter
 acts on the face values, and the sub-steps then change the fluxes, so this is a measurement and not a guarantee.
 
 How the sub-steps work, and what was measured before they were built, is in [the page on the sub-steps](acoustic_substeps.md).

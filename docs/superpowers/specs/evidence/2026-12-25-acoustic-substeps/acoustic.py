@@ -61,9 +61,8 @@ def frozen(s, config, planet, column, mass_source=0.):
     p, T = pressure_temperature(s.mass, s.entropy, s.water, depth, planet)
     slope = slopes(s, config, planet, column)
     fluxes, _ = M._mass_fluxes(s, mass_source + 0 * s.mass, config.geometry, column)
-    for_entropy, for_water = config.limiters
-    carried = [M._transport(s.entropy, s.mass, fluxes, config, for_entropy, depth)]
-    carried += [M._transport(q, s.mass, fluxes, config, for_water, positive_ends=for_water is not None)
+    carried = [M._transport(s.entropy, s.mass, fluxes, config, config.entropy, depth)]
+    carried += [M._transport(q, s.mass, fluxes, config, config.water, positive_ends=config.water.limiter is not None)
                 for q in s.water]
     lift = slope.z[:-1] / interface_mass(s.mass)
     along, between = M._workless_force(s, slope, carried, config)
