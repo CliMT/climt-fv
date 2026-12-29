@@ -348,6 +348,31 @@ def test_the_strictest_scheme_in_use_sets_the_step_of_the_sphere():
     assert longest(dry._replace(tracers=state.mass[None]), tracers=strict) == longest(dry, entropy=strict)
 
 
+# ------------------------------------------------------------------ a choice for each tracer
+
+CONFIGS = {"box": functools.partial(DycoreConfig, (6, 5, 6), 2e3), "between plates":
+           functools.partial(benard.BoussinesqConfig, (6, 4, 6)), "hydrostatic sphere":
+           functools.partial(hydrostatic.SphereConfig, 4, 8), **LAYERS}
+
+
+@pytest.mark.parametrize("make", CONFIGS.values(), ids=CONFIGS)
+def test_tracers_can_have_a_choice_each(make):
+    config = make(tracers=[SMOOTH, UNLIMITED])
+    assert config.tracers == (SMOOTH, UNLIMITED) and hash(config) == hash(make(tracers=(SMOOTH, UNLIMITED)))
+    with pytest.warns(DeprecationWarning):
+        assert replace(config, tracer_positive=True).tracers == tuple(
+            replace(how, positive=True) for how in config.tracers)
+    with pytest.raises(ValueError, match=r"tracers\[1\] must be a climt_fv.transport.Transport, got 'upwind3'"):
+        make(tracers=(SMOOTH, "upwind3"))
+
+
+def test_only_tracers_can_have_a_choice_each():
+    with pytest.raises(ValueError, match=r"tracers\[1\]=.*the limiter 'positive' is not for tracers\[1\]"):
+        DycoreConfig((6, 5, 6), 2e3, tracers=(SMOOTH, Transport("upwind3", "positive")))
+    with pytest.raises(ValueError, match="water must be a climt_fv.transport.Transport, got \\("):
+        DycoreConfig((6, 5, 6), 2e3, water=(BOUNDED, BOUNDED))
+
+
 # ------------------------------------------------------------------ the library itself
 
 A_CLOUD = benard.physics.Cloud(lambda air, planet, params: air, lambda air, params: None)

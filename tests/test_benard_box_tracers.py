@@ -11,7 +11,7 @@ from tests import tracer_promises as promise
 from tests.benard_box_helpers import KINDS, PARAMS, start
 from tests.test_benard_cloudy import STRONG, cloudy
 
-ANY = (promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative)
+ANY = (promise.conserved, promise.air_unchanged, promise.alone, promise.each_as_alone, promise.never_negative)
 # only of air whose mass nothing but the wind changes: rain and vapour with weight come and go without tracer
 WEIGHTLESS = (promise.uniform, promise.limited)
 
@@ -43,7 +43,7 @@ def model(kind="full", entropy=False, wrap=lambda f: f, **options):
     dt = box.max_stable_dt(state, config, PARAMS, column, safety=.6)
 
     def one(state, limiter, positive):
-        chosen = with_dycore(config, tracer_limiter=limiter, tracer_positive=positive)
+        chosen = with_dycore(config, tracers=promise.carried(limiter, positive))
         return apart(box.step(whole(state), chosen, PARAMS, column, dt))
 
     return promise.Model(apart(state), lambda s: s.box.air.mass, 1., wrap(one), tapered_ends=True)

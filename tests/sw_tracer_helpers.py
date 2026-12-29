@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 
 from climt_fv.shallow_water import SWParams, SWState, geometry, max_stable_dt, step
-from tests.tracer_promises import Model
+from tests.tracer_promises import Model, carried
 
 # the cells are not square, or a mistake of dx for dy would go unseen
 PARAMS = SWParams(nx=20, ny=16, Lx=2e5, Ly=2.4e5, nonlinear=True, A=200., tau0=0., wind="none")
@@ -23,7 +23,7 @@ def model(p=PARAMS, step=step, wrap=lambda f: f):
     dt = max_stable_dt(p, safety=.7)
 
     def one(state, limiter, positive):
-        q = replace(p, tracers=replace(p.tracers, limiter=limiter, positive=positive))
+        q = replace(p, tracers=carried(limiter, positive))
         return step(state, q, dt)[0]
 
     return Model(rough(p), lambda s: s.h, 1., wrap(one))

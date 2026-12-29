@@ -33,9 +33,15 @@ def test_numpy_is_jax(name):
 
 
 @pytest.mark.parametrize("name", MODELS)
-@pytest.mark.parametrize("check", (promise.air_unchanged, promise.alone), ids=lambda check: check.__name__)
+@pytest.mark.parametrize("check", (promise.air_unchanged, promise.alone, promise.each_as_alone),
+                         ids=lambda check: check.__name__)
 def test_promise(check, name):
     check(promise.in_jax(compiled(name)[0]))
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_many_tracers_of_two_kinds_are_two_programs(name):
+    promise.compiles_once_per_choice(MODELS[name]()[0])
 
 
 @pytest.mark.parametrize("name", MODELS)
@@ -49,11 +55,11 @@ def test_a_compiled_run(name):
     model, run = compiled(name)
     model = promise.in_jax(model)
     start = promise.with_tracers(model, promise.ratios(model))
-    end = run(start, 2).state
+    end = run(start).state
     np.testing.assert_allclose((end.tracers * model.area).sum(axis=tuple(range(1, end.tracers.ndim))),
                                (start.tracers * model.area).sum(axis=tuple(range(1, end.tracers.ndim))), rtol=1e-12)
     for nothing in ((), jax.numpy.zeros(0)):
-        assert run(model.state._replace(tracers=nothing), 2).state.tracers == ()
+        assert run(model.state._replace(tracers=nothing)).state.tracers == ()
     promise.bad_value(model, run)
 
 

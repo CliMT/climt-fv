@@ -9,8 +9,8 @@ jax.config.update("jax_enable_x64", True)
 from tests import tracer_promises as promise  # noqa: E402
 from tests.tracer_toy import step, toy  # noqa: E402
 
-ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative,
-       promise.limited)
+ALL = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone,
+       promise.each_as_alone, promise.never_negative, promise.limited)
 COMPILED = jax.jit(step, static_argnums=(1, 2))
 
 

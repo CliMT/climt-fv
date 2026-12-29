@@ -17,8 +17,8 @@ from tests import tracer_promises as promise
 from tests.sphere_tracer_models import MODELS, hydrostatic_model, shallow_model
 
 PLANET = dycore_sphere_helpers.PLANET
-CHECKS = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone, promise.never_negative,
-          promise.limited)
+CHECKS = (promise.uniform, promise.conserved, promise.air_unchanged, promise.alone,
+          promise.each_as_alone, promise.never_negative, promise.limited)
 
 
 @pytest.mark.parametrize("name", MODELS)
@@ -31,6 +31,11 @@ def test_promise(check, name):
 def test_a_bad_value_stops_the_run(name):
     model, run = MODELS[name]()
     promise.bad_value(model, run)
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_a_tracer_is_checked_by_its_own_choice(name):
+    promise.checked_by_its_own(*MODELS[name]())
 
 
 @pytest.mark.parametrize("name", MODELS)

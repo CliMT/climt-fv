@@ -199,9 +199,12 @@ def _diffusion(c, grid, *plates):
 
 def _tracer_fluxes(state, cells, config, kappa):
     """The fluxes of the tracers along z, y and x, by the wind and by diffusion; ``()`` if there are none."""
+    tracers.choices(config.tracers, len(state.tracers))     # for its message
     if tracers.none(state.tracers):
         return ()
-    carried = _advective_fluxes(state.tracers, (state.w, state.v, state.u), cells, config.tracers)[0]
+    winds = state.w, state.v, state.u
+    carried = tracers.by_choice(lambda how, c: tuple(_advective_fluxes(c, winds, cells, how)[0]),
+                                config.tracers, state.tracers)
     return tuple(a + kappa * d for a, d in zip(carried, _downgradient(state.tracers, cells)))
 
 
@@ -256,7 +259,7 @@ def tendency(state, config, params):
     "upwind1". Compare with linear theory on faces of that kind, or on centred ones without a limiter.
 
     Nothing keeps q from falling below 0: a limiter bounds its face values only. The rates of the tracers are those
-    without ``config.tracers.positive``, which needs the length of a step.
+    without the cut of ``positive=True`` in ``config.tracers``, which needs the length of a step.
 
     Without ``config.moist``, q stays as it is, and rain and the vapour fluxes are 0."""
     return _tendency(state, config, params)[0]
@@ -331,11 +334,15 @@ def step(state, config, params, dt):
 
     The means of b and q change by exactly the plate fluxes and the rain that the ledger gains, and the wind stays free
     of divergence. The energies change by what the ledger gains plus an error of the time step, which ``budget``
-    reports. The means of the tracers stay. With ``config.tracers.positive`` what a cell loses over the step is cut to
-    what it held, so that no tracer falls below 0 (Skamarock 2006)."""
+    reports. The means of the tracers stay. What a cell loses over the step of a tracer whose
+    ``Transport`` has ``positive=True`` is cut to what it held, so that the tracer does not fall below 0 (Skamarock
+    2006)."""
     new, fluxes = ws_rk3(state, lambda stage: _tendency(stage, config, params), dt)
-    if config.tracers.positive and fluxes:
-        new = new._replace(tracers=_cut(state.tracers, fluxes, _cells(config), dt))
+    if fluxes:
+        def cut(how, end, start, *fluxes):
+            return _cut(start, fluxes, _cells(config), dt) if how.positive else end
+
+        new = new._replace(tracers=tracers.by_choice(cut, config.tracers, new.tracers, state.tracers, *fluxes))
     return new
 
 
@@ -365,7 +372,7 @@ def _step_limits(config, params, speed=1.0):
     # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
     inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
     xp = namespace(speed, *params)
-    used = [config.b, config.momentum, config.tracers] + [config.q] * bool(config.moist)
+    used = [config.b, config.momentum, *tracers.kinds(config.tracers)] + [config.q] * bool(config.moist)
     courant = min(_SHORTER.get(how.scheme, _COURANT_LIMIT) for how in used)
     limits = {"advection": courant / (speed * sum(inverse))}
     # The second difference decays a mode at up to 4 times the diffusivity times the sum of 1/spacing².
@@ -468,7 +475,7 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
                          f"{_number(limit)}, got dt = {_number(dt)}{exceeded}; use max_stable_dt(config, params) = "
                          f"{_number(max_stable_dt(config, params))}")
     state = state._replace(
-        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracers.positive))
+        tracers=tracers.prepared(state.tracers, config.shape, positive=tracers.positive(config.tracers)))
     return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=params, static=(config,),
                       save_every=save_every, check_every=check_every)
 
