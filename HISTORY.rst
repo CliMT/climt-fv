@@ -10,8 +10,10 @@ Unreleased
   periodic_y, wet=mask)`` take a mask that is True where a cell is wet. Faces
   beside land are closed: the stencils of the transport stop there as at a wall,
   and the C-grid operators take nothing from land. The slip condition of
-  ``corner_vorticity`` and ``laplacian_vector`` holds at coasts too. Without a
-  mask nothing changes. ``LatLonGrid`` does not take one yet.
+  ``corner_vorticity`` and ``laplacian_vector`` holds at coasts too. A layer may
+  have no thickness on land. ``walls="extrapolate"`` is refused on a bounded axis
+  of a grid with coasts. ``stencil.check_wet`` and ``stencil.open_faces`` turn a
+  mask into open faces. Without a mask nothing changes. ``LatLonGrid`` does not take one yet.
 * **Added** — ``cgrid.close_faces``, which sets what stands on closed faces to 0,
   such as a stress, and ``cgrid.to_corners``, the mean of the wet cells around a
   corner.

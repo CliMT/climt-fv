@@ -16,8 +16,9 @@ class CartesianGrid:
     ``shape``, ``spacing`` and ``periodic`` describe those dimensions in order.
 
     ``wet``, an array of ``shape``, is True (or 1) for wet cells and False (or 0) for land. A face beside land is
-    closed, as a wall is: the stencils of the transport operators stop there. The fluxes through closed faces are the
-    caller's to set to 0 (``cgrid.close_faces``). What a field holds on land does not matter, but it must be finite.
+    closed, as a wall is: the stencils of the transport operators stop there, and ``courant`` is 0. Mass fluxes
+    through closed faces are the caller's to set to 0 (``cgrid.close_faces``). What a field holds on land does not
+    matter, but it must be finite; a mass may be 0 there.
     The mask is copied, and never traced by JAX. Without it all cells are wet.
     """
 
@@ -81,6 +82,8 @@ class CartesianGrid:
         w = xp.asarray(velocity) / self.spacing[i]  # cells per unit time
         # Leading batch dimensions of ``velocity`` are kept.
         w = xp.broadcast_to(w, np.broadcast_shapes(w.shape, fshape))
+        if self.wet is not None:  # a face without wind is its own departure point, so its number is exactly 0
+            w = xp.where(open_faces(self.wet, axis, periodic=self.periodic[i]), w, 0.0)
         return midpoint_courant(w, dt, axis=axis, periodic=self.periodic[i])
 
     def mass_from_dp(self, dp):

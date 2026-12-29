@@ -11,7 +11,7 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv.cgrid import CGridMetrics, laplacian_vector, to_corners  # noqa: E402
 from climt_fv.grids import CartesianGrid  # noqa: E402
-from climt_fv.transport import face_value  # noqa: E402
+from climt_fv.transport import face_value, ffsl_sweep, mol_tendency  # noqa: E402
 from tests.coast_helpers import TOPOLOGIES, random_coast, random_fields  # noqa: E402
 from tests.test_coasts import DX, DY, LIMITERS, WALLS, _operators  # noqa: E402
 
@@ -75,3 +75,17 @@ def test_gradients_of_the_transport_are_finite_and_vanish_on_land(coast, limiter
 
     g = np.asarray(jax.grad(loss)(jnp.asarray(f["h"])))
     assert np.all(np.isfinite(g)) and np.all(g[:, ~m.wet] == 0.0) and np.any(g != 0.0)
+
+
+def test_gradients_are_finite_where_land_has_no_thickness(coast):
+    m, grid, f = coast
+    mass = np.where(m.wet, 1.0 + f["h"]**2, 0.0)
+    fluxes = tuple(0.01 * f[name] * is_open for name, is_open in (("U", m.open_u), ("V", m.open_v)))
+
+    def loss(mass, q):
+        rate, _ = mol_tendency(mass * q, mass, fluxes, grid, axes=(-1, -2), scheme="upwind3", limiter="monotone")
+        after, swept, _ = ffsl_sweep(mass, q, grid, -1, mass_flux=jnp.asarray(fluxes[0]))
+        return jnp.sum(rate**2) + jnp.sum(after * swept**2)
+
+    for g in jax.grad(loss, argnums=(0, 1))(jnp.asarray(mass), jnp.asarray(f["p"])):
+        assert np.all(np.isfinite(g)) and np.any(np.asarray(g) != 0.0)

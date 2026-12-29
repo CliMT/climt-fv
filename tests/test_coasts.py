@@ -20,7 +20,7 @@ from climt_fv.cgrid import (
 from climt_fv.grids import CartesianGrid
 from climt_fv.limiters import colella_sekora
 from climt_fv.stencil import open_faces
-from climt_fv.transport import face_value, ffsl_sweep
+from climt_fv.transport import face_value, ffsl_sweep, mol_step, mol_tendency
 from tests.coast_helpers import TOPOLOGIES, embed, random_coast, random_fields, with_land_edge
 
 SCHEMES = [scheme for scheme in reconstruct.SCHEMES if scheme != "weno5js"]  # which needs an eps
@@ -127,6 +127,79 @@ def test_ffsl_sweep_does_not_see_land():
 
 
 @pytest.mark.parametrize("axis", (-1, -2))
+def test_extrapolation_beyond_walls_is_refused_beside_coasts(axis):
+    """It would take the stencils across the coasts too, and its line through the last two cells across land."""
+    grid = CartesianGrid((9, 11), (1.0, 1.0), (False, False), wet=random_coast())
+    with pytest.raises(ValueError, match="extrapolate.*coast"):
+        face_value(np.ones((9, 11)), np.zeros(grid.face_shape(axis)), grid, axis=axis, scheme="upwind3",
+                   walls="extrapolate")
+
+
+def test_extrapolation_does_not_concern_a_periodic_axis():
+    grid = CartesianGrid((9, 11), (1.0, 1.0), (False, True), wet=random_coast())
+    q, flux = np.random.default_rng(7).random((2, 9, 11))
+    got, expected = (face_value(q, flux, grid, axis=-1, scheme="upwind3", walls=walls)
+                     for walls in ("extrapolate", "lower_order"))
+    assert np.array_equal(got, expected)
+
+
+def _layer(topology):
+    """(grid, air mass, q, fluxes per second in x and y) of a layer beside a random coast."""
+    x, y = TOPOLOGIES[topology]
+    grid = CartesianGrid((9, 11), (1.0, 1.0), (y, x), wet=random_coast())
+    rng = np.random.default_rng(8)
+    fluxes = tuple(0.1 * rng.uniform(-1, 1, grid.face_shape(axis)) * open_faces(grid.wet, axis, periodic=periodic)
+                   for axis, periodic in ((-1, x), (-2, y)))
+    return grid, 1.0 + rng.random((2, 9, 11)), rng.random((2, 9, 11)), fluxes
+
+
+@pytest.mark.parametrize("topology", list(TOPOLOGIES))
+@pytest.mark.parametrize("scheme, limiter", [("upwind3", limiter) for limiter in LIMITERS] + [("weno5z", None)])
+def test_a_layer_may_have_no_thickness_on_land(topology, scheme, limiter):
+    grid, mass, q, fluxes = _layer(topology)
+    how = dict(axes=(-1, -2), scheme=scheme, limiter=limiter)
+    empty = np.where(grid.wet, mass, 0.0)
+    expected, _ = mol_tendency(mass * q, mass, fluxes, grid, **how)
+    got, _ = mol_tendency(empty * q, empty, fluxes, grid, **how)
+    assert np.array_equal(got[:, grid.wet], expected[:, grid.wet]) and np.all(got[:, ~grid.wet] == 0.0)
+    after = mol_step(empty * q, empty, fluxes, grid, 1.0, positive=True, **how)
+    assert np.isfinite(after).all() and np.all(after[:, ~grid.wet] == 0.0)
+    np.testing.assert_allclose(after.sum(), (empty * q).sum(), rtol=1e-13)
+
+
+@pytest.mark.parametrize("topology", list(TOPOLOGIES))
+@pytest.mark.parametrize("axis", (-1, -2))
+@pytest.mark.parametrize("drive", ("mass_flux", "courant"))
+def test_a_swept_layer_may_have_no_thickness_on_land(topology, axis, drive):
+    grid, mass, q, fluxes = _layer(topology)
+    given = {drive: fluxes[axis == -2]}
+    empty = np.where(grid.wet, mass, 0.0)
+    expected = ffsl_sweep(mass, q, grid, axis, **given)
+    got = ffsl_sweep(empty, q, grid, axis, **given)
+    for a, b in zip(got[:2], expected[:2]):
+        assert np.array_equal(a[:, grid.wet], b[:, grid.wet])
+    assert np.all(got[0][:, ~grid.wet] == 0.0) and np.array_equal(got[1][:, ~grid.wet], q[:, ~grid.wet])
+
+
+@pytest.mark.parametrize("topology", list(TOPOLOGIES))
+@pytest.mark.parametrize("axis", (-1, -2))
+def test_courant_numbers_are_zero_beside_land(topology, axis):
+    grid, _, _, _ = _layer(topology)
+    is_open = open_faces(grid.wet, axis, periodic=grid.is_periodic(axis))
+    wind = np.random.default_rng(9).uniform(-1, 1, (2, *is_open.shape))
+    low, high = (grid.courant(np.where(is_open, wind, on_land), 0.5, axis) for on_land in (0.0, 1e9))
+    assert np.array_equal(low, high) and np.all(low[:, ~is_open] == 0.0) and np.all(low[:, is_open] != 0.0)
+
+
+def test_each_tracer_has_its_own_limiter_beside_a_coast():
+    grid, _, _, (flux, _) = _layer("channel")
+    q = np.random.default_rng(10).random((len(LIMITERS), 9, 11))
+    together = face_value(q, flux, grid, axis=-1, scheme="upwind3", limiter=LIMITERS)
+    for a, tracer, limiter in zip(together, q, LIMITERS):
+        assert np.array_equal(a, face_value(tracer, flux, grid, axis=-1, scheme="upwind3", limiter=limiter))
+
+
+@pytest.mark.parametrize("axis", (-1, -2))
 def test_the_limiter_is_as_it_was_beside_walls(axis):
     """There the padding already repeats the last cell."""
     grid = CartesianGrid((9, 11), (1.0, 1.0), (False, False))
@@ -197,6 +270,12 @@ def test_faces_are_closed_by_walls_and_coasts():
     assert close_faces(np.ones((2, 3)), -1, walls).tolist() == [[0, 1, 0], [0, 1, 0]]
     assert close_faces(np.ones((2, 3)), -1, coast).tolist() == [[0, 1, 0], [0, 0, 0]]
     assert close_faces(np.ones((3, 2)), -2, coast).tolist() == [[0, 0], [1, 0], [0, 0]]
+
+
+@pytest.mark.parametrize("wet", (None, np.ones((3, 3), bool)))
+def test_close_faces_refuses_other_axes(wet):
+    with pytest.raises(ValueError, match="axis"):
+        close_faces(np.ones((3, 3)), 1, CGridMetrics.cartesian(1.0, 1.0, True, True, wet=wet))
 
 
 def test_land_and_closed_faces_do_not_matter(coast):

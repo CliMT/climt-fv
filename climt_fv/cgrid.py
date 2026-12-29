@@ -155,10 +155,10 @@ def mask_walls(a, axis, m):
 
 def close_faces(a, axis, m):
     """``a`` on the faces along ``axis``, with 0 on all that are closed: in walls, at poles and beside land."""
-    is_open = m.open_u if axis == -1 else m.open_v
-    if is_open is None:
+    if m.wet is None:
         return mask_walls(a, axis, m)
-    return namespace(a).where(is_open, a, 0.0)
+    _periodic(axis, m)  # the check of the axis
+    return namespace(a).where(m.open_u if axis == -1 else m.open_v, a, 0.0)
 
 
 def _close_coasts(a, axis, m):
