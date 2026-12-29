@@ -2,14 +2,18 @@
 History
 =======
 
-0.5.0
------
+Unreleased
+----------
 
 * **Documentation** — ``docs/pauluis_held.md`` reports the runs of
   ``cases.pauluis_held`` to equilibrium: moistening makes most of the entropy, as
   in the paper; a moist run in two dimensions needs its mean wind held; and at a
   spacing of 2 km hydrostatic balance hardly changes the heat fluxes or the total
   entropy production.
+
+0.5.0
+-----
+
 * **Added** — ``layered_transport`` (it returns a ``LayeredTransport``) and
   ``horizontal_diffusion``, for tracers in stacked layers of fixed mass such as
   an ocean's, from mass fluxes and conductances on whole faces. A coast is a face
