@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from climt_fv import column
-from climt_fv.column import Config, Params, olr, profile
+from climt_fv.column import Config, Params, Threshold, cases, olr, profile, threshold
 from climt_fv.grey import Grey
 from climt_fv.planet import Planet
 
@@ -89,3 +89,51 @@ def test_refuses(changes, words):
 
 def test_public_names():
     assert set(column.__all__) <= set(dir(column))
+
+
+def test_threshold_is_the_highest():
+    given = params(1e4)
+    top = threshold(given, Config(240))
+    assert isinstance(top, Threshold) and type(top.olr) is float
+    assert olr(top.t_ground, given, Config(240)) == pytest.approx(top.olr, rel=1e-12)
+    assert np.all(olr(top.t_ground + np.array([-3., -.1, .1, 3.]), given, Config(240)) < top.olr)
+
+
+@pytest.mark.parametrize("dry_mass, humidity, expected", [
+    (62.1, 1., 209.4), (1e3, 1., 228.6), (3e3, 1., 241.5), (1e4, 1., 256.5), (1e4, .6, 275.8)])
+def test_threshold_grows_with_dry_air_and_dryness(dry_mass, humidity, expected):
+    config, given = cases.ding_pierrehumbert(dry_mass, humidity, levels=240)
+    assert threshold(given, config).olr == pytest.approx(expected, abs=.3)
+
+
+def test_peak_below_the_end_of_the_column():
+    """No column with this little dry air exists above 302 K, and the search must not mind."""
+    config, given = cases.ding_pierrehumbert(62.1, humidity=.9, levels=240)
+    top = threshold(given, config)
+    assert top.olr == pytest.approx(213.15, abs=.3) and top.t_ground == pytest.approx(282., abs=2.)
+
+
+def test_peak_just_below_the_end_of_the_column():
+    """Here the next of the first 21 temperatures already has no column."""
+    config, given = cases.ding_pierrehumbert(62.1, humidity=.8, levels=240)
+    assert np.isfinite(olr(282., given, config)) and np.isnan(olr(292., given, config))
+    top = threshold(given, config, between=(182., 382.))
+    assert top.olr == pytest.approx(217.5, abs=.3) and top.t_ground == pytest.approx(284., abs=2.)
+
+
+def test_no_peak_before_the_end_is_an_error():
+    config, given = cases.ding_pierrehumbert(62.1, humidity=.6, levels=240)
+    with pytest.raises(ValueError, match=r"28[12]\.\d+ K.*228\.\d.*no such column exists"):
+        threshold(given, config)
+
+
+@pytest.mark.parametrize("between", [(260., 300.), (330., 360.)])
+def test_a_peak_outside_the_bracket_is_an_error(between):
+    with pytest.raises(ValueError, match="between"):
+        threshold(params(1e4), Config(120), between)
+
+
+def test_no_column_in_the_bracket_is_an_error():
+    config, given = cases.ding_pierrehumbert(62.1, humidity=.6, levels=120)
+    with pytest.raises(ValueError, match="1e-3 kg/m2"):
+        threshold(given, config, between=(300., 360.))

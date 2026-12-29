@@ -11,6 +11,7 @@ that, a saturated pseudoadiabat does not. The results are NaN there.
 Arrays are (level, ...), level 0 at the top. NumPy or JAX.
 """
 
+import functools
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -23,6 +24,7 @@ _NEWTON_STEPS = 6
 _STRATOSPHERE_PASSES = 3
 _STEP = 1e-4            # of ln p_d, for the slope of Newton's method
 _DRY_AIR = 1e-6         # the largest relative error of the dry air in a result
+_SEARCHES, _TRIED = 5, 21       # of ``threshold``: rounds, and ground temperatures in each
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,66 @@ def olr(t_ground, params, config=Config()):
     return _column(t_ground, params, config)[1]
 
 
+class Threshold(NamedTuple):
+    """The highest emission to space of a column. Under more absorbed sunlight its ground warms without end."""
+
+    t_ground: Any       # K
+    olr: Any            # W/m2
+
+
+def threshold(params, config=Config(), between=(260., 360.)):
+    """The :class:`Threshold` among the ground temperatures ``between`` two (K).
+
+    Searched on 21 temperatures, then on 21 between the neighbours of the highest, five rounds in all, which gives the
+    temperature to 1e-5 of the bracket. Only columns that exist count. ``ValueError`` if the emission has no peak in the
+    bracket: it is highest at one of its ends, or still rises where the columns end. Runs on known values, not under
+    ``jit``."""
+    params = tree_map(np.asarray, params)
+    low, high = between
+    for _ in range(_SEARCHES):
+        tried = np.linspace(low, high, _TRIED)
+        emission = olr(tried, params, config)
+        exists = np.isfinite(emission)
+        if not exists.any():
+            raise ValueError(f"no column with dry_mass = {params.dry_mass:.4g} kg/m2 exists in this description at "
+                             f"ground temperatures between {low:.4g} and {high:.4g} K. Lower them, or give more dry "
+                             "air or a higher humidity; for steam take humidity 1 and 1e-3 kg/m2")
+        top = int(np.nanargmax(emission))
+        found = Threshold(float(tried[top]), float(emission[top]))
+        if top in (0, _TRIED - 1):
+            raise ValueError(f"the emission is highest at an end of between = ({between[0]:.4g}, {between[1]:.4g}): "
+                             f"{found.olr:.2f} W/m2 at {found.t_ground:.2f} K. Widen it on that side")
+        low, high = tried[top - 1], tried[top + 1]
+    if not (exists[top - 1] and exists[top + 1]):
+        raise ValueError(f"the emission still rises at {found.t_ground:.2f} K, where it is {found.olr:.2f} W/m2, and "
+                         f"no such column exists in this description beyond (dry_mass = {params.dry_mass:.4g} kg/m2). "
+                         "So it has no peak; more dry air or a higher humidity may give one")
+    return found
+
+
+def threshold_gradient(params, config=Config(), between=(260., 360.)):
+    """(the :class:`Threshold`, its emission's derivative by each of ``params`` in its own unit, a :class:`Params`).
+
+    ``humidity`` comes back with one value per level. At the peak the emission does not change with the ground's
+    temperature, so this is the gradient of :func:`olr` at the temperature of the peak. Needs JAX with 64 bits. The
+    first call for a ``config`` compiles, about 20 s with 240 levels."""
+    from jax import numpy as jnp
+
+    namespace(jnp.zeros(()))        # refuses 32 bits before the search
+    top = threshold(params, config, between)
+    per_level = params._replace(humidity=params.humidity * np.ones(config.levels))
+    _, gradient = _olr_and_gradient(config)(tree_map(functools.partial(jnp.asarray, dtype=float), per_level),
+                                            top.t_ground)
+    return top, tree_map(np.asarray, gradient)
+
+
+@functools.lru_cache(maxsize=None)
+def _olr_and_gradient(config):
+    """The compiled function (params, one t_ground) -> (:func:`olr`, its derivatives by ``params``)."""
+    import jax
+    return jax.jit(jax.value_and_grad(lambda params, t_ground: olr(t_ground, params, config)))
+
+
 def _namespace(*values):
     leaves = []
     tree_map(leaves.append, values)
@@ -113,21 +175,19 @@ def _dry_pressure(t_ground, params, config, xp):
 
     Newton's method. JAX differentiates only its last step, taken from a solution and a slope that are held: that is the
     exact first derivative of the solution, without one through the iterations."""
-    def excess(x):
+    def excess(x, t_ground, params):
         return xp.log(_air(t_ground, x, params, config, xp)[2] / params.dry_mass)
 
-    def held(value):
-        if xp is np:
-            return value
+    held = t_ground, params
+    if xp is not np:
         from jax import lax
-        return lax.stop_gradient(value)
-
-    x = held(xp.log(params.dry_mass * params.planet.g0) + 0 * t_ground)
+        held = tree_map(lax.stop_gradient, held)
+    x = xp.log(held[1].dry_mass * held[1].planet.g0) + 0 * held[0]
     for _ in range(_NEWTON_STEPS):
-        below, here, above = held(excess(xp.stack([x - _STEP, x, x + _STEP])))
+        below, here, above = excess(xp.stack([x - _STEP, x, x + _STEP]), *held)
         slope = (above - below) / (2 * _STEP)
         x = x - xp.clip(here / slope, -1., 1.)
-    return x - excess(x) / slope
+    return x - excess(x, t_ground, params) / slope
 
 
 def _air(t_ground, log_dry, params, config, xp):
