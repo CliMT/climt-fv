@@ -11,8 +11,8 @@ LAYERS = {
     **dict.fromkeys(["_xp", "reconstruct", "limiters", "flux", "transport", "integrate", "grids", "stencil",
                      "positivity", "latlon_transport", "tridiagonal", "diffusion", "tracers", "air_column",
                      "_compiled", "_air_column_numba"], "core"),
-    **dict.fromkeys(["driver", "cgrid", "filters", "planet", "angular_momentum"], "models"),
-    **dict.fromkeys(["shallow_water", "lcs", "benard", "dycore"], "apps"),
+    **dict.fromkeys(["driver", "cgrid", "filters", "planet", "angular_momentum", "grey"], "models"),
+    **dict.fromkeys(["shallow_water", "lcs", "benard", "dycore", "column"], "apps"),
 }
 
 
@@ -96,13 +96,13 @@ def test_package_init_imports_core_only():
 
 
 def test_one_run_loop():
-    """``lax.scan`` appears in the shared run loop, and in the tridiagonal solve, whose sweeps run over levels and
-    not over time."""
+    """``lax.scan`` appears in the shared run loop, and in the tridiagonal solve and the climb up a column, which run
+    over levels and not over time."""
     users = {path.relative_to(PACKAGE.parent).as_posix() for path in PACKAGE.rglob("*.py")
              for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
              if (isinstance(node, ast.Attribute) and node.attr == "scan")
              or (isinstance(node, ast.Name) and node.id == "scan")}
-    assert users == {"climt_fv/driver.py", "climt_fv/tridiagonal.py"}
+    assert users == {"climt_fv/driver.py", "climt_fv/tridiagonal.py", "climt_fv/column/model.py"}
 
 
 def test_import_parser(tmp_path):

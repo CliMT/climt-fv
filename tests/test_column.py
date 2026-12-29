@@ -1,0 +1,91 @@
+"""The saturated column that holds its dry air, its emission and its runaway threshold."""
+
+import numpy as np
+import pytest
+
+from climt_fv import column
+from climt_fv.column import Config, Params, olr, profile
+from climt_fv.grey import Grey
+from climt_fv.planet import Planet
+
+PLANET = Planet.earth()._replace(g0=9.8)
+
+
+def params(dry_mass, **changes):
+    return Params(PLANET, Grey(.1, 1.2, 5.670374e-8), 3533., dry_mass, 1., 1., 4.)._replace(**changes)
+
+
+def dry_air(air):
+    """kg/m2 of dry air in a ``Profile``, the part above its top level included."""
+    layers = (1 - .5 * (air.q[1:] + air.q[:-1])) * np.diff(air.p, axis=0)
+    return (layers.sum(axis=0) + (1 - air.q[0]) * air.p[0]) / PLANET.g0
+
+
+@pytest.mark.parametrize("dry_mass", [1e4, 1e3, 62.1, 1., 1e-3])
+def test_holds_the_dry_air(dry_mass):
+    air = profile(np.arange(260., 431., 10.), params(dry_mass))
+    np.testing.assert_allclose(dry_air(air), dry_mass, rtol=1e-6)
+
+
+def test_nan_where_no_column_exists():
+    """At humidity .6 at least .4 of the molecules are dry air. Without the rule the column of 360 K held 52 times the
+    dry air asked for, and the emission looked like one that rises to a limit."""
+    t_ground, thin = np.array([280., 285., 300., 360.]), params(62.1, humidity=.6)
+    air = profile(t_ground, thin)
+    assert dry_air(air)[0] == pytest.approx(62.1, rel=1e-6)
+    for field in (olr(t_ground, thin)[None], *air):
+        assert np.isfinite(field[:, 0]).all() and np.isnan(field[:, 1:]).all()
+
+
+def test_grid_converges():
+    t_ground = np.array([300., 320.])
+    fine = olr(t_ground, params(1e4), Config(960))
+    np.testing.assert_allclose(olr(t_ground, params(1e4), Config(240)), fine, rtol=0, atol=.01)
+    np.testing.assert_allclose(olr(t_ground, params(1e4), Config(120)), fine, rtol=0, atol=.06)
+
+
+def test_steam_reaches_its_limit():
+    emission = olr(np.arange(330., 431., 20.), params(.1))
+    assert np.all(np.diff(emission) > 0) and emission[-1] - emission[0] < .5
+
+
+@pytest.mark.parametrize("dry_mass, humidity", [(1e4, 1.), (62.1, 1.), (1e4, .6)])
+def test_cold_trap_and_stratosphere(dry_mass, humidity):
+    t_ground = np.array([280., 320.]) if humidity == 1. else np.array([320.])
+    given = params(dry_mass, humidity=humidity, p_top=.1)       # at 1 Pa the thin column has not reached its skin
+    air, emission = profile(t_ground, given), olr(t_ground, given)
+    assert np.all(np.diff(air.q, axis=0) >= 0)
+    np.testing.assert_allclose(air.T[0], (emission / 2 / 5.670374e-8)**.25, rtol=0, atol=1.)
+    np.testing.assert_allclose(air.T[-1], t_ground, rtol=0, atol=1e-6)
+
+
+def test_many_ground_temperatures_at_once():
+    t_ground = np.array([[270., 300.], [330., 400.]])
+    together = olr(t_ground, params(1e3))
+    assert together.shape == (2, 2)
+    for index, T in np.ndenumerate(t_ground):
+        assert olr(T, params(1e3)) == pytest.approx(together[index], rel=1e-12)
+
+
+def test_humidity_per_level():
+    given = params(1e4, humidity=.8)
+    profiled = given._replace(humidity=np.full(240, .8))
+    np.testing.assert_array_equal(olr(np.array([300., 320.]), profiled, Config(240)),
+                                  olr(np.array([300., 320.]), given, Config(240)))
+    drier_aloft = np.where(np.arange(240) < 200, .6, .8)        # above about 150 hPa, the cold trap included
+    assert olr(300., given._replace(humidity=drier_aloft), Config(240)) > olr(300., given, Config(240)) + .3
+
+
+@pytest.mark.parametrize("changes, words", [
+    (dict(dry_mass=0.), "dry_mass.*1e-3 kg/m2"), (dict(dry_mass=-1.), "dry_mass"), (dict(dry_mass=np.nan), "dry_mass"),
+    (dict(humidity=0.), "humidity.*0"), (dict(humidity=1.2), "humidity.*1.2"),
+    (dict(humidity=np.ones(479)), "479.*480"), (dict(p_top=0.), "p_top"),
+    (dict(dry_mass=1e-3, p_top=5e3), "5000.*p_top|p_top.*5000")])
+def test_refuses(changes, words):
+    for function in (olr, profile):
+        with pytest.raises(ValueError, match=words):
+            function(280., params(1e4)._replace(**changes))
+
+
+def test_public_names():
+    assert set(column.__all__) <= set(dir(column))
