@@ -102,8 +102,8 @@ def _check(name, how, allowed):
 
 
 def _warn(config, used, changed, stacklevel):
-    # dataclasses.replace stands between the caller and the configuration
-    while sys._getframe(stacklevel).f_globals.get("__name__") == "dataclasses":
+    # dataclasses.replace, or a case of the library, can stand between the caller and the configuration
+    while sys._getframe(stacklevel).f_globals.get("__name__", "").partition(".")[0] in ("dataclasses", "climt_fv"):
         stacklevel += 1
     names = ", ".join(used)
     line = ", ".join(f"{name}={how!r}" for name, how in changed.items())

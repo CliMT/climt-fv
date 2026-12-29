@@ -29,7 +29,8 @@ def _model(module, state, air, config, *rest, **about):
 def with_options(config, limiter, positive):
     import dataclasses
 
-    return dataclasses.replace(config, tracer_limiter=limiter, tracer_positive=positive)
+    return dataclasses.replace(
+        config, tracers=dataclasses.replace(config.tracers, limiter=limiter, positive=positive))
 
 
 def hydrostatic_model(wind=30., **options):

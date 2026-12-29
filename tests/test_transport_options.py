@@ -10,12 +10,14 @@ import pytest
 from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport, benard
 from climt_fv._transport_options import Allowed, OldName, settle
 from climt_fv.dycore import DycoreConfig, tendency
+from climt_fv.dycore import sphere as hydrostatic
+from climt_fv.dycore.cases import sphere as sphere_cases
 from climt_fv.dycore.energy import slopes
 from climt_fv.dycore.motion import motion_and_parts
 from climt_fv.planet import Planet
 from climt_fv.shallow_water import SWParams
 from climt_fv.shallow_water import sphere as shallow_sphere
-from tests import benard_tracer_helpers, sphere_helpers, tracer_promises
+from tests import benard_tracer_helpers, dycore_sphere_helpers, sphere_helpers, tracer_promises
 from tests.benard_helpers import random_state
 from tests.dycore_helpers import rough_state
 
@@ -262,3 +264,83 @@ def test_the_scheme_of_the_tracers_sets_the_step_on_the_sphere_only_if_there_are
     assert longest(strict, state) == longest(config, state)
     state = state._replace(tracers=state.h[None])
     assert longest(strict, state) < .8 * longest(config, state)
+
+
+# ------------------------------------------------------------------ the hydrostatic sphere
+
+WATERTIGHT = replace(BOUNDED, positive=True)
+
+
+@pytest.mark.parametrize("old, new", [
+    (dict(scalar_scheme="upwind5"), dict(entropy=Transport("upwind5", None), water=Transport("upwind5", positive=True),
+                                         tracers=Transport("upwind5"))),
+    (dict(limiter=None), dict(water=UNLIMITED)),
+    (dict(limiter="monotone"), dict(entropy=BOUNDED, water=WATERTIGHT)),
+    (dict(limiter=("colella_sekora", None)), dict(entropy=SMOOTH, water=UNLIMITED)),
+    (dict(tracer_limiter="colella_sekora", tracer_positive=True), dict(tracers=replace(SMOOTH, positive=True)))])
+def test_old_names_of_the_hydrostatic_sphere_are_the_new_ones(old, new):
+    with pytest.warns(DeprecationWarning):
+        assert hydrostatic.SphereConfig(4, 8, **old) == hydrostatic.SphereConfig(4, 8, **new)
+
+
+def test_the_old_limiter_of_the_sphere_switches_the_cut_of_the_waters():
+    config = hydrostatic.SphereConfig(4, 8)
+    assert config.water == WATERTIGHT
+    with pytest.warns(DeprecationWarning):
+        free = replace(config, limiter=None)
+        assert free.water == UNLIMITED and replace(free, limiter=(None, "monotone")) == config
+
+
+def test_the_sphere_refuses_what_it_cannot_do():
+    for wrong, words in ((dict(entropy=replace(UNLIMITED, positive=True)), "entropy cannot have positive=True"),
+                         (dict(water=Transport("upwind3", "positive")), "water=.*limiter 'positive'.*")):
+        with pytest.raises(ValueError, match=words):
+            hydrostatic.SphereConfig(4, 8, **wrong)
+
+
+def test_a_case_warns_where_it_is_called():
+    with pytest.warns(DeprecationWarning) as caught:
+        sphere_cases.held_suarez(8, 6, columns=12, limiter=None)
+    assert [warning.filename for warning in caught] == [__file__]
+
+
+@pytest.mark.parametrize("polar_filter", hydrostatic.POLAR_FILTERS)
+def test_the_cut_keeps_water_positive_without_a_limiter(polar_filter):
+    """Two waters with dry cells. The energy closes with the flows as they are cut."""
+    config, state, column = dycore_sphere_helpers.random_state(
+        levels=6, rows=12, columns=24, wind=15., water=2, polar_filter=polar_filter)
+    config = replace(config, water=UNLIMITED)
+    dry = np.random.default_rng(4).random((2, *config.shape)) < .5
+    start = state._replace(water=tuple(np.where(d, 0., w) for d, w in zip(dry, state.water)))
+    planet = dycore_sphere_helpers.PLANET
+    dt = hydrostatic.max_stable_dt(start, config, planet, column)
+
+    def lowest(config):
+        state, least = start, 0.
+        for _ in range(20):
+            state = hydrostatic.step(state, config, planet, column, dt)[0]
+            least = min(least, *(w.min() for w in state.water))
+        return least
+
+    cut = replace(config, water=replace(UNLIMITED, positive=True))
+    assert lowest(config) < 0 and lowest(cut) >= 0
+    room = tuple(w / dt for w in start.water)
+    rates, free = (hydrostatic.tendency(start, c, planet, column, room=room)[0] for c in (cut, config))
+    assert not np.array_equal(rates.water[0], free.water[0])
+    whole, size = dycore_sphere_helpers.energy_rate(start, rates, cut, column)
+    assert abs(whole) < 1e-13 * size
+
+
+def test_the_strictest_scheme_in_use_sets_the_step_of_the_sphere():
+    """The wind is so fast that the scheme's own limit counts."""
+    config, state, column = dycore_sphere_helpers.random_state(wind=3000., water=1)
+    planet, strict = dycore_sphere_helpers.PLANET, Transport("centred6", None)
+
+    def longest(state, **options):
+        return hydrostatic.max_stable_dt(state, replace(config, **options), planet, column)
+
+    dry = state._replace(water=())
+    assert longest(dry, entropy=strict) < .9 * longest(dry)
+    assert longest(state, water=strict) == longest(state, entropy=strict) < longest(state)
+    assert longest(dry, water=strict) == longest(dry) == longest(dry, tracers=strict)
+    assert longest(dry._replace(tracers=state.mass[None]), tracers=strict) == longest(dry, entropy=strict)

@@ -11,6 +11,7 @@ from climt_fv.dycore.cases import sphere as cases
 from climt_fv.dycore.state import per_dry_air
 from climt_fv.shallow_water import cases as shallow_cases
 from climt_fv.shallow_water import sphere as shallow
+from climt_fv.transport import BOUNDED
 from tests import dycore_sphere_helpers, sphere_helpers
 from tests import tracer_promises as promise
 from tests.sphere_tracer_models import MODELS, hydrostatic_model, shallow_model
@@ -103,7 +104,7 @@ def test_per_dry_air_takes_the_state_of_the_sphere():
 @pytest.mark.parametrize("module", [hydrostatic, shallow], ids=["hydrostatic", "shallow"])
 def test_options_that_are_refused(module):
     args = (5, 8) if module is hydrostatic else (8,)
-    assert module.SphereConfig(*args).tracer_limiter == "monotone" and not module.SphereConfig(*args).tracer_positive
+    assert module.SphereConfig(*args).tracers == BOUNDED
     for bad in (dict(tracer_limiter="minmod"), dict(tracer_limiter=("monotone", None)), dict(tracer_positive=1),
                 dict(scalar_scheme="weno5js")):
         with pytest.raises(ValueError, match=next(iter(bad))):
