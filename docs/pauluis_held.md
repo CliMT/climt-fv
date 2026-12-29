@@ -128,6 +128,20 @@ these are not resolved, and the two models agree.
 
 ## How to run it
 
+The first quarter of an hour of the moist case with the wind held, in a narrow box, with the budgets of energy and entropy:
+
+```python
+from climt_fv.benard import box, cases
+
+config, params, column, start = cases.pauluis_held("full", columns=16, imposed_wind=True)
+dt = box.max_stable_dt(start, config, params, column)
+end = box.run(start, config, params, column, dt, 200).state
+gap = box.budget(start, end, config, params, column, 200 * dt)
+assert abs(gap["energy"]) < .02 and abs(281.3 * gap["entropy"]) < .006       # W/m2
+```
+
+The runs of this page:
+
 ```bash
 PYTHONPATH=$PWD python scripts/experiments/benard_equilibrium.py full --days 60 \
     --water-limiter monotone --imposed-wind --out debug_data/benard/equilibrium/full-hydrostatic-imposed-wind
