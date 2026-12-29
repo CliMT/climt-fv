@@ -10,7 +10,7 @@ Rules for anyone, person or agent, who adds to climt-fv. The design behind them 
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
-core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   tracers
+core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   tracers
 ```
 
 - Imports point down only: core never imports a models module or an app; a models module never imports an app.
@@ -31,6 +31,7 @@ core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   
 | Tridiagonal solve | `climt_fv.tridiagonal` |
 | Implicit mixing of a column, with the fluxes that did it | `climt_fv.diffusion` |
 | Mixing of a column of air: its geometry, heat variable, surface exchange and friction heat | `climt_fv.air_column` |
+| Tracers in stacked layers of fixed mass (an ocean's), and horizontal diffusion, both with coasts as closed faces | `climt_fv.layers` |
 | Finding the numba kernels, and what they accept | `climt_fv._compiled` |
 | Passive tracers: the stacked array, its checks, one function over all of them | `climt_fv.tracers` |
 | What a model with tracers promises, as tests | `tests/tracer_promises.py` |

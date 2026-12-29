@@ -5,6 +5,12 @@ History
 Unreleased
 ----------
 
+* **Added** — ``layered_transport`` (it returns a ``LayeredTransport``) and
+  ``horizontal_diffusion``, for tracers in stacked layers of fixed mass such as
+  an ocean's, from mass fluxes and conductances on whole faces. A coast is a face
+  where these are zero. ``climt_fv.layers.max_stable_dt`` gives the longest
+  explicit step of the diffusion. ``LatLonGrid`` has ``spacing_x`` and
+  ``spacing_y``, the distances between the centres of its cells.
 * **Added** — ``BoxConfig(imposed_wind=True)`` holds the horizontal mean wind of
   the compressible Bénard box near a profile, ``BoxParams.mean_wind``, which it
   takes up within ``BoxParams.tau_wind``. The work of that force is in the

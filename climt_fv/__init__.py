@@ -13,6 +13,7 @@ from climt_fv.flux import check_courant, check_mass_flux, upwind_value
 from climt_fv.grids.cartesian import CartesianGrid
 from climt_fv.grids.latlon import LatLonGrid
 from climt_fv.integrate import ssp_rk3, ws_rk3
+from climt_fv.layers import LayeredTransport, horizontal_diffusion, layered_transport
 from climt_fv.limiters import apply_limiter
 from climt_fv.reconstruct import HALO, edge_pairs
 from climt_fv.transport import (face_value, ffsl_sweep, mol_step, mol_tendency, split_sweeps,
@@ -23,4 +24,5 @@ __all__ = ["edge_pairs", "HALO", "apply_limiter", "split_sweeps", "ffsl_sweep", 
            "face_value", "upwind_value",
            "ssp_rk3", "ws_rk3", "column_diffusion",
            "air_column", "mix_column", "air_response", "AirColumn", "Mixing", "SurfaceEnd", "Mixed",
+           "layered_transport", "LayeredTransport", "horizontal_diffusion",
            "JaxPrecisionError", "CartesianGrid", "LatLonGrid"]
