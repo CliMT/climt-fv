@@ -4,7 +4,7 @@ Importing this package loads NumPy only, never jax, scipy or numba. The first ca
 can speed up loads it, if it is installed.
 """
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 from climt_fv._xp import JaxPrecisionError
 from climt_fv.air_column import AirColumn, Mixed, Mixing, SurfaceEnd, air_column, air_response, mix_column
@@ -13,6 +13,7 @@ from climt_fv.flux import check_courant, check_mass_flux, upwind_value
 from climt_fv.grids.cartesian import CartesianGrid
 from climt_fv.grids.latlon import LatLonGrid
 from climt_fv.integrate import ssp_rk3, ws_rk3
+from climt_fv.layers import LayeredTransport, horizontal_diffusion, layered_transport
 from climt_fv.limiters import apply_limiter
 from climt_fv.reconstruct import HALO, edge_pairs
 from climt_fv.transport import (BOUNDED, SMOOTH, UNLIMITED, Transport, face_value, ffsl_sweep, mol_step,
@@ -24,4 +25,5 @@ __all__ = ["Transport", "BOUNDED", "SMOOTH", "UNLIMITED",
            "face_value", "upwind_value",
            "ssp_rk3", "ws_rk3", "column_diffusion",
            "air_column", "mix_column", "air_response", "AirColumn", "Mixing", "SurfaceEnd", "Mixed",
+           "layered_transport", "LayeredTransport", "horizontal_diffusion",
            "JaxPrecisionError", "CartesianGrid", "LatLonGrid"]

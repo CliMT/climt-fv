@@ -37,6 +37,16 @@ Unreleased
   ``Transport`` too, so it no longer gives the arguments for another one: use
   ``dataclasses.replace``. On the sphere a limiter for the waters also kept them
   at or above 0; a ``water`` of your own needs ``positive=True`` for that.
+
+0.5.0
+-----
+
+* **Added** — ``layered_transport`` (it returns a ``LayeredTransport``) and
+  ``horizontal_diffusion``, for tracers in stacked layers of fixed mass such as
+  an ocean's, from mass fluxes and conductances on whole faces. A coast is a face
+  where these are zero. ``climt_fv.layers.max_stable_dt`` gives the longest
+  explicit step of the diffusion. ``LatLonGrid`` has ``spacing_x`` and
+  ``spacing_y``, the distances between the centres of its cells.
 * **Added** — sources of mass, water, momentum, energy and tracers on the
   hydrostatic sphere (issue 155). ``climt_fv.dycore.sphere.run`` takes
   ``processes``, and ``tendency``, ``step`` and ``max_stable_dt`` take
