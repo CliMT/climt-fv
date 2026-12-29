@@ -1,4 +1,4 @@
-"""Explicit RK3 integrators over array pytrees (spec §5.8).
+"""Explicit integrators over array pytrees: RK3 (spec §5.8) and Adams–Bashforth.
 
 ``rhs(state) -> (tendency, flux)``; each integrator returns the new state and
 the step flux, the stage-flux combination such that
@@ -22,6 +22,43 @@ def ssp_rk3(state, rhs, dt):
     new = tree_map(lambda u, v, tend: u / 3.0 + (2.0 / 3.0) * (v + dt * tend), state, u2, L2)
     step_flux = tree_map(lambda a, b, c: (a + b) / 6.0 + (2.0 / 3.0) * c, F0, F1, F2)
     return new, step_flux
+
+
+# Newest tendency first, and the common divisor. Durran (2010), Numerical Methods for Fluid Dynamics, §2.4.
+_ADAMS_BASHFORTH = {
+    1: ((1.0,), 1.0),
+    2: ((3.0, -1.0), 2.0),
+    3: ((23.0, -16.0, 5.0), 12.0),
+    4: ((55.0, -59.0, 37.0, -9.0), 24.0),
+    5: ((1901.0, -2774.0, 2616.0, -1274.0, 251.0), 720.0),
+}
+
+
+def adams_bashforth(state, rhs, dt, history):
+    """One Adams–Bashforth step; returns ``(new state, step_flux, history)``, the last for the next step.
+
+    ``history`` is a tuple with what ``rhs`` returned at the steps before, ``(tendency, flux)``, newest first. Its
+    length sets the order, one more than the earlier steps it holds, from 1 (``()``, forward Euler) to 5, and stays the
+    same. ``rhs`` is evaluated once a step. All steps must have the same ``dt``.
+
+    To start, take the first steps with another integrator and collect ``history = (rhs(state), *history)`` before each.
+    ``ssp_rk3`` is accurate enough for orders up to 4. A restart needs the history as well as the state.
+
+    A wave exp(iωt) stays bounded for ωΔt up to 0.72 at order 3 and 0.43 at order 4; orders 1, 2 and 5 amplify it,
+    orders 2 and 5 slowly. ``ssp_rk3`` allows 1.73, for three evaluations. From order 2 on, no ``dt`` is short enough to
+    keep a limited field within its bounds for certain: some older tendencies count with a negative sign."""
+    if len(history) + 1 not in _ADAMS_BASHFORTH:
+        raise ValueError(f"adams_bashforth takes at most 4 earlier steps (order 5), got {len(history)}")
+    weights, divisor = _ADAMS_BASHFORTH[len(history) + 1]
+
+    def total(*terms):
+        return sum(w * a for w, a in zip(weights, terms))
+
+    steps = (rhs(state), *history)
+    tendencies, fluxes = zip(*steps)
+    new = tree_map(lambda u, *tends: u + dt * total(*tends) / divisor, state, *tendencies)
+    step_flux = tree_map(lambda *f: total(*f) / divisor, *fluxes)
+    return new, step_flux, steps[:len(history)]
 
 
 def ws_rk3_substeps(n_substeps):
