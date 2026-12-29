@@ -585,7 +585,7 @@ def max_stable_dt(state, config, planet, column, *, safety=.8, sources=None):
     wind = xp.max(wind + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :]))
     waves = 2 * xp.sqrt(planet.omega**2 + sound**2 * (1 / dx_cut**2 + 1 / rows.dy**2))
     used = [config.entropy] + [config.water] * bool(state.water)
-    used += [] if tracers.none(state.tracers) else tracers.kinds(config.tracers)
+    used += tracers.choices(config.tracers, len(state.tracers))
     along = xp.maximum((wind + waves) / 3**.5, wind / min(latlon.COURANT[how.scheme] for how in used))
     arrives = 0. if sources is None else _fitted(sources, state, config).mass
     down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column, arrives)[1][1:-1]

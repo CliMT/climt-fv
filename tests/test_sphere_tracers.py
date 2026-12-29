@@ -38,6 +38,19 @@ def test_a_tracer_is_checked_by_its_own_choice(name):
     promise.checked_by_its_own(*MODELS[name]())
 
 
+def test_the_longest_step_needs_a_choice_for_each_tracer():
+    config, state, column = dycore_sphere_helpers.random_state(water=0)
+    flat, water, _ = sphere_helpers.random_state()
+    for wrong in ((), (BOUNDED,) * 3):
+        words = f"{len(wrong)} Transports.*2 tracers"
+        with pytest.raises(ValueError, match=words):
+            hydrostatic.max_stable_dt(state._replace(tracers=np.stack([state.mass] * 2)),
+                                      dataclasses.replace(config, tracers=wrong), PLANET, column)
+        with pytest.raises(ValueError, match=words):
+            shallow.max_stable_dt(water._replace(tracers=np.stack([water.h] * 2)),
+                                  dataclasses.replace(flat, tracers=wrong), sphere_helpers.PLANET)
+
+
 @pytest.mark.parametrize("name", MODELS)
 def test_uniform_stays_uniform_with_the_cut(name):
     """As long as no cell loses more than its air, so with weaker winds."""
@@ -238,5 +251,9 @@ def test_a_run_goes_on_from_where_a_forcing_took_all_of_a_tracer():
     end = run(state, 1.)
     assert end.tracers.min() >= 0 and end.tracers.max() < 1e-9
     run(end, 1.)
+    kept, config = config, dataclasses.replace(config, tracers=(config.tracers, BOUNDED, config.tracers))
+    mixed = run(state, 1.)              # one that may be negative keeps what is left of it
+    assert mixed.tracers[1].min() < 0 and mixed.tracers[[0, 2]].min() >= 0
+    config = kept
     with pytest.raises(ValueError, match="positive=True"):         # a sink that takes more than there is still shows
         run(run(state, 1 + 1e-9, steps=1), 0.)

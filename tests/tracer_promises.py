@@ -112,8 +112,11 @@ def alone(model, steps=5, limiter="monotone", positive=True):
 
 
 def each_as_alone(model, steps=5, choices=(SMOOTH, BOUNDED, SMOOTH, UNLIMITED, CUT)):
-    """Tracers with a choice each get what they get when all share it."""
-    state, shared = with_tracers(model, ratios(model, len(choices))), {}
+    """Tracers with a choice each get what they get when all share it. The ratios have no flat parts: there rounding,
+    which two programs of JAX do not share, tips a switch in the limiter "colella_sekora"."""
+    rng = np.random.default_rng(7)
+    state = with_tracers(model, rng.random((len(choices), *np.shape(model.air(model.state))))**4)
+    shared = {}
     for how in choices:
         if how not in shared:
             shared[how] = np.asarray(run(model, state, steps, (how,) * len(choices)).tracers)

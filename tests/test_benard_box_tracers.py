@@ -95,6 +95,18 @@ def test_run_prepares_the_tracers_and_the_budget_ignores_them():
         run_of(with_dycore(config, tracer_positive=True), column, state, -state.air.mass[None])
 
 
+def test_a_tracer_is_checked_by_its_own_choice():
+    config, column, state = start("full", wind=5., rain=2e-3, noise=2.)
+    dt = box.max_stable_dt(state, config, PARAMS, column, safety=.6)
+
+    def run(state, how):
+        end = box.run(whole(state), with_dycore(config, tracers=how), PARAMS, column, dt, 3)
+        return end._replace(state=apart(end.state))
+
+    one = model("full")
+    promise.checked_by_its_own(one._replace(state=apart(state)), run)
+
+
 def test_a_bad_value_stops_the_run():
     config, column, state = start("full")
     bad = np.ones((2, *config.dycore.shape))

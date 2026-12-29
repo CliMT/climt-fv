@@ -246,7 +246,8 @@ def max_stable_dt(state, config, planet, *, safety=.8):
     wave = xp.sqrt((2 * planet.omega)**2 + 4 * planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
     frequency = (xp.max(wind) + wave) / 3**.5
     if not tracers.none(state.tracers):
-        strictest = min(latlon.COURANT[how.scheme] for how in tracers.kinds(config.tracers))
+        strictest = min(latlon.COURANT[how.scheme]
+                        for how in tracers.choices(config.tracers, len(state.tracers)))
         frequency = xp.maximum(frequency, xp.max(wind) / strictest)
     return safety / frequency
 
