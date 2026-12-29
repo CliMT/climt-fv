@@ -1,5 +1,7 @@
 """The saturated column that holds its dry air, its emission and its runaway threshold."""
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -80,11 +82,20 @@ def test_humidity_per_level():
     (dict(dry_mass=0.), "dry_mass.*1e-3 kg/m2"), (dict(dry_mass=-1.), "dry_mass"), (dict(dry_mass=np.nan), "dry_mass"),
     (dict(humidity=0.), "humidity.*0"), (dict(humidity=1.2), "humidity.*1.2"),
     (dict(humidity=np.ones(479)), "479.*480"), (dict(p_top=0.), "p_top"),
+    (dict(rounding=0.), "rounding"), (dict(dry_mass=np.array([1e4, 1e3])), "dry_mass.*one number"),
     (dict(dry_mass=1e-3, p_top=5e3), "5000.*p_top|p_top.*5000")])
 def test_refuses(changes, words):
     for function in (olr, profile):
         with pytest.raises(ValueError, match=words):
             function(280., params(1e4)._replace(**changes))
+
+
+def test_ground_without_a_temperature_is_nan():
+    """Without a warning, and without a trace in the columns beside it."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        emission = olr(np.array([np.nan, 0., -5., 300.]), params(1e4), Config(60))
+    assert np.isnan(emission[:3]).all() and emission[3] == pytest.approx(olr(300., params(1e4), Config(60)), rel=1e-12)
 
 
 def test_public_names():

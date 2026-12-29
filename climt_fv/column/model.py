@@ -143,15 +143,18 @@ def _check(t_ground, params, config, xp):
                          f"{config.levels} levels")
     if xp is not np:
         return
-    if not params.dry_mass > 0:
-        raise ValueError(f"dry_mass must be above 0 kg/m2, got {params.dry_mass}. For steam take a small one, such as "
-                         "1e-3 kg/m2")
+    if np.ndim(params.dry_mass) or not params.dry_mass > 0:
+        raise ValueError(f"dry_mass must be one number above 0 kg/m2, got {params.dry_mass}. For steam take a small "
+                         "one, such as 1e-3 kg/m2")
     if not (np.all(np.greater(params.humidity, 0)) and np.all(np.less_equal(params.humidity, 1))):
         raise ValueError(f"humidity must be above 0 and at most 1, got values from {np.min(params.humidity)} to "
                          f"{np.max(params.humidity)}")
     if not params.p_top > 0:
         raise ValueError(f"p_top must be above 0 Pa, got {params.p_top}")
-    # Without the weight of the vapour above the ground, which is less than e_s unless the air is nearly all steam.
+    if not params.rounding > 0:
+        raise ValueError(f"rounding must be above 0 K, got {params.rounding}. For a sharp tropopause take a small one, "
+                         "but not for gradients")
+    # An estimate from above: the dry air weighs dry_mass g0, and the vapour less than e_s at the ground.
     ground = np.min(params.dry_mass * params.planet.g0
                     + dycore.moist.saturation_pressure(t_ground, params.e_ref, params.planet), initial=np.inf)
     if ground <= params.p_top:
@@ -163,8 +166,8 @@ def _column(t_ground, params, config):
     """(profile, emission) with the dry air of ``params``, NaN where that fails."""
     xp = _namespace(t_ground, params)
     t_ground = xp.asarray(t_ground, dtype=float)
-    _check(t_ground, params, config, xp)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):     # where no column exists
+        _check(t_ground, params, config, xp)
         air, emission, dry = _air(t_ground, _dry_pressure(t_ground, params, config, xp), params, config, xp)
         exists = (abs(dry / params.dry_mass - 1) < _DRY_AIR) & (air.p[-1] > params.p_top) & xp.isfinite(emission)
     return tree_map(lambda x: xp.where(exists, x, np.nan), (air, emission))
