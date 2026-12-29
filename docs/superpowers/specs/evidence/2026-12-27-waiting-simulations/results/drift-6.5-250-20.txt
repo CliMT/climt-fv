@@ -1,0 +1,13 @@
+lapse 6.5 K/km, saturation 250 Pa, condensation time 20 s, largest vapour share 0.00175
+   25 s  drift   0.156  lifted   0.049  warmed  0.999  pattern  0.348  w  0.84  0.84
+   50 s  drift   0.261  lifted   0.185  warmed  0.999  pattern  0.810  w  1.56  1.56
+   75 s  drift   0.442  lifted   0.408  warmed  0.998  pattern  0.926  w  2.31  2.30
+  100 s  drift   0.720  lifted   0.712  warmed  0.997  pattern  0.969  w  2.79  2.78
+  125 s  drift   1.075  lifted   1.091  warmed  0.996  pattern  0.985  w  3.19  3.18
+  150 s  drift   1.491  lifted   1.535  warmed  0.995  pattern  0.961  w  3.35  3.34
+  175 s  drift   2.056  lifted   2.019  warmed  0.994  pattern  0.864  w  3.37  3.35
+  200 s  drift   2.662  lifted   2.532  warmed  0.992  pattern  0.785  w  3.24  3.17
+  225 s  drift   3.341  lifted   3.061  warmed  0.989  pattern  0.730  w  3.24  3.15
+  250 s  drift   3.920  lifted   3.599  warmed  0.986  pattern  0.723  w  3.13  3.05
+  275 s  drift   4.451  lifted   4.153  warmed  0.983  pattern  0.750  w  2.93  2.86
+  300 s  drift   4.926  lifted   4.711  warmed  0.981  pattern  0.788  w  2.66  2.62

@@ -1,0 +1,4 @@
+beside a pole: rms 0.65 m/s, after the filter 0.072; variance grows by -0.1 a day by the forces and -0.7 by advection; rms of the rates 0.01 and 0.19 m/s per hour; largest v 69 m/s
+the next: rms 0.21 m/s, after the filter 0.050; variance grows by -0.3 a day by the forces and +0.3 by advection; rms of the rates 0.01 and 0.05 m/s per hour; largest v 26 m/s
+the third: rms 0.19 m/s, after the filter 0.068; variance grows by -0.2 a day by the forces and +0.3 by advection; rms of the rates 0.01 and 0.04 m/s per hour; largest v 25 m/s
+at 30 degrees: rms 0.99 m/s, after the filter 0.987; variance grows by +0.3 a day by the forces and +0.2 by advection; rms of the rates 0.05 and 0.14 m/s per hour; largest v 51 m/s

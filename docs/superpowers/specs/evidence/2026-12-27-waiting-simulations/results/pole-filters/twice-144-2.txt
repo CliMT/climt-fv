@@ -1,0 +1,10 @@
+144 rows, seed 2, upwind 1.0, step 6 s, start: lowest 0.536
+  day  0.25 lowest +0.3317 at lat +59.4 lon  82.5, largest wind   2853
+  day  0.50 lowest +0.1601 at lat +68.1 lon  65.0, largest wind   2472
+  day  0.75 lowest +0.1439 at lat +70.6 lon  98.8, largest wind   2538
+  day  1.00 lowest +0.2382 at lat +64.4 lon 120.0, largest wind   2783
+  day  1.25 lowest +0.2102 at lat +63.1 lon 113.8, largest wind   2765
+  day  1.50 lowest +0.2475 at lat +61.9 lon 133.8, largest wind   3237
+  day  1.75 lowest +0.3132 at lat +65.6 lon 108.7, largest wind   3565
+  day  2.00 lowest +0.3130 at lat +65.6 lon 108.7, largest wind   2882
+  RAN, energy -0.06 of the kinetic

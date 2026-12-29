@@ -1,0 +1,18 @@
+rows=1 columns=48 share=.5,.6,.65,.7,.8,1
+    .5 x limit,  3.498 s:   +0.0000 per hour; wave (0, 0), turns -0.00 pi, its sound 0.00 pi; 0 of 25 waves grow by more than 0.1 per hour
+    .6 x limit,  4.198 s:   +0.0000 per hour; wave (1, 0), turns -0.00 pi, its sound 0.06 pi; 0 of 25 waves grow by more than 0.1 per hour
+   .65 x limit,  4.548 s:   +4.5006 per hour; wave (22, 0), turns +1.00 pi, its sound 0.98 pi; 1 of 25 waves grow by more than 0.1 per hour
+    .7 x limit,  4.897 s:  +10.8561 per hour; wave (18, 0), turns +0.99 pi, its sound 0.98 pi; 2 of 25 waves grow by more than 0.1 per hour
+    .8 x limit,  5.597 s:  +14.5040 per hour; wave (14, 0), turns +0.98 pi, its sound 0.96 pi; 1 of 25 waves grow by more than 0.1 per hour
+     1 x limit,  6.996 s:  +14.5421 per hour; wave (11, 0), turns +0.97 pi, its sound 1.00 pi; 2 of 25 waves grow by more than 0.1 per hour
+rows=24 columns=24 share=.6,.8
+    .6 x limit,  2.968 s:   +0.0000 per hour; wave (1, -2), turns +0.00 pi, its sound 0.19 pi; 0 of 312 waves grow by more than 0.1 per hour
+    .8 x limit,  3.958 s:  +19.7613 per hour; wave (6, 8), turns +0.99 pi, its sound 0.96 pi; 20 of 312 waves grow by more than 0.1 per hour
+lattice=hexagons rows=24 columns=24 share=.6,.8,1
+    .6 x limit,  3.428 s:   +0.0000 per hour; wave (1, -1), turns +0.00 pi, its sound 0.19 pi; 0 of 312 waves grow by more than 0.1 per hour
+    .8 x limit,  4.570 s:  +17.2930 per hour; wave (8, 1), turns +0.99 pi, its sound 0.95 pi; 16 of 312 waves grow by more than 0.1 per hour
+     1 x limit,  5.713 s:  +18.9565 per hour; wave (6, 5), turns +0.98 pi, its sound 0.95 pi; 6 of 312 waves grow by more than 0.1 per hour
+lattice=hexagons rows=12 columns=12 share=.8,1,1.1
+    .8 x limit,  4.570 s:   +9.7446 per hour; wave (4, 4), turns +0.99 pi, its sound 0.99 pi; 2 of 84 waves grow by more than 0.1 per hour
+     1 x limit,  5.713 s:   +2.6397 per hour; wave (3, 0), turns +0.97 pi, its sound 1.01 pi; 2 of 84 waves grow by more than 0.1 per hour
+   1.1 x limit,  6.284 s:  +14.5460 per hour; wave (3, 2), turns +0.97 pi, its sound 1.00 pi; 4 of 84 waves grow by more than 0.1 per hour

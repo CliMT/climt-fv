@@ -176,6 +176,9 @@ in e-foldings per hour:
 | hexagons | 0.8 | 17 | – | – | 0 | 0 | – |
 
 - *Which waves:* those of sound that turn through half a circle per step. In the growing cases above the eigenvalue sits at 0.97 to 1.00 π. A conjecture for the reason: sound going east and sound going west then both just change sign, the terms held over the stage cannot tell them apart, and the shear lets one feed the other.
+- *When, without damping:* in the slice of the table nothing grows at 0.6 of the limit, and 4.5 per hour at 0.65. The shortest wave reaches half a turn at c Δt √(Σ 1/Δx²) = π/2, which is 0.56 (1 + wind/c) of the limit, and below that no wave can. At the default step the fastest grows by 27, 15 and 1.2 per hour with cells of 0.5, 1 and 2 km and not with
+  cells of 4 and 10 km. With the lowest wind at 0 it is 0 for 20 m/s of shear over the depth, 6 for 40 and 7 for 60. Noise in a small box, which holds few waves, can miss it.
+- *What does not help instead of damping:* off-centring of 0.3 (12 per hour), 8 sub-steps (14), `upwind5` (12), `centred2` (25), 20 layers (15).
 - *The damping* is a field of the configuration, `sound_damping`: the second push of a sub-step takes the new pressure p and adds 2 × `sound_damping` × (p − the pressure before the sub-step). The change of pressure in a sub-step is minus the convergence of the air times its stiffness, so this pushes against convergence, that is against sound, and hardly against slow motion.
 - *Why 0.05:* 0.02 is too little for twice the shear, and with 0.2 long waves begin to grow. With 0.05 no wave grew with cells of 0.5 to 100 km, 2 to 8 sub-steps, `upwind3` or `upwind5`. With `centred2` the fastest grows by 0.04 per hour, and without off-centring by 0.06.
 - *What else it cures:* sound at rest on climt's layers with cells of 250 m, from 0.02 per hour to 3×10⁻⁵.
@@ -197,6 +200,10 @@ in e-foldings per hour:
 
 So it matters while a start still rings with sound. In a cloud that forms from rest it takes 0.17 and 0.15 W/m² out, with cells of 400 and 200 m (section 5 has the numbers without it). Each split step now differs from the explicit one by the second order of the step in the winds too, where without damping it is the third. A dry layer beside a limited moist one can fall to −4×10⁻⁷ kg/kg, where it stayed at round-off.
 The scans, the runs and their scripts are in `docs/superpowers/specs/evidence/2026-12-27-sound-in-shear/`.
+
+**Uniform wind and other settings.** *Measured* without damping, from noise in 800 steps on squares: at the limit nothing grows in winds of 0, 60 and 100 m/s along x or 60 m/s along both, with vapour of 0.02 at the ground, or at 20 m/s with `upwind1`, `upwind5`, `weno5z` or a limiter. `centred2`, `centred4` and `centred6` damp nothing and stay level.
+Over a hill of up to 1000 m the noise goes up and down with the flow, by a factor of 7 at most, without a trend.
+Scripts for this and for the scans without damping: `step_limit.py`, `shear.py` and `resonance.py` in `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/`.
 
 ## 4. The box's benchmarks
 
@@ -251,13 +258,25 @@ Returning the loss as heat looks possible: the trapezoidal rule conserves the qu
 
 **In the package** the losses were the same while it pushed the winds once. With half before and half after they are 311 J/m² at 400 m (+13 J/m² without off-centring) and 175 J/m² at 200 m in the density current, and 41 J/m² with rain, 22 at half the step. On climt's layers with cells of 10 km the loss is 150 J/m² in the first day, a mean of 0.002 W/m², where it was 356; the package was not run for longer. The package does not return the loss as heat, and whether it should is not decided.
 
+**The violent start with nearly pure vapour** (`test_nearly_pure_vapour`, 600 s) has an energy error that was suspected to be sound. It is not: it comes from the condensation, which is held over a step. *Measured* over a ground at 305 K and without the damping of sound, the energy that the budget does not account for, W/m²:
+
+| step | sub-steps | with condensation | without |
+|---|---|---|---|
+| 0.25 s | explicit | 6.2 | −0.06 |
+| 0.125 s | explicit | 3.1 | −0.01 |
+| 0.25 s | 4 | 5.2 | −0.14 |
+| 0.5 s | 4 | 10.5 | |
+| 1 s | 4 | 21.6 | |
+
+The error follows the length of the whole step, however finely sound moves. Over a ground at 320 K it is 10.7, 5.4, 6.6, 13.6 and 91 W/m², so there a step of 1 s is too long for the condensation.
+Script: `docs/superpowers/specs/evidence/2026-12-27-waiting-simulations/violent.py`.
+
 ## 6. Not tested
 
 - Water and hills in the linear scans.
-- The limit of section 3 in the full model in three dimensions with other winds than 20 m/s, and in any box with water, over hills, or with other schemes than `upwind3`.
+- Shear together with hills beyond one run.
 - The limiter on water beyond one case. The sub-steps change the mass and the fluxes after the limited face values are fixed, so nothing guarantees the bounds. In the one case tried in the package (`limiter="monotone"`, a dry layer at the lid or the ground beside vapour of 0.01, overturning wind, 40 steps at the longest step) the lowest mass
   fraction was 0, against −1.4×10⁻³ at the lid and −2.0×10⁻³ at the ground without a limiter.
-- The violent start with nearly pure vapour, whose energy error the handover of 2026-12-24 suspects to be sound.
 - Rotation, the sphere, the polar filter and the hydrostatic switch, which would drop the vertical solve. The package refuses sub-steps in the hydrostatic model.
 
 **An idea, not adopted:** let the mass that the sub-steps move take the momentum of the stage's wind along (section 1). Its numbers are from before the winds were pushed half before and half after, which cuts the same change 8 to 75 times by itself. One more term in the wind's sub-step does it. In a trial outside the package it cut the change of momentum after 100 steps, of the longest or nearly so, by 18 to 85 times in four boxes: from 1.2×10⁻² to 1.4×10⁻⁴ of the sum of mass × |wind| in a

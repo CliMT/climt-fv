@@ -126,7 +126,7 @@ runs `centred4`, which has no damping part, and `upwind5` put in about the same,
 
 **Closed budgets do not say which run is right.** In the full dry model Nu is 9.7 with both centred schemes and 11.1 to 11.4 with the others; in
 the hydrostatic one 17.7 against 16.7 to 17.4. In each run the plate and the work of buoyancy give the same Nu to 0.1. Which value is nearer the
-truth needs a resolved run, which is not here. Section 4 has a series of finer grids in two dimensions.
+truth needs finer grids. On 64 levels the full model gives 8.7 to 8.9 with either scheme (section 4): 9.7 is nearer, and both are too high.
 
 ## 3. Wind speed and pattern
 
@@ -257,8 +257,21 @@ units after 60 of spin-up, with the range of its quarters:
 
 On 96 levels the three choices with `upwind3` agree. On 24 the default is about 3 above that, and with b and the winds extrapolated `upwind3` is
 within 0.4. This is one run each, and on 96 levels Nu still falls from the first quarter to the last, so a difference of about 0.5, such as that of
-`centred2` on 96 levels, means nothing here. In three dimensions there is no such series. That the 11.1 of `upwind3` in section 2 is too large as
-well is a *conjecture*.
+`centred2` on 96 levels, means nothing here.
+
+**In three dimensions it is the same.** *Measured* for the full dry model of section 2, Nu at the lower plate over 40 time units after 40 of
+spin-up, and what the scheme takes out as a share of friction, in %:
+
+| scheme, extrapolated | 24 levels | 48 levels | 64 levels |
+|---|---|---|---|
+| centred2, nothing | 9.7 | 8.9 | 8.9 |
+| upwind3, nothing | 11.1 (loss 10.8) | 9.1 (2.3) | 8.8 (1.1) |
+| upwind3, b and winds | 9.6 (8.0) | 9.1 (1.8) | 8.7 (0.9) |
+
+From 48 levels on the three agree to 0.2, and within a run Nu from the plate, from the work and from friction (with the loss added) differ by as
+much. So the 11.1 of `upwind3` in section 2 is too large by about 2.3, a quarter. About 0.9 of that comes from the coarse grid with any faces, and
+the other 1.4 from the faces next to the plates. On 24 levels take `centred2` or extrapolate b and the winds; on 48 the choice no longer shows.
+This is one run each, and a run on 96 levels is not here. The hydrostatic model was not refined.
 
 ## 5. What a closed budget does not show: weak flow below onset
 

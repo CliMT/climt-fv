@@ -1,0 +1,8 @@
+fluxes, 16 rows: errors 2.23e-04 2.57e-04 5.26e-04, energy -2.7e-03; rates bring +2.5e-05
+fluxes, 32 rows: errors 5.61e-05 6.71e-05 1.96e-04, energy -3.6e-04; rates bring +2.5e-05
+none, 16 rows: errors 2.21e-04 2.55e-04 5.16e-04, energy -2.7e-03; rates bring +1.8e-18
+none, 32 rows: errors 5.60e-05 6.69e-05 1.81e-04, energy -3.6e-04; rates bring +1.8e-18
+none, 64 rows: errors 1.37e-05 1.64e-05 5.51e-05, energy -4.7e-05; rates bring +1.8e-18
+twice, 16 rows: errors 2.20e-04 2.54e-04 5.67e-04, energy -2.7e-03; rates bring +2.7e-17
+twice, 32 rows: errors 5.60e-05 6.69e-05 2.28e-04, energy -3.7e-04; rates bring +2.7e-17
+twice, 64 rows: errors 1.37e-05 1.64e-05 6.36e-05, energy -4.7e-05; rates bring +2.7e-17

@@ -1,0 +1,13 @@
+180 rows, dt 120.5 s, 717 steps a day
+day 1: lowest pressure 999.64 hPa, 369 s
+day 2: lowest pressure 999.43 hPa, 296 s
+day 3: lowest pressure 998.97 hPa, 295 s
+day 4: lowest pressure 998.30 hPa, 295 s
+day 5: lowest pressure 996.72 hPa, 295 s
+day 6: lowest pressure 993.43 hPa, 323 s
+day 7: lowest pressure 986.11 hPa, 330 s
+day 8: lowest pressure 967.47 hPa, 331 s
+day 9: lowest pressure 941.74 hPa, 2136 s
+day 10: lowest pressure 929.15 hPa, 2677 s
+days 5 to 10: rms [0.072 0.059 0.106 0.25  0.481 0.7  ] hPa against the spectral core
+energy -7.7e-08 W/m2, mass -1.2e-15

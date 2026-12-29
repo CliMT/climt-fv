@@ -1,0 +1,4 @@
+rows=1 columns=48 n=4 dt=5.597 time=7200             dt/limit 0.80, Ri 3.63: grows    +nan per hour, nan of the noise at the end; wave (0, 0) holds nan %, layer 0 of 10
+rows=1 columns=48 n=4 dt=3.6 time=7200               dt/limit 0.51, Ri 3.63: grows   -0.08 per hour, 4.1e-01 of the noise at the end; wave (-2, 0) holds 59 %, layer 1 of 10
+rows=24 columns=24 n=4 dt=2.7 time=7200              dt/limit 0.55, Ri 3.63: grows   +0.11 per hour, 9.0e-01 of the noise at the end; wave (1, -1) holds 9 %, layer 1 of 10
+rows=24 columns=24 n=4 dt=3.958 time=3600            dt/limit 0.80, Ri 3.63: grows  +18.35 per hour, 5.8e+06 of the noise at the end; wave (6, 8) holds 65 %, layer 4 of 10

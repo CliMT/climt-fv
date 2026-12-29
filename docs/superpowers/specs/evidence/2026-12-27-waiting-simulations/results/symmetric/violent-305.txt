@@ -1,0 +1,6 @@
+ground 305 K, step 0.25 s, 0 sub-steps, off-centring 0.1, condensation time 20 s: energy gap +6.208 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.125 s, 0 sub-steps, off-centring 0.1, condensation time 20 s: energy gap +3.108 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.25 s, 4 sub-steps, off-centring 0.1, condensation time 20 s: energy gap +5.207 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.5 s, 4 sub-steps, off-centring 0.1, condensation time 20 s: energy gap +10.545 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 1.0 s, 4 sub-steps, off-centring 0.1, condensation time 20 s: energy gap +21.569 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.25 s, 4 sub-steps, off-centring 0.1, condensation time 1e+30 s: energy gap -0.141 W/m2, largest vapour 0.11, w 45.8 m/s
