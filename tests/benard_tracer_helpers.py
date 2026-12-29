@@ -17,7 +17,8 @@ def model(config=CONFIG, params=PARAMS, step=step, wrap=lambda f: f, safety=.6):
     dt = max_stable_dt(config, params, speed=SPEED, safety=safety)
 
     def one(state, limiter, positive):
-        return step(state, replace(config, tracer_limiter=limiter, tracer_positive=positive), params, dt)
+        how = replace(config.tracers, limiter=limiter, positive=positive)
+        return step(state, replace(config, tracers=how), params, dt)
 
     # the density is constant, so amounts are concentrations
     return Model(random_state(config), lambda s: np.ones(config.shape), 1., wrap(one))

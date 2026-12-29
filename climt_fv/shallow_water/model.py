@@ -21,7 +21,7 @@ Passive tracers, amounts q = h c per area, move with the same mass fluxes:
 
     dq/dt = −(∂(U c)/∂x + ∂(V c)/∂y) + c S
 
-c on the faces is upwinded by ``p.scalar_scheme`` and ``p.tracer_limiter``,
+c on the faces is that which ``p.tracers``, a ``climt_fv.Transport``, chooses,
 and S is what the damping of h adds to h, so that a uniform c stays uniform.
 The total of a tracer is kept but for this term: where the relaxation of h or a
 sponge takes water, its tracer goes with it, and water that they bring has the
@@ -84,7 +84,7 @@ def _carry(state, U, V, damped, p, g):
     if tracers.none(state.tracers):
         return _Carried(*[state.tracers] * 4)
     c = state.tracers / state.h
-    x, y = (flux * face_value(c, flux, g.grid, axis=axis, scheme=p.scalar_scheme, limiter=p.tracer_limiter)
+    x, y = (flux * face_value(c, flux, g.grid, axis=axis, scheme=p.tracers.scheme, limiter=p.tracers.limiter)
             for flux, axis in ((U, -1), (V, -2)))
     return _Carried(x, y, c * damped, 0.0 * c)
 
@@ -120,7 +120,7 @@ def tendency(state, p, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     traced scalar under JAX, so gradients with respect to τ₀ flow through it);
     ``phys`` (an ``SWPhys``; None means ``p.phys()``) supplies g′, H, r, γ_h and A,
     and may hold traced scalars; wall-face tendencies are set to 0 last. The
-    rates of the tracers are those without ``p.tracer_positive``, which needs
+    rates of the tracers are those without ``p.tracers.positive``, which needs
     the length of a step."""
     return _tendency(state, p, t, forcing, wind_scale, phys)[:2]
 
@@ -197,7 +197,7 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
     see t, t + dt and t + dt/2. The step flux is the RK3 combination of the
     stage mass fluxes: h_new = h − dt·divergence(step flux) where nothing else
     changes h, that is without forcing, γ_h and sponges.
-    With ``p.tracer_positive`` the tracers' outflow over the step is cut so
+    With ``p.tracers.positive`` the tracers' outflow over the step is cut so
     that none falls below 0 (Skamarock 2006)."""
 
     namespace(state.h, dt)      # the float64 check
@@ -208,7 +208,7 @@ def step(state, p, dt, t=0.0, forcing=None, wind_scale=1.0, phys=None):
         return (tend, 1.0), (flux, carried)
 
     (new, _), (flux, carried) = ssp_rk3((state, t), rhs, dt)
-    if p.tracer_positive and not tracers.none(state.tracers):
+    if p.tracers.positive and not tracers.none(state.tracers):
         new = new._replace(tracers=_cut(state.tracers, carried, dt, p, _geometry(p)))
     return new, flux
 
@@ -393,7 +393,7 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     divides by it.
 
     Raises ValueError before stepping if they have another shape, or one is
-    negative with ``p.tracer_positive``, if u, v or h does not have the shape of
+    negative with ``p.tracers.positive``, if u, v or h does not have the shape of
     the grid or there is flow through a wall, if a value of ``phys`` is one that
     ``SWParams`` would refuse, or if ``dt > max_stable_dt(p, safety=1.0)``,
     and FloatingPointError("step n: ...") if a field is non-finite or
@@ -403,7 +403,7 @@ def run(state, p, dt, nsteps, *, save_every=None, forcing=None, check_every=200,
     phys = _concrete_phys(p, phys)
     dt = _check_args(p, dt, nsteps, save_every, check_every, phys)
     state = SWState(*state)
-    state = state._replace(tracers=tracers.prepared(state.tracers, (p.ny, p.nx), positive=p.tracer_positive))
+    state = state._replace(tracers=tracers.prepared(state.tracers, (p.ny, p.nx), positive=p.tracers.positive))
     if not positive_h and (p.nonlinear or not tracers.none(state.tracers)):
         raise ValueError("positive_h=False needs a linear model (nonlinear=False) without tracers: the others divide "
                          "by h")

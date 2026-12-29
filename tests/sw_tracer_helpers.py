@@ -23,7 +23,7 @@ def model(p=PARAMS, step=step, wrap=lambda f: f):
     dt = max_stable_dt(p, safety=.7)
 
     def one(state, limiter, positive):
-        q = replace(p, tracer_limiter=limiter, tracer_positive=positive)
+        q = replace(p, tracers=replace(p.tracers, limiter=limiter, positive=positive))
         return step(state, q, dt)[0]
 
     return Model(rough(p), lambda s: s.h, 1., wrap(one))

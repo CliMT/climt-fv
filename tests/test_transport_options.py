@@ -1,5 +1,6 @@
 """``Transport``, which says how a field is carried, and the old names of the configurations."""
 
+import functools
 import warnings
 from dataclasses import InitVar, dataclass, replace
 
@@ -12,7 +13,9 @@ from climt_fv.dycore import DycoreConfig, tendency
 from climt_fv.dycore.energy import slopes
 from climt_fv.dycore.motion import motion_and_parts
 from climt_fv.planet import Planet
-from tests import benard_tracer_helpers, tracer_promises
+from climt_fv.shallow_water import SWParams
+from climt_fv.shallow_water import sphere as shallow_sphere
+from tests import benard_tracer_helpers, sphere_helpers, tracer_promises
 from tests.benard_helpers import random_state
 from tests.dycore_helpers import rough_state
 
@@ -223,3 +226,39 @@ def test_the_strictest_scheme_in_use_sets_the_step_of_the_boussinesq_box():
         assert longest(**{name: Transport("centred6", None)}) == strict
     assert longest(q=Transport("centred6", None)) == longest()                          # dry air has no q
     assert longest(q=Transport("centred6", None), moist=True) < longest(moist=True)
+
+
+# ------------------------------------------------------------------ the shallow-water models
+
+LAYERS = {"plane": SWParams, "sphere": functools.partial(shallow_sphere.SphereConfig, 8)}
+
+
+@pytest.mark.parametrize("make", LAYERS.values(), ids=LAYERS)
+@pytest.mark.parametrize("old, new", [
+    (dict(scalar_scheme="upwind5"), Transport("upwind5")),
+    (dict(tracer_limiter=None, tracer_positive=True), Transport("upwind3", None, positive=True))])
+def test_old_names_of_shallow_water_are_the_new_ones(make, old, new):
+    with pytest.warns(DeprecationWarning):
+        config = make(**old)
+    assert config == make(tracers=new) and config != make() == make(tracers=BOUNDED)
+    with pytest.warns(DeprecationWarning):
+        assert replace(config, tracer_limiter="colella_sekora").tracers == replace(new, limiter="colella_sekora")
+
+
+@pytest.mark.parametrize("make", LAYERS.values(), ids=LAYERS)
+def test_shallow_water_refuses_a_limiter_that_it_does_not_know(make):
+    with pytest.raises(ValueError, match="tracers=.*limiter 'positive'"):
+        make(tracers=Transport("upwind3", "positive"))
+
+
+def test_the_scheme_of_the_tracers_sets_the_step_on_the_sphere_only_if_there_are_any():
+    """The wind is so fast that the waves count little, and the limit of the tracers does."""
+    config, state, _ = sphere_helpers.random_state(10, 16, wind=3000.)
+    strict = replace(config, tracers=Transport("centred6"))
+
+    def longest(config, state):
+        return shallow_sphere.max_stable_dt(state, config, sphere_helpers.PLANET)
+
+    assert longest(strict, state) == longest(config, state)
+    state = state._replace(tracers=state.h[None])
+    assert longest(strict, state) < .8 * longest(config, state)
