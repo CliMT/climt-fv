@@ -1,0 +1,6 @@
+400 m upwind5 humidity 0.80, minute  0: mixed share 0.000, cloud 0.000 kg/m2, largest w   0.0 m/s, energy budget +0.00 W/m2
+400 m upwind5 humidity 0.80, minute  2: mixed share 0.084, cloud 0.189 kg/m2, largest w   5.1 m/s, energy budget -0.05 W/m2
+400 m upwind5 humidity 0.80, minute  4: mixed share 0.159, cloud 0.859 kg/m2, largest w  12.9 m/s, energy budget -0.06 W/m2
+400 m upwind5 humidity 0.80, minute  6: mixed share 0.221, cloud 2.364 kg/m2, largest w  26.9 m/s, energy budget -0.07 W/m2
+400 m upwind5 humidity 0.80, minute  8: mixed share 0.332, cloud 4.650 kg/m2, largest w  38.6 m/s, energy budget -0.06 W/m2
+400 m upwind5 humidity 0.80, minute 10: mixed share 0.443, cloud 6.202 kg/m2, largest w  31.6 m/s, energy budget -0.13 W/m2

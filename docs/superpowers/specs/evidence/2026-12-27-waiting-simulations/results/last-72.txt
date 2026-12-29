@@ -1,0 +1,14 @@
+72 rows, seed 2, upwind 1.0, step 21 s, from day 0.5
+  +0.00 h lowest +0.174 at lat +68.8 lon  67.5
+  +0.25 h lowest +0.171 at lat +68.8 lon  72.5
+  +0.50 h lowest +0.147 at lat +88.8 lon 140.0
+  +0.75 h lowest +0.161 at lat +88.8 lon  82.5
+  +1.00 h lowest +0.127 at lat +88.8 lon  85.0
+  +1.25 h lowest +0.163 at lat +68.8 lon  90.0
+  +1.50 h lowest +0.144 at lat +88.8 lon 120.0
+  +1.75 h lowest +0.163 at lat +68.8 lon 100.0
+  +2.00 h lowest +0.096 at lat +88.8 lon 140.0
+  +2.25 h lowest +0.167 at lat +68.8 lon 110.0
+  +2.50 h lowest +0.095 at lat +88.8 lon  82.5
+  +2.75 h lowest -0.100 at lat +88.8 lon  82.5
+  +3.00 h lowest +nan at lat -88.8 lon   0.0

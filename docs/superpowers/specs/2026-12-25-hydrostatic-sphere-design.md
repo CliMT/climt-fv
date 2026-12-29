@@ -115,7 +115,7 @@ The score is the rms difference of surface pressure, as in Lauritzen et al. (201
 - **What the error is.** The wave is late and too weak. Moving ours by the lag removes about half of the squared difference on days 7 to 9 at 64 rows. Both parts shrink as the grid gets finer.
 - **How fast it shrinks.** Between 48 and 64 rows the lag falls with a power of about 1.4 of the spacing and the rms with 1.0 to 1.4. That is not yet the second order of the scheme. These grids are too coarse to show it.
 - **Beside CAM-FV.** At 2° it is 0.3 hPa from its references at day 7 and 1.5 at day 9, at 1° 0.11 and 0.53; the references differ among themselves by 0.12 and 0.41. (Read off figures 21 and 23 to about 15 %, and against other references.) Ours at 2.8° is a little worse than CAM-FV at 2°.
-- **The gate of the parent design,** within the spread of the published references, cannot be met at these grids by any of the models of that paper: none had converged at 2°, and at 1° CAM-FV was only getting there. So it becomes: **at 180 rows (1°), no further from the references than CAM-FV at 1°.** Not run yet (section 8).
+- **The gate of the parent design,** within the spread of the published references, cannot be met at these grids by any of the models of that paper: none had converged at 2°, and at 1° CAM-FV was only getting there. So it becomes: **at 180 rows (1°), no further from the references than CAM-FV at 1°.** Run on 28 December 2026 with the library (0a07477) and met: 0.106 hPa on day 7 and 0.481 on day 9, with lags of 0.4° and 0.9°. Day 7 is level with CAM-FV rather than better, since its 0.11 was read off to 15 %. From 64 to 180 rows the rms falls with a power of about 1.4 of the spacing. The rms cannot show more than that here, because the core is one run that is not shown to be converged.
 
 ### 6.2 Held and Suarez's climate
 
@@ -164,7 +164,7 @@ follows climt's port of the DCMIP code.
 
 ## 8. What stays open
 
-1. **The wave at 1°.** The gate above needs it and the prototype has not run it: about 5 hours on an idle machine.
+1. **The wave at 1°.** Done on 28 December 2026 (section 6.1): 5 to 6 minutes a day of the wave on the performance cores.
 2. **A cyclone that can be compared.** The published runs start at about 0.5°, which is tens of hours with this prototype. Sub-steps shorten that by less than 3 (section 2).
 3. **Wind over a pole at fine grids.** The filter acts on the wind, so the wind over the pole limits the step (section 4.7). The runs here could carry that. A climate at 1° would take steps about three times shorter for it, and sub-steps for the fast waves do not help, because this is the wind's own limit. The equation set names the two ways out; one of them is needed before a long climate run at 1°.
 4. **The rotated versions** of the baroclinic wave cannot be run, because the planet turns about the grid's axis.

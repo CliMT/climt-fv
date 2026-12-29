@@ -1,0 +1,7 @@
+ground 305 K, step 0.25 s, 0 sub-steps, off-centring 0.1: energy gap +6.208 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.125 s, 0 sub-steps, off-centring 0.1: energy gap +3.108 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.25 s, 2 sub-steps, off-centring 0.1: energy gap +4.183 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.25 s, 4 sub-steps, off-centring 0.1: energy gap +5.218 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.25 s, 4 sub-steps, off-centring 0.0: energy gap +6.276 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 0.5 s, 4 sub-steps, off-centring 0.1: energy gap +10.555 W/m2, largest vapour 0.10, w 33.1 m/s
+ground 305 K, step 1.0 s, 4 sub-steps, off-centring 0.1: energy gap +21.524 W/m2, largest vapour 0.10, w 33.0 m/s

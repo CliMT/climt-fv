@@ -1,0 +1,5 @@
+n=4                                                  dt/limit 0.80, Ri 3.63: grows  +18.74 per hour, 1.5e+07 of the noise at the end; wave (2, 6) holds 39 %, layer 4 of 10
+n=0 dt=1                                             dt/limit 0.84, Ri 3.63: grows   -0.39 per hour, 7.2e-01 of the noise at the end; wave (0, 1) holds 16 %, layer 3 of 10
+n=0 dt=0.5                                           dt/limit 0.42, Ri 3.63: grows   -0.29 per hour, 7.3e-01 of the noise at the end; wave (0, 1) holds 18 %, layer 3 of 10
+n=4 dt=2                                             dt/limit 0.40, Ri 3.63: grows   -0.37 per hour, 7.1e-01 of the noise at the end; wave (0, 1) holds 12 %, layer 3 of 10
+n=4 dt=5.4                                           dt/limit 1.09, Ri 3.63: grows   -0.36 per hour, 7.4e-01 of the noise at the end; wave (0, 1) holds 12 %, layer 3 of 10
