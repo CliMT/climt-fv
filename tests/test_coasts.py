@@ -7,9 +7,11 @@ from climt_fv import reconstruct
 from climt_fv.cgrid import (
     CGridMetrics,
     close_faces,
+    corner_vorticity,
     divergence,
     grad_to_faces,
     kinetic_energy,
+    laplacian_vector,
     pv_flux,
     to_corners,
     to_faces,
@@ -137,6 +139,7 @@ def test_the_limiter_is_as_it_was_beside_walls(axis):
 # ------------------------------------------------------------------ momentum and mass on the C grid
 
 DX, DY = 1.0e5, 1.5e5
+WALLS = ("no-slip", "free-slip")
 
 
 @pytest.fixture(params=list(TOPOLOGIES))
@@ -154,6 +157,9 @@ def _operators(f, m):
            ("to_corners", "q"): to_corners(f["h"], m)}
     for scheme in ("energy", "enstrophy"):
         out[f"Cu_{scheme}", "u"], out[f"Cv_{scheme}", "v"] = pv_flux(f["q"], f["U"], f["V"], m, scheme)
+    for walls in WALLS:
+        out[f"vorticity_{walls}", "q"] = corner_vorticity(f["u"], f["v"], m, walls=walls)
+        out[f"Vu_{walls}", "u"], out[f"Vv_{walls}", "v"] = laplacian_vector(f["u"], f["v"], m, 2.0, walls=walls)
     return out
 
 
@@ -212,6 +218,26 @@ def test_land_along_the_edge_is_a_wall_for_momentum():
     got = _operators({name: embed(a, (10, 12), 1e9) for name, a in f.items()}, plane)
     for key, a in _operators(f, basin).items():
         np.testing.assert_allclose(got[key], embed(a, (10, 12), 0.0), rtol=0, atol=1e-13 * abs(a).max(), err_msg=key[0])
+
+
+@pytest.mark.parametrize("walls, expected", [("no-slip", 2 * (-3 / 1 + 5 / 2)), ("free-slip", 0.0)])
+def test_vorticity_at_a_headland(walls, expected):
+    """The cell north-east of the corner is land, so v is known only to the west of it and u only to the south."""
+    m = CGridMetrics.cartesian(1.0, 2.0, False, False, wet=[[1, 1], [1, 0]])
+    u, v = np.zeros((2, 3)), np.zeros((3, 2))
+    u[0, 1], v[1, 0] = 5.0, 3.0
+    assert corner_vorticity(u, v, m, walls=walls)[1, 1] == expected
+
+
+@pytest.mark.parametrize("walls", WALLS)
+def test_viscosity_only_removes_energy(coast, walls):
+    m, f = coast
+    u, v = close_faces(f["u"], -1, m), close_faces(f["v"], -2, m)
+    Vu, Vv = laplacian_vector(u, v, m, 2.0, walls=walls)
+    D, zeta = divergence(u, v, m), corner_vorticity(u, v, m, walls=walls)
+    loss = 2.0 * ((D**2).sum() + (zeta**2 / np.where(m.wet_corners == 4, 1.0, 2.0)).sum())
+    assert np.any(zeta[:, m.wet_corners < 4] != 0) == (walls == "no-slip")
+    np.testing.assert_allclose((u * Vu).sum() + (v * Vv).sum(), -loss, rtol=1e-12)
 
 
 def test_no_mask_leaves_the_metrics_as_they_were():

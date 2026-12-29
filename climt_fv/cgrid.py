@@ -241,12 +241,22 @@ def corner_vorticity(u, v, m, *, walls="no-slip"):
       face values as inside;
     - ``walls="free-slip"``: ζ = 0 on every wall corner.
 
+    Beside coasts the same rules hold at every corner that has land around it. ζ there is the circulation of the
+    velocities on open faces over ``corner_area``, times 2 with "no-slip" and times 0 with "free-slip". Along a
+    straight coast that is the rule above, v − (−v) = 2v. At a headland, with one land cell, both derivatives lack the
+    velocity on one side, and both are doubled.
+
     Neither rule applies at a pole. There ζ is the circulation of the adjacent row's u around the polar cap over the
     cap's area, one value for every corner of the pole: positive for eastward flow at the north pole, negative at the
     south."""
     if walls not in ("no-slip", "free-slip"):
         raise ValueError(f'walls must be "no-slip" or "free-slip", got {walls!r}')
     xp = namespace(u, v, *m)
+    if m.wet is not None:
+        dv = _diff_to_faces(xp, close_faces(v, -2, m) * m.dist_v, -1, m, ghost=0.0)
+        du = _diff_to_faces(xp, close_faces(u, -1, m) * m.dist_u, -2, m, ghost=0.0)
+        slip = np.where(m.wet_corners == 4, 1.0, 2.0 if walls == "no-slip" else 0.0)
+        return slip * (dv - m.sign_y * du) / m.corner_area
     dv = _diff_to_faces(xp, v * m.dist_v, -1, m, ghost=-1.0)
     du = _diff_to_faces(xp, u * m.dist_u, -2, m, ghost=0.0 if m.poles else -1.0)
     circulation = dv - m.sign_y * du
@@ -327,7 +337,9 @@ def laplacian_vector(u, v, m, A, *, walls="no-slip"):
         V_u = A(∂D/∂x − ∂ζ/∂y),   V_v = A(∂D/∂y + ∂ζ/∂x),
 
     D = ``divergence``(u, v) at centres, ζ = ``corner_vorticity`` at corners, so the wall condition (``walls``) enters
-    only through ζ on wall corners. ζ is differenced along each face, over ``len_u`` and ``len_v``.
+    only through ζ on wall corners and, beside coasts, on corners with land around them. ζ is differenced along each
+    face, over ``len_u`` and ``len_v``. On a uniform grid with walls or coasts, this viscosity can only take energy out:
+    Σ (u V_u + v V_v) = −A (Σ D² + Σ ζ²/s), with s = 2 on "no-slip" corners and 1 elsewhere.
 
     On a "gl" grid the error in the rows nearest the poles can grow with L: for the rotational flow of streamfunction
     U r cos²φ cos 2λ it reaches 26, 51 and 102 AU/r² at L = 32, 64 and 128. On "dh" it does not grow (0.46, 0.23 and
@@ -338,6 +350,6 @@ def laplacian_vector(u, v, m, A, *, walls="no-slip"):
     zeta = corner_vorticity(u, v, m, walls=walls)
     dzdy = m.sign_y * flux_divergence(zeta, axis=-2, periodic=m.periodic_y) / m.len_u
     dzdx = flux_divergence(zeta, axis=-1, periodic=m.periodic_x) / _nonzero(xp, m.len_v)
-    Vu = mask_walls(A * (grad_to_faces(D, -1, m) - dzdy), -1, m)
-    Vv = mask_walls(A * (grad_to_faces(D, -2, m) + dzdx), -2, m)
+    Vu = close_faces(A * (grad_to_faces(D, -1, m) - dzdy), -1, m)
+    Vv = close_faces(A * (grad_to_faces(D, -2, m) + dzdx), -2, m)
     return Vu, Vv
