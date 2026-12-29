@@ -5,6 +5,16 @@ History
 Unreleased
 ----------
 
+* **Added** — each tracer can have its own ``Transport`` (issue 120): ``tracers``
+  of every configuration takes a tuple with one for each, in the order of
+  ``state.tracers``. An anomaly can go without a limiter beside a tag that is
+  kept at or above 0, and ``run`` refuses a start below 0 only for the latter.
+  Each gets what it would get if all had its choice. One ``Transport`` is still
+  for all.
+* **Changed** — ``tracer_room`` of ``tendency`` in ``dycore.sphere`` and
+  ``shallow_water.sphere`` counts only for tracers whose ``Transport`` has
+  ``positive=True``, as ``room`` does for the waters. ``step`` and ``run`` give
+  what they gave.
 * **Added** — ``climt_fv.Transport(scheme, limiter, positive=False)``, how a
   field is carried, and three ready-made ones, ``BOUNDED``, ``SMOOTH`` and
   ``UNLIMITED``. The configurations of all models take one for each field:

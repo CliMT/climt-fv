@@ -68,7 +68,7 @@ class DycoreConfig:
     ``entropy``, ``water``, ``momentum`` and ``tracers``, each a ``climt_fv.Transport``, say how these are carried; None
     is ``SMOOTH``, ``BOUNDED``, ``UNLIMITED`` and ``BOUNDED``. The limiters are None, "monotone" and "colella_sekora",
     which spares smooth peaks but lets water become slightly negative; momentum takes none. Without a limiter for
-    entropy a warm bubble becomes warmer than it was.
+    entropy a warm bubble becomes warmer than it was. ``tracers`` can also be a tuple with one for each tracer.
     In the layers next to the lid and the ground "monotone" keeps water from becoming negative, but not entropy or
     water from passing the largest value around: the values beyond the ends are extrapolated linearly, so an extremum
     there is not seen as one. Tracers under "monotone" keep their range, except beside a sharp edge next to the lid or

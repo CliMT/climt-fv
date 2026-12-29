@@ -77,7 +77,7 @@ assert abs(end.tracers[0] / end.mass - 1).max() < 1e-12
 assert np.allclose(totals(end, config, planet, column).tracers, totals(marked, config, planet, column).tracers, rtol=1e-13)
 ```
 
-- **`SphereConfig(..., tracers=...)`**, a `climt_fv.Transport` ([all fields and their old names](dycore_box.md)), is the same for all tracers. Its limiter is "monotone" by default, "colella_sekora" or None.
+- **`SphereConfig(..., tracers=...)`**, a `climt_fv.Transport` ([all fields and their old names](dycore_box.md)), is one for all tracers, or a tuple with one for each. Its limiter is "monotone" by default, "colella_sekora" or None.
 - **`positive=True`** in it takes no more out of a cell in a step than was there, so that no tracer falls below 0. `run` then refuses a negative one.
 - **In the end layers a limiter must guess,** because nothing beyond the lid or the ground shows whether a layer is an extreme. With "monotone" these layers keep the slope of a smooth profile and lose it where the profile turns or is flat. In a
   smooth overturning flow, with a tracer that decays upwards, the error of the lowest layer after a day is then nearly that without a limiter: 0.021 against 0.020 on 10 levels, 0.007 on 20

@@ -54,7 +54,8 @@ class SphereConfig:
     ``upwind``, from 0 (centred) to 1 (third order), scales the part of the face values that damps grid-scale waves;
     centred runs fill with noise. ``lat_cut`` (radians) is where the polar filter starts.
 
-    ``tracers``, a ``climt_fv.Transport``, says how the passive tracers are carried; None is ``BOUNDED``. The limiters
+    ``tracers``, a ``climt_fv.Transport`` or a tuple with one for each tracer, says how the passive tracers are carried;
+    None is ``BOUNDED``. The limiters
     are None, "monotone" and "colella_sekora", which spares smooth peaks. With ``positive=True`` no tracer falls below
     0: a step takes no more out of a cell than was there. Shallow, fast water can carry more than its own depth out of
     a cell in one step, and then even a uniform tracer is cut. Tracers need an even number of columns.

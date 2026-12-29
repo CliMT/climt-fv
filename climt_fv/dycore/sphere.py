@@ -63,11 +63,12 @@ class SphereConfig:
     then carry a tracer out of its range near the poles, whatever its limiter; it does not make water negative.
 
     ``entropy``, ``water`` and ``tracers``, each a ``climt_fv.Transport``, say how these are carried; None is
-    ``UNLIMITED``, ``replace(BOUNDED, positive=True)`` and ``BOUNDED``. The limiters are None, "monotone" and
-    "colella_sekora", which spares smooth peaks. With ``positive=True``, for water and tracers, a step takes no more
-    out of a cell than was there at its start, so that none becomes negative. Under "monotone" the top and the lowest
-    layer keep the slope of a tracer only where the profile goes on beside them (``config.tracer_levels``), so that
-    beside sharp edges a tracer can leave its range there.
+    ``UNLIMITED``, ``replace(BOUNDED, positive=True)`` and ``BOUNDED``. ``tracers`` can also be a tuple with one for
+    each tracer. The limiters are None, "monotone" and "colella_sekora", which spares smooth peaks. With
+    ``positive=True``, for water and tracers, a step takes no more out of a cell than was there at its start, so that
+    none becomes negative. Under "monotone" the top and the lowest layer keep the slope of a tracer only where the
+    profile goes on beside them (``config.tracer_levels``), so that beside sharp edges a tracer can leave its range
+    there.
 
     ``scalar_scheme`` (of all three), ``limiter`` (of entropy and the waters, or a pair with one for each; one for the
     waters also sets their ``positive``), ``tracer_limiter`` and ``tracer_positive`` are old names, for one release.
