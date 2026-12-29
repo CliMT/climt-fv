@@ -2,8 +2,8 @@
 History
 =======
 
-Unreleased
-----------
+0.5.0
+-----
 
 * **Added** — ``layered_transport`` (it returns a ``LayeredTransport``) and
   ``horizontal_diffusion``, for tracers in stacked layers of fixed mass such as

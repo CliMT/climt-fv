@@ -202,7 +202,7 @@ def test_wider_stencils_are_refused(name):
 def test_shapes_are_checked(convert):
     q, flux_x, flux_y = map(convert, random_flow())
     for wrong in ((q, flux_x[0], flux_y), (q, flux_x, flux_y[..., 1:, :]), (q[:2], flux_x, flux_y),
-                  (q[0], flux_x, flux_y)):
+                  (q[0], flux_x, flux_y), (q, flux_x[:0], flux_y[:0])):
         with pytest.raises(ValueError, match="shape"):
             layered_transport(*wrong)
     with pytest.raises(ValueError, match="shape"):
@@ -224,6 +224,31 @@ def test_longest_step_of_layers_is_that_of_the_thinnest():
     storage, *conductances = (OCEAN[name] for name in ("area", "conductance_x", "conductance_y"))
     layers = np.stack([storage, 3. * storage])
     assert max_stable_dt(layers, *conductances) == max_stable_dt(storage, *conductances)
+
+
+@pytest.mark.parametrize("sampling, refused", [("gl", False), ("dh", False), ("mw", True), ("mwss", True)])
+def test_longest_step_refuses_a_row_on_a_pole(sampling, refused):
+    """There the length of the face and the distance to the pole are both 0."""
+    grid = LatLonGrid.from_sampling(sampling, 16)
+    with np.errstate(invalid="ignore"):
+        faces = [np.broadcast_to(8000. * length / spacing, (rows, grid.nlon)) for length, spacing, rows in (
+            (grid.len_x, grid.spacing_x, grid.nlat), (grid.len_y, grid.spacing_y, grid.nlat + 1))]
+    if refused:
+        with pytest.raises(ValueError, match="finite.*pole"):
+            max_stable_dt(grid.cell_measure, *faces)
+    else:
+        q = np.random.default_rng(9).uniform(0., 1., grid.shape)
+        after = q + max_stable_dt(grid.cell_measure, *faces) * horizontal_diffusion(q, *faces) / grid.cell_measure
+        assert -1e-12 <= after.min() and after.max() <= 1. + 1e-12
+
+
+@pytest.mark.parametrize("which", range(3))
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_longest_step_refuses_what_is_not_finite(which, value):
+    given = [np.ones((2, 4)), np.ones((2, 4)), np.ones((3, 4))]
+    given[which][1, 1] = value
+    with pytest.raises(ValueError, match="finite"):
+        max_stable_dt(*given)
 
 
 def test_longest_step_without_an_open_face():

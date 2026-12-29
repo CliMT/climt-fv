@@ -4,7 +4,7 @@ Importing this package loads NumPy only, never jax, scipy or numba. The first ca
 can speed up loads it, if it is installed.
 """
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 from climt_fv._xp import JaxPrecisionError
 from climt_fv.air_column import AirColumn, Mixed, Mixing, SurfaceEnd, air_column, air_response, mix_column

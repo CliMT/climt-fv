@@ -3,7 +3,7 @@
 Both take what crosses whole faces, in the directions of the indices: along longitude face i lies between cells i - 1
 and i and the row is periodic, along latitude face j lies between rows j - 1 and j, and faces 0 and nlat are the poles.
 A coast is a face where the flux or the conductance is zero. The value on such a face does not matter, and cells without
-an open face keep what they hold.
+an open face keep what they hold. The tracer must be finite there all the same, on land too: 0 times NaN is NaN.
 """
 
 from typing import Any, NamedTuple
@@ -76,13 +76,14 @@ def layered_transport(q, flux_x, flux_y, *, scheme_x="upwind1", scheme_y="centre
 
 
 def horizontal_diffusion(q, conductance_x, conductance_y):
-    """Net inflow of ``q`` into each cell by diffusion along longitude and latitude, in the shape of ``q``.
+    """Net inflow of ``q`` into each cell by diffusion along longitude and latitude.
 
     ``q`` is ``(..., nlat, nlon)``. ``conductance_x``, ``(..., nlat, nlon)``, and ``conductance_y``, ``(..., nlat + 1,
     nlon)``, are diffusivity times face length over the distance between the cell centres (``len_x / spacing_x`` and
     ``len_y / spacing_y`` of a ``LatLonGrid``), times whatever the storage has beyond the area; not negative, and zero
-    on closed faces. The rate of change of ``q`` is the inflow over the storage of the cell. The content is kept to
-    round-off, and an explicit step up to ``max_stable_dt`` makes no new extremes. Nothing crosses the poles.
+    on closed faces. That recipe needs a grid without rows on the poles, where both lengths are 0. The three arrays
+    broadcast against each other. The rate of change of ``q`` is the inflow over the storage of the cell. The content is
+    kept to round-off, and an explicit step up to ``max_stable_dt`` makes no new extremes. Nothing crosses the poles.
     """
     xp = namespace(q, conductance_x, conductance_y)
     _check_conductances(q, conductance_x, conductance_y)
@@ -97,9 +98,13 @@ def max_stable_dt(storage, conductance_x, conductance_y):
     """The longest explicit step (s) of ``horizontal_diffusion`` in which no cell gives away more than it holds.
 
     It is the smallest ``storage`` over the sum of the conductances of a cell's four faces, and infinite without an open
-    face. The arguments are NumPy arrays, with the conductances of ``horizontal_diffusion``.
+    face. The arguments are finite NumPy arrays: the conductances of ``horizontal_diffusion``, and a storage that
+    broadcasts to the cells, such as ``cell_measure`` of a ``LatLonGrid``.
     """
-    _check_conductances(storage, conductance_x, conductance_y)
+    _check_conductances(conductance_x, conductance_x, conductance_y)
+    for name, x in (("storage", storage), ("conductance_x", conductance_x), ("conductance_y", conductance_y)):
+        if not np.isfinite(x).all():
+            raise ValueError(f"{name} must be finite. On a grid with rows on the poles, length over distance is not")
     total = (conductance_x + np.roll(conductance_x, -1, axis=-1)
              + conductance_y[..., 1:, :] + conductance_y[..., :-1, :])
     storage, total = np.broadcast_arrays(storage, total)
@@ -123,11 +128,12 @@ def _check_shapes(q, flux_x, flux_y):
     if np.ndim(q) == 3:
         layers, nlat, nlon = q.shape
         processes = np.shape(flux_x)[:1]
-        if processes and flux_x.shape == (*processes, layers, nlat, nlon) and (
+        if processes and processes[0] and flux_x.shape == (*processes, layers, nlat, nlon) and (
                 np.shape(flux_y) == (*processes, layers, nlat + 1, nlon)):
             return
     raise ValueError("q needs the shape (layer, nlat, nlon), flux_x (process, layer, nlat, nlon) and flux_y (process, "
-                     f"layer, nlat + 1, nlon); got {np.shape(q)}, {np.shape(flux_x)} and {np.shape(flux_y)}")
+                     "layer, nlat + 1, nlon), with one process or more; got "
+                     f"{np.shape(q)}, {np.shape(flux_x)} and {np.shape(flux_y)}")
 
 
 def _check_conductances(q, conductance_x, conductance_y):
