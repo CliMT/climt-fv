@@ -16,6 +16,7 @@ from climt_fv.integrate import ssp_rk3, ws_rk3
 from climt_fv.layers import LayeredTransport, horizontal_diffusion, layered_transport
 from climt_fv.limiters import apply_limiter
 from climt_fv.reconstruct import HALO, edge_pairs
+from climt_fv.settling import Settled, settle_column
 from climt_fv.transport import (BOUNDED, SMOOTH, UNLIMITED, Transport, face_value, ffsl_sweep, mol_step,
                                 mol_tendency, split_sweeps, two_field_update, vertical_ffsl)
 
@@ -26,4 +27,5 @@ __all__ = ["Transport", "BOUNDED", "SMOOTH", "UNLIMITED",
            "ssp_rk3", "ws_rk3", "column_diffusion",
            "air_column", "mix_column", "air_response", "AirColumn", "Mixing", "SurfaceEnd", "Mixed",
            "layered_transport", "LayeredTransport", "horizontal_diffusion",
+           "settle_column", "Settled",
            "JaxPrecisionError", "CartesianGrid", "LatLonGrid"]

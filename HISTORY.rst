@@ -5,6 +5,10 @@ History
 Unreleased
 ----------
 
+* **Added** — ``settle_column`` (it returns a ``Settled``): rain that falls
+  through the layers of a column in one implicit step of any length, with a
+  speed that is a power of the content. What it gains and loses on the way is an
+  argument, a function that returns amounts, so there is no cloud physics in it.
 * **Added** — ``climt_fv.Transport(scheme, limiter, positive=False)``, how a
   field is carried, and three ready-made ones, ``BOUNDED``, ``SMOOTH`` and
   ``UNLIMITED``. The configurations of all models take one for each field:
