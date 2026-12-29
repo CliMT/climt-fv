@@ -131,7 +131,7 @@ def test_dilute_air_with_much_vapour_warns():
     (lambda: cases.compressible_box("dilute", entropy=True), "entropy"),
     (lambda: cases.compressible_box(lattice="triangles"), "lattice"),
     (lambda: cases.compressible_box(scheme="best"), "scheme"),
-    (lambda: cases.compressible_box(limiter="positive"), "limiter"),
+    (lambda: cases.compressible_box(limiter="positive"), "limiter must be one of .*None, 'monotone', 'colella_sekora'"),
     (lambda: cases.compressible_box(limiter=("monotone",)), "limiter"),
     (lambda: cases.compressible_box(e_ref=2e5), "humidity"),
     (lambda: cases.thin_layer(0.), "ra"),

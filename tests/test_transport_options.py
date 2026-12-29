@@ -1,6 +1,10 @@
 """``Transport``, which says how a field is carried, and the old names of the configurations."""
 
+import copy
 import functools
+import inspect
+import pickle
+import re
 import warnings
 from dataclasses import InitVar, dataclass, replace
 
@@ -88,9 +92,24 @@ def test_replace_with_an_old_name_keeps_the_rest_and_warns_here():
     assert caught[0].filename == __file__
 
 
-def test_an_old_name_with_its_default_says_to_leave_it_out():
-    with pytest.warns(DeprecationWarning, match="leave .*limiter.* out"):
+def test_an_old_name_that_changes_nothing_says_to_leave_it_out():
+    with pytest.warns(DeprecationWarning, match="changes nothing here, so leave it out"):
         assert Toy(limiter="colella_sekora") == Toy()
+
+
+@pytest.mark.parametrize("make, old", [
+    (lambda: Toy(entropy=Transport("upwind5", "colella_sekora"), water=Transport("upwind5", None)),
+     dict(scheme="upwind3")),
+    (lambda: Toy(entropy=UNLIMITED, water=UNLIMITED), dict(limiter="colella_sekora")),
+    (lambda: SWParams(tracers=SMOOTH), dict(tracer_limiter="monotone")),
+    (lambda: hydrostatic.SphereConfig(4, 8, water=UNLIMITED), dict(limiter=(None, "monotone")))])
+def test_the_line_of_the_warning_does_what_the_old_name_did(make, old):
+    """Also where the old name leads back to the default."""
+    config = make()
+    with pytest.warns(DeprecationWarning) as caught:
+        wanted = replace(config, **old)
+    line = re.search(r"\(\.\.\., (.*)\) with", str(caught[0].message)).group(1)
+    assert wanted != config and eval(f"replace(config, {line})") == wanted
 
 
 def test_an_old_name_beside_a_new_one_is_refused():
@@ -98,12 +117,25 @@ def test_an_old_name_beside_a_new_one_is_refused():
         Toy(water=BOUNDED, scheme="upwind5")
 
 
-def test_reading_an_old_name_does_not_pass_for_a_value():
-    old = Toy().limiter
-    for read in (lambda: old == "monotone", lambda: bool(old), lambda: tuple(old), lambda: {"monotone": 1}[old]):
-        with pytest.raises(TypeError, match="config.entropy"):
+def test_an_old_name_cannot_be_read():
+    """Handed to another configuration its value would count as not given, and the defaults would come in silence."""
+    config = Toy(entropy=UNLIMITED, water=UNLIMITED)
+    for read in (lambda: config.limiter, lambda: config.limiter is None, lambda: Toy(limiter=config.limiter)):
+        with pytest.raises(AttributeError, match="limiter is an old name.*config.entropy.limiter"):
             read()
-    assert "config.entropy" in str(old)
+    assert not hasattr(config, "limiter")
+
+
+def test_a_configuration_with_old_names_can_be_copied():
+    @dataclass(frozen=True)
+    class More(Toy):
+        extra: int = 1
+
+    config = SWParams(tracers=SMOOTH)
+    for same in (copy.copy(config), copy.deepcopy(config), pickle.loads(pickle.dumps(config)), replace(config)):
+        assert same == config and hash(same) == hash(config)
+    assert replace(More(water=UNLIMITED), extra=2) == More(water=UNLIMITED, extra=2)
+    assert inspect.signature(SWParams) == inspect.signature(SWParams)
 
 
 def test_a_field_refuses_what_its_model_cannot_do():

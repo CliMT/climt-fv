@@ -60,7 +60,8 @@ assert abs(after.kinetic + after.rest - before.kinetic - before.rest) < 1e-11 * 
 
 - **Mass, water and angular momentum** also keep over a time step.
 - **Energy** changes over a step by the error of RK3: over a fixed time, half the step leaves about a seventh. `Report.heat` says how much heat was returned, and `Report.removed` which part of it the upwind faces took from the winds.
-- **Water never becomes negative** with `positive=True` in `config.water`, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step.
+- **Water never becomes negative** with `positive=True` in `config.water`, which is the default: the flows out of a cell are scaled down until they take no more than was there at the start of the step. A `water` of your own needs `positive=True` too:
+  `water=BOUNDED` alone lets it fall a little below zero. `replace(config.water, scheme="upwind5")` keeps what was there.
 - **Not conserved:** potential vorticity, entropy, and what the two test forcings do. Held and Suarez's drag loses its energy, and the simple physics keeps the mass of a layer when vapour leaves it, both as published.
 
 ## Tracers

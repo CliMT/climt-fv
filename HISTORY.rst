@@ -21,8 +21,12 @@ Unreleased
   ``limiter``, ``tracer_limiter`` and ``tracer_positive`` of these
   configurations. For one release they can still be given, with a warning that
   says what to write instead. They can no longer be read: ``config.limiter`` is
-  now ``config.entropy.limiter`` and ``config.water.limiter``. The property
-  ``config.limiters`` is gone.
+  now ``config.entropy.limiter`` and ``config.water.limiter``, and reading it
+  raises an AttributeError that says so. The property ``config.limiters`` is
+  gone. ``dataclasses.asdict`` of a configuration makes a dict of each
+  ``Transport`` too, so it no longer gives the arguments for another one: use
+  ``dataclasses.replace``. On the sphere a limiter for the waters also kept them
+  at or above 0; a ``water`` of your own needs ``positive=True`` for that.
 * **Added** — ``BoxConfig(imposed_wind=True)`` holds the horizontal mean wind of
   the compressible Bénard box near a profile, ``BoxParams.mean_wind``, which it
   takes up within ``BoxParams.tau_wind``. The work of that force is in the
