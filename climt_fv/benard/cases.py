@@ -83,13 +83,17 @@ def _one_wave(nx):
     return np.cos(2 * np.pi * (np.arange(nx) + 0.5) / nx)
 
 
+def _plates(scheme):
+    """The fields of a ``BoussinesqConfig`` that all have ``scheme``, without limiters but for the tracers."""
+    return {**dict.fromkeys(("b", "q", "momentum"), Transport(scheme, None)), "tracers": Transport(scheme)}
+
+
 def rolls(ra, pr=1.0, wavenumber=2 * np.pi, levels=32, hydrostatic=False, scheme="centred2"):
     """Two-dimensional rolls in the x-z plane between no-slip plates: a box as long as one wave, in cells as close to
     square as their number allows, started from that wave in b with amplitude 0.1. ``scheme`` is that of all fields."""
     length = 2 * np.pi / wavenumber
     nx = round(levels * length)
-    config = BoussinesqConfig((levels, 1, nx), size=(length, 1.0), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme)
+    config = BoussinesqConfig((levels, 1, nx), size=(length, 1.0), hydrostatic=hydrostatic, **_plates(scheme))
     params = BoussinesqParams(ra=ra, pr=pr)
     return config, params, _at_rest(config, params, 0.1 * _one_wave(nx))
 
@@ -100,8 +104,7 @@ def box(ra, pr=1.0, cells=24, aspect=2, hydrostatic=False, scheme="upwind3", see
     drawn with ``seed``. ``scheme`` is that of all fields."""
     columns = round(aspect * cells)
     shape = (cells, columns, columns)
-    config = BoussinesqConfig(shape, size=(aspect, aspect), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme)
+    config = BoussinesqConfig(shape, size=(aspect, aspect), hydrostatic=hydrostatic, **_plates(scheme))
     params = BoussinesqParams(ra=ra, pr=pr)
     return config, params, _at_rest(config, params, 0.05 * np.random.default_rng(seed).standard_normal(shape))
 
@@ -120,8 +123,8 @@ def rainy(ra, gamma, beta=1.2, alpha=3.0, tau=0.05, levels=24, aspect=4, slip=(F
     gamma = 0.19, the value printed in that paper, the motion dies out at Ra 2e6 and beta 1.2."""
     length = aspect if wavenumber is None else 2 * np.pi / wavenumber
     shape = (levels, 1, round(levels * length))
-    config = BoussinesqConfig(shape, size=(length, 1.0), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme, moist=True, lower=lower, slip=slip)
+    config = BoussinesqConfig(shape, size=(length, 1.0), hydrostatic=hydrostatic, moist=True, lower=lower,
+                              slip=slip, **_plates(scheme))
     params = BoussinesqParams(ra=ra, b_lower=0.0, b_upper=beta - 1, q_lower=1.0, q_upper=np.exp(-alpha), gamma=gamma,
                               alpha=alpha, beta=beta, tau=tau, exchange=0.02 if lower == "bulk" else 0.0)
     if wavenumber is None:

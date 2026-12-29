@@ -44,7 +44,7 @@ import numpy as np  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)
 
-from climt_fv import CartesianGrid, mol_tendency  # noqa: E402
+from climt_fv import CartesianGrid, Transport, mol_tendency  # noqa: E402
 from climt_fv.benard import box, budget, cases, kinetic_energy, max_stable_dt, run, tendency  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +101,7 @@ def loss_by_direction(state, config):
             return mol_tendency(c, 1.0, [wind], grid, axes=[axis], scheme=scheme, walls=walls)[0]
 
         return sum(xp.sum(c * (rate(c, grid, across[axis], "centred2")
-                               - rate(c, grid, across[axis], config.momentum_scheme)), axis=(-3, -2, -1))
+                               - rate(c, grid, across[axis], config.momentum.scheme)), axis=(-3, -2, -1))
                    for c, grid, across in moved) / (nz * ny * nx)
 
     return loss(-3), loss(-2) + loss(-1)
@@ -161,7 +161,8 @@ def stress(rung, scheme, limiter=None, hydrostatic=False, cells=24, start=0, qui
     if quick:
         cells, times = 8, (1, 2)
     config, params, state = case(cells, scheme, hydrostatic)
-    config = replace(config, limiter=limiter, extrapolate=extrapolate)
+    limited = Transport(scheme, limiter)
+    config = replace(config, b=limited, q=limited, extrapolate=extrapolate)
     if start:
         # The noise in b is independent from column to column, so that another order of them is another draw.
         state = state._replace(b=state.b[..., np.random.default_rng(start).permutation(config.shape[-1])])

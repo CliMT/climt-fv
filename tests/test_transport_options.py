@@ -6,12 +6,14 @@ from dataclasses import InitVar, dataclass, replace
 import numpy as np
 import pytest
 
-from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport
+from climt_fv import BOUNDED, SMOOTH, UNLIMITED, Transport, benard
 from climt_fv._transport_options import Allowed, OldName, settle
 from climt_fv.dycore import DycoreConfig, tendency
 from climt_fv.dycore.energy import slopes
 from climt_fv.dycore.motion import motion_and_parts
 from climt_fv.planet import Planet
+from tests import benard_tracer_helpers, tracer_promises
+from tests.benard_helpers import random_state
 from tests.dycore_helpers import rough_state
 
 PLANET = Planet.earth()
@@ -163,3 +165,61 @@ def test_each_field_of_the_box_has_its_own_scheme():
     for n, how in enumerate(choices.values()):
         np.testing.assert_array_equal(mixed[n], moved(**dict.fromkeys(choices, how))[n])
         assert not np.array_equal(mixed[n], moved()[n])
+
+
+# ------------------------------------------------------------------ the Boussinesq box
+
+
+@pytest.mark.parametrize("old, new", [
+    (dict(scalar_scheme="upwind5"), dict(b=Transport("upwind5", None), q=Transport("upwind5", None),
+                                         tracers=Transport("upwind5"))),
+    (dict(momentum_scheme="centred2"), dict(momentum=Transport("centred2", None))),
+    (dict(limiter="monotone"), dict(b=BOUNDED, q=BOUNDED)),
+    (dict(limiter="positive"), dict(b=UNLIMITED, q=Transport("upwind3", "positive"))),
+    (dict(tracer_limiter="positive", tracer_positive=True), dict(tracers=Transport("upwind3", "positive",
+                                                                                   positive=True)))])
+def test_old_names_of_the_boussinesq_box_are_the_new_ones(old, new):
+    with pytest.warns(DeprecationWarning):
+        assert benard.BoussinesqConfig((6, 4, 6), **old) == benard.BoussinesqConfig((6, 4, 6), **new)
+
+
+@pytest.mark.parametrize("wrong, words", (
+    (dict(b=Transport("upwind3", "positive")), "b=.*limiter 'positive'"),
+    (dict(b=replace(UNLIMITED, positive=True)), "b cannot have positive=True"),
+    (dict(q=replace(BOUNDED, positive=True)), "q cannot have positive=True.*limiter"),
+    (dict(momentum=SMOOTH), "momentum=.*limiter")))
+def test_the_boussinesq_box_refuses_what_it_cannot_do(wrong, words):
+    with pytest.raises(ValueError, match=words):
+        benard.BoussinesqConfig((6, 4, 6), **wrong)
+
+
+@pytest.mark.parametrize("check", (tracer_promises.uniform, tracer_promises.conserved))
+def test_the_boussinesq_box_moves_smooth_tracers(check):
+    check(benard_tracer_helpers.model(), limiter="colella_sekora")
+
+
+def test_the_boussinesq_box_moves_smooth_buoyancy_and_vapour():
+    """"colella_sekora" is new there: it must change the rates, and leave the mean of both to the plates."""
+    how = dict(b=SMOOTH, q=SMOOTH)
+    config = replace(benard_tracer_helpers.CONFIG, moist=True)
+    params = benard_tracer_helpers.PARAMS._replace(q_lower=1., tau=np.inf, gamma=0.)
+    state = random_state(config)._replace(q=np.random.default_rng(3).random(config.shape))
+    free, smooth = (benard.tendency(state, c, params) for c in (config, replace(config, **how)))
+    for name in how:
+        a, b = getattr(free, name), getattr(smooth, name)
+        assert np.abs(a - b).max() > 1e-3 * np.abs(a).max()
+        np.testing.assert_allclose(b.mean(), a.mean(), rtol=0, atol=1e-13 * np.abs(a).max())
+
+
+def test_the_strictest_scheme_in_use_sets_the_step_of_the_boussinesq_box():
+    params = benard.BoussinesqParams(ra=1e9)
+
+    def longest(**options):
+        return benard.max_stable_dt(benard.BoussinesqConfig((8, 6, 10), **options), params, speed=4.)
+
+    strict = longest(**dict.fromkeys(("b", "momentum"), Transport("centred6", None)), tracers=Transport("centred6"))
+    assert strict < longest()
+    for name in ("b", "momentum", "tracers"):
+        assert longest(**{name: Transport("centred6", None)}) == strict
+    assert longest(q=Transport("centred6", None)) == longest()                          # dry air has no q
+    assert longest(q=Transport("centred6", None), moist=True) < longest(moist=True)
