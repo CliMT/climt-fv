@@ -110,8 +110,8 @@ class SpongeSpec:
 class SWParams:
     """Physical and numerical parameters (SI units); hashable for JAX.
 
-    ``tracers``, a ``climt_fv.Transport``, says how the concentration of the
-    tracers is carried; None is ``BOUNDED``. The limiters are None, "monotone"
+    ``tracers``, a ``climt_fv.Transport`` or a tuple with one for each tracer,
+    says how their concentration is carried; None is ``BOUNDED``. The limiters are None, "monotone"
     and "colella_sekora". With ``positive=True`` no tracer falls below 0; it is
     not for one that may be negative. ``scalar_scheme``, ``tracer_limiter`` and
     ``tracer_positive`` are its old names, for one release: they can be given

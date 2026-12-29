@@ -45,28 +45,45 @@ def settle(config, defaults, allowed, old, stacklevel=4):
     :class:`OldName` was not given. The others give one DeprecationWarning, which shows the fields that they change.
 
     ``dataclasses.replace`` gives all fields of the old configuration beside a new option. So an old option beside some
-    of the fields is refused, but beside all of them it edits what is there."""
+    of the fields is refused, but beside all of them it edits what is there.
+
+    The field ``tracers`` may also be a tuple or list with a ``Transport`` for each tracer; an old option edits all."""
     given = {name: getattr(config, name) for name in defaults if getattr(config, name) is not None}
     used = {name: how for name, how in old.items() if not isinstance(how[0], OldName)}
     if used and 0 < len(given) < len(defaults):
         raise ValueError(f"{', '.join(used)} cannot stand beside {', '.join(given)}: give each field its Transport")
-    fields = before = {**defaults, **given}
-    for name, how in fields.items():
+    before = {**defaults, **given}
+    if isinstance(before.get("tracers"), list):
+        before["tracers"] = tuple(before["tracers"])
+    fields = before
+    for name, how in _each(fields):
         if not isinstance(how, Transport):
             raise ValueError(f"{name} must be a climt_fv.transport.Transport, got {how!r}")
     for value, edit in used.values():
         fields = edit(fields, value)
+    for name, how in _each(fields):
+        _check(name, how, allowed[name.partition("[")[0]])
     for name, how in fields.items():
-        _check(name, how, allowed[name])
         object.__setattr__(config, name, how)
     if used:
         _warn(type(config).__name__, used, {name: how for name, how in fields.items() if how != before[name]},
               stacklevel)
 
 
+def _each(fields):
+    """(name, ``Transport``) of every field; those of a tuple of tracers are tracers[0], tracers[1], ..."""
+    for name, how in fields.items():
+        if name == "tracers" and isinstance(how, tuple):
+            yield from ((f"tracers[{n}]", one) for n, one in enumerate(how))
+        else:
+            yield name, how
+
+
 def changed(fields, names, **changes):
-    """``fields`` with ``changes`` made to the ``Transport`` of each of ``names``."""
-    return {**fields, **{name: replace(fields[name], **changes) for name in names}}
+    """``fields`` with ``changes`` made to every ``Transport`` of ``names``."""
+    def edited(how):
+        return tuple(map(edited, how)) if isinstance(how, tuple) else replace(how, **changes)
+    return {**fields, **{name: edited(fields[name]) for name in names}}
 
 
 def scheme_edit(option, names, schemes, no_eps=None):

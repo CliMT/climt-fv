@@ -99,7 +99,7 @@ def box(name, share=.8, **choices):
     dt = float(max_stable_dt(state, config, PLANET, safety=share, column=column))
 
     def advance(state, limiter, positive):
-        options = replace(config, tracer_limiter=limiter, tracer_positive=positive)
+        options = replace(config, tracers=promises.carried(limiter, positive))
         return step(state, options, PLANET, column, dt)[0]
 
     return promises.Model(state, lambda s: s.mass, 1., advance, tapered_ends=True), config, column, dt
@@ -141,6 +141,14 @@ def test_monotone_keeps_the_range_in_every_layer(name):
 def test_a_bad_value_stops_the_run(name):
     model, config, column, dt = box(name)
     promises.bad_value(model, lambda state: run(state, config, PLANET, column, dt, 2))
+
+
+@every_box
+def test_each_tracer_has_its_own_choice(name):
+    model, config, column, dt = box(name)
+    promises.each_as_alone(model)
+    promises.checked_by_its_own(
+        model, lambda state, how: run(state, replace(config, tracers=how), PLANET, column, dt, 2))
 
 
 # ------------------------------------------------------------------ the box's own

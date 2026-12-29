@@ -163,7 +163,20 @@ so a uniform tracer stays uniform to round-off. The total of each tracer is kept
 
 **Sources.** `Sources.tracers` holds what arrives, in amount per area and second: an array of the tracers' shape, or a tuple with one entry per tracer, each a scalar or of shape (nz, ny, nx). `()`, the default, means that nothing arrives, however many tracers there are, so a process that knows nothing of tracers needs no change.
 
-**The limiter and `positive` of `config.tracers` act on all tracers of a run.** *Measured* from random fields of 0 and 1, the roughest there are ([the design](superpowers/specs/2026-12-26-tracers-design.md), with sub-steps):
+**Each tracer can have its own choice:** `tracers` is one `Transport` for all, or a tuple with one for each, in the order of `state.tracers`. Each gets what it would get if all had its choice. An anomaly, which has either sign, beside a tag:
+
+```python
+from climt_fv import UNLIMITED
+
+warm = state.mass * (state.entropy / state.mass - (state.entropy / state.mass).mean())     # of either sign
+both = replace(config, tracers=(UNLIMITED, replace(BOUNDED, positive=True)))
+end = run(state._replace(tracers=np.stack([warm, state.mass * low])), both, planet, column, dt, round(120. / dt)).state
+assert end.tracers[0].min() < 0 and end.tracers[1].min() >= 0
+```
+
+`run` refuses a tuple of another length than the number of tracers, and a start below 0 only for a tracer with `positive=True`. Under JAX the time to compile grows with the number of different choices, not with that of the tracers.
+
+**What limiter and `positive` do.** *Measured* from random fields of 0 and 1, the roughest there are ([the design](superpowers/specs/2026-12-26-tracers-design.md), with sub-steps):
 
 | `limiter` | `positive` | sharp edges | a tag + the rest = 1 | a tag = the sum of its parts |
 |---|---|---|---|---|
@@ -282,7 +295,7 @@ A configuration refuses what its model cannot do, such as a limiter for momentum
 | `scalar_scheme` | the scheme of every field but momentum |
 | `momentum_scheme` | the scheme of `momentum` |
 | `limiter`, one or a pair | the limiter of `entropy` and of `water`; on the sphere, one for the waters also sets `water.positive` and None clears it. Between plates that of `b` and `q`, where "positive" is for `q` alone |
-| `tracer_limiter`, `tracer_positive` | `tracers.limiter`, `tracers.positive` |
+| `tracer_limiter`, `tracer_positive` | the limiter and `positive` of every one of `tracers` |
 
 **w momentum of arriving mass.** Rain and vapour from the ground carry no w of their own: mass that arrives takes the w it finds. So w momentum is not conserved, and the
 difference in kinetic energy goes to heat, of either sign.
