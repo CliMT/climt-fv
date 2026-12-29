@@ -41,7 +41,7 @@ Imports point down only: apps use models and core, models use core.
 From GitHub, pinned to a release tag (valid once the repository is public):
 
 ```bash
-pip install "git+https://github.com/CliMT/climt-fv@v0.4.1"
+pip install "git+https://github.com/CliMT/climt-fv@v0.5.0"
 ```
 
 Or from a clone (a PyPI release comes later):
