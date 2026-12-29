@@ -24,8 +24,8 @@ Imports point down only: apps use models and core, models use core.
   Boussinesq convection between two plates and, in its module `box`, compressible convection over a slab, whose vapour and
   rain may have weight. Both run dry or with rain, hydrostatic or not, with closed budgets of water and energy;
   [its page](docs/benard_hierarchy.md) reports what each face scheme dissipates and how to run the box, and
-  [another](docs/cloudy_box.md) how to run it with clouds, for which you give the cloud physics. `climt_fv.dycore`
-  (experimental)
+  [another](docs/cloudy_box.md) how to run it with clouds, for which you give the cloud physics. [A third](docs/pauluis_held.md)
+  runs the box to radiative-convective equilibrium, the case of Pauluis and Held (2002). `climt_fv.dycore` (experimental)
   solves the compressible equations for moist air in a box without rotation, hydrostatic or not, with explicit steps or
   with acoustic sub-steps; [its page](docs/dycore_box.md) says how to use it. `climt_fv.dycore.sphere` is a hydrostatic
   dynamical core on the sphere ([its page](docs/dycore_sphere.md)). The non-hydrostatic sphere is
