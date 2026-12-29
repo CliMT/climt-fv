@@ -6,7 +6,7 @@ can speed up loads it, if it is installed.
 
 __version__ = "0.6.0"
 
-from climt_fv._xp import JaxPrecisionError
+from climt_fv._xp import JaxPrecisionError, is_jax_array, namespace, tree_map
 from climt_fv.air_column import AirColumn, Mixed, Mixing, SurfaceEnd, air_column, air_response, mix_column
 from climt_fv.diffusion import column_diffusion
 from climt_fv.flux import check_courant, check_mass_flux, upwind_value
@@ -28,4 +28,5 @@ __all__ = ["Transport", "BOUNDED", "SMOOTH", "UNLIMITED",
            "air_column", "mix_column", "air_response", "AirColumn", "Mixing", "SurfaceEnd", "Mixed",
            "layered_transport", "LayeredTransport", "horizontal_diffusion",
            "settle_column", "Settled",
+           "namespace", "tree_map", "is_jax_array",
            "JaxPrecisionError", "CartesianGrid", "LatLonGrid"]

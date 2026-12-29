@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from climt_fv import reconstruct
+import climt_fv
+from climt_fv import _xp, reconstruct
 from climt_fv.cgrid import (
     CGridMetrics,
     close_faces,
@@ -251,3 +252,8 @@ def test_metrics_refuse_a_mask_they_cannot_use():
         CGridMetrics.cartesian(1.0, 1.0, True, True, wet=0.3 * random_coast())
     with pytest.raises(ValueError, match="two axes"):
         CGridMetrics.cartesian(1.0, 1.0, True, True, wet=np.ones((2, 9, 11), bool))
+
+
+@pytest.mark.parametrize("name", ("namespace", "tree_map", "is_jax_array"))
+def test_array_helpers_are_public(name):
+    assert name in climt_fv.__all__ and getattr(climt_fv, name) is getattr(_xp, name)
