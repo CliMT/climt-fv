@@ -2,8 +2,8 @@
 History
 =======
 
-Unreleased
-----------
+0.6.0
+-----
 
 * **Added** — ``settle_column`` (it returns a ``Settled``): rain that falls
   through the layers of a column in one implicit step of any length, with a
