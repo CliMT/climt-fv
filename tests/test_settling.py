@@ -147,13 +147,14 @@ def test_the_exchange_sees_what_is_left_of_the_pass_before(convert):
     content, depth = column()
     layers = {"rate": convert(np.full((N, NCOL), .2))}
     plain = settle_column(convert(content), convert(depth), 300., RAIN)
-    two = settle_column(convert(content), convert(depth), 300., RAIN, lose, layers)
-    np.testing.assert_allclose(two.report["held"][-1], plain.held[-1], rtol=1e-15)
-    three = settle_column(convert(content), convert(depth), 300., RAIN, lose, layers, passes=3)
-    np.testing.assert_allclose(three.report["held"][-1], two.held[-1], rtol=1e-15)
-    many = [settle_column(convert(content), convert(depth), 300., RAIN, lose, layers, passes=n) for n in (20, 21)]
-    np.testing.assert_allclose(many[0].report["held"], many[0].held, rtol=1e-12, atol=1e-15)
-    np.testing.assert_allclose(many[0].held, many[1].held, rtol=1e-12, atol=1e-15)
+    one, two, twenty, more = (settle_column(convert(content), convert(depth), 300., RAIN, lose, layers, passes=n)
+                              for n in (1, 2, 20, 21))
+    np.testing.assert_allclose(one.report["held"][-1], plain.held[-1], rtol=1e-15)
+    np.testing.assert_allclose(two.report["held"][-1], one.held[-1], rtol=1e-15)
+    np.testing.assert_allclose(twenty.report["held"], twenty.held, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(twenty.held, more.held, rtol=1e-12, atol=1e-15)
+    default = settle_column(convert(content), convert(depth), 300., RAIN, lose, layers)
+    np.testing.assert_array_equal(default.held, two.held)
 
 
 def test_a_speed_for_each_layer(convert):
@@ -169,7 +170,7 @@ def test_a_speed_for_each_layer(convert):
 @pytest.mark.parametrize("bad, message", [
     (dict(content=np.ones(4)), "content"), (dict(depth=np.ones((4, 1))), "depth"),
     (dict(speed=(np.ones(4), .1, 1e-9)), "factor"), (dict(exchange=lose, layers={"rate": np.ones((3, 2))}), "layers"),
-    (dict(exchange=lose, layers={"rate": 1.}), "layers"), (dict(exchange=lose, layers=None, passes=1), "passes"),
+    (dict(exchange=lose, layers={"rate": 1.}), "layers"), (dict(exchange=lose, layers=None, passes=0), "passes"),
     (dict(speed=(15., -.1, 1e-9)), "exponent"), (dict(speed=(15., .1, 0.)), "least")])
 def test_what_does_not_fit_is_refused(bad, message):
     with pytest.raises(ValueError, match=message):

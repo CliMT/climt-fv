@@ -32,8 +32,9 @@ def settle_column(content, depth, dt, speed, exchange=None, layers=None, passes=
     ``exchange(layer, held, available) -> (gain, report)`` says what forms in a layer less what is lost, kg/m2, for
     example rain from cloud less rain that evaporates. ``layer`` is that layer's part of ``layers``, a tree of arrays
     with the layers along axis 0. ``held`` is the present estimate of what is in the layer at the end, ``available``
-    what it had at the start and what fell in. ``gain`` must not be below ``-available``. Each layer is solved
-    ``passes`` times: first without a gain, then with that of the estimate before.
+    what it had at the start and what fell in. ``gain`` must not be below ``-available``. ``exchange`` is
+    called ``passes`` times in each layer: first with what would be held without it, then with what is held after the
+    gain of the call before. One call sees no rain that forms in the layer itself; more than two change little.
 
     Content below 0 neither falls nor counts as available. It stays in its layer. The content is kept to round-off:
     ``held + through[:-1] = content + through[1:] + gain``.
@@ -51,7 +52,7 @@ def settle_column(content, depth, dt, speed, exchange=None, layers=None, passes=
         available = xp.maximum(content, 0.) + above
         solve = _solver(dt / depth, depth, factor, exponent, least, xp)
         gain, report, held = 0., None, solve(available)
-        for _ in range(passes - 1 if exchange else 0):
+        for _ in range(passes if exchange else 0):
             gain, report = exchange(layer, held, available)
             held = solve(available + gain)
         through = available + gain - held
@@ -120,6 +121,5 @@ def _check(content, depth, speed, exchange, leaves, passes):
         raise ValueError(f"the least content of speed must be above 0: a power has no slope there; got {least}")
     if any(np.shape(leaf)[:1] != shape[:1] for leaf in leaves):
         raise ValueError(f"every array in layers needs {shape[0]} layers along axis 0")
-    if passes < (2 if exchange else 1):
-        raise ValueError(f"passes must be 2 or more with an exchange, which needs an estimate of the rain; got "
-                         f"{passes}")
+    if passes < 1:
+        raise ValueError(f"passes must be 1 or more; got {passes}")
