@@ -23,6 +23,16 @@ def kernels():
     return _air_column_numba
 
 
+@functools.lru_cache(maxsize=None)
+def layer_kernels():
+    """The module of the kernels of ``climt_fv.layers``, or None as above."""
+    try:
+        from climt_fv import _layers_numba
+    except ImportError:
+        return None
+    return _layers_numba
+
+
 def numpy_only(*values):
     """Whether all values are NumPy arrays or plain numbers. A quick test that says False where it is not sure."""
     others = set(map(type, values)) - _PLAIN

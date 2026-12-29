@@ -65,6 +65,11 @@ class LatLonGrid:
         cos_e = np.cos(lat_edges)
         cos_e[[0, -1]] = 0.0
         self.len_y = radius * cos_e[:, None] * dlon
+        # Metres between the centres on both sides of a face: along a row, and between rows. A face at a pole has the
+        # distance from the last row to the pole, which is 0 if that row is the pole.
+        self.spacing_x = radius * np.cos(lat)[:, None] * dlon
+        to_pole = np.concatenate([[lat_edges[0]], lat, [lat_edges[-1]]])
+        self.spacing_y = radius * np.abs(np.diff(to_pole))[:, None]
 
         # Index-direction sign of a northward velocity.
         self._sign = -1.0 if self.north_first else 1.0

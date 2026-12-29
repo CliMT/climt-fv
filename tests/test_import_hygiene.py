@@ -10,7 +10,8 @@ def test_import_loads_no_jax_scipy_numba():
     code = """
 import importlib, pkgutil, sys
 import climt_fv
-names = {m.name for m in pkgutil.walk_packages(climt_fv.__path__, "climt_fv.")} - {"climt_fv._air_column_numba"}
+kernels = {"climt_fv._air_column_numba", "climt_fv._layers_numba"}
+names = {m.name for m in pkgutil.walk_packages(climt_fv.__path__, "climt_fv.")} - kernels
 for name in sorted(names):
     importlib.import_module(name)
 unwanted = "jax", "scipy", "numba", "validation", "netCDF4", "matplotlib", "climt", "sympl"
