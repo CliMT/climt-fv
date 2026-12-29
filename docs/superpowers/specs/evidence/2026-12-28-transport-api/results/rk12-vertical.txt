@@ -1,0 +1,13 @@
+upwind3/monotone/upwind3/colella_sekora      0.0945 0.1177 0.3107  min -0.0047 max 0.9913   7s
+upwind3/monotone/upwind5/monotone            0.0792 0.1058 0.3191  min -0.0033 max 0.9838   5s
+upwind3/monotone/upwind5/colella_sekora      0.0606 0.0757 0.2105  min -0.0022 max 1.0025   6s
+upwind3/monotone/upwind5/lin                 0.0542 0.0666 0.1599  min -0.0255 max 1.0000   5s
+upwind3/monotone/centred4/monotone           0.0836 0.1103 0.3313  min -0.0027 max 0.9836   5s
+upwind3/monotone/centred4/colella_sekora     0.0621 0.0789 0.2140  min -0.0025 max 1.0004   6s
+upwind3/monotone/centred4/lin                0.0518 0.0649 0.1570  min -0.0062 max 1.0077   5s
+upwind3/monotone/centred6/monotone           0.0769 0.1022 0.3150  min -0.0033 max 0.9837   5s
+upwind3/monotone/centred6/colella_sekora     0.0551 0.0682 0.1845  min -0.0018 max 0.9991   5s
+upwind3/monotone/centred6/lin                0.0463 0.0568 0.1488  min -0.0106 max 0.9987   4s
+upwind3/monotone/centred6/lin+               0.0458 0.0568 0.1488  min -0.0017 max 0.9985   6s
+upwind3/monotone/centred6/none               0.0344 0.0466 0.1474  min -0.0140 max 1.0011   4s
+upwind3/monotone/upwind5/none                0.0596 0.0648 0.1436  min -0.0557 max 1.0029   4s

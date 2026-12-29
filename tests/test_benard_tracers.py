@@ -68,7 +68,7 @@ def test_run_prepares_the_tracers_and_the_budget_ignores_them():
     assert budget(dye, end.state, CONFIG, PARAMS, 4 * dt) == budget(start, plain, CONFIG, PARAMS, 4 * dt)
     with pytest.raises(ValueError, match=r"tracers must have the shape \(n, 8, 6, 10\)"):
         run(start._replace(tracers=start.b), CONFIG, PARAMS, dt, 2)
-    with pytest.raises(ValueError, match="tracer_positive"):
+    with pytest.raises(ValueError, match="positive=True"):
         run(start._replace(tracers=start.b[None]), replace(CONFIG, tracer_positive=True), PARAMS, dt, 2)
 
 

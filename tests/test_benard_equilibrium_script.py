@@ -13,12 +13,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from climt_fv import dycore
+from climt_fv import BOUNDED, UNLIMITED, dycore
 from climt_fv.benard import box, cases
 from tests.benard_helpers import on_jax
 
 pytest.importorskip("jax")
-pytestmark = pytest.mark.jax
+pytestmark = [pytest.mark.jax, pytest.mark.filterwarnings("error:.*will go after one release")]    # no old names
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "experiments" / "benard_equilibrium.py"
@@ -188,11 +188,13 @@ def test_the_options_of_the_scheme_reach_the_run(script, tmp_path, monkeypatch):
     monkeypatch.setattr(script.box, "run", run)
     with pytest.raises(SystemExit):
         script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic"))
-    assert seen["config"].limiters == (None, None) and seen["config"].n_acoustic is None and seen["dt"] > .05
+    assert seen["config"].entropy == seen["config"].water == UNLIMITED
+    assert seen["config"].n_acoustic is None and seen["dt"] > .05
     with pytest.raises(SystemExit):
         script.main(arguments(tmp_path, 1, "full", "--non-hydrostatic", "--water-limiter", "monotone",
                               "--n-acoustic", "4", "--longest-step", ".05"))
-    assert seen["config"].limiters == (None, "monotone") and seen["config"].n_acoustic == 4 and seen["dt"] <= .05
+    assert (seen["config"].entropy, seen["config"].water) == (UNLIMITED, BOUNDED)
+    assert seen["config"].n_acoustic == 4 and seen["dt"] <= .05
 
 
 def test_a_state_from_before_the_options_of_the_scheme_goes_on(script, tmp_path):

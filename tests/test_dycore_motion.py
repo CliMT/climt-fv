@@ -24,10 +24,11 @@ CONFIGS = [DycoreConfig(shape, 2e3, lattice, hydrostatic, scheme, scheme, limite
 
 
 def name(config):
-    limiter = "+".join(config.limiter) if config.limiter == PAIR else config.limiter or "unlimited"
+    pair = config.entropy.limiter, config.water.limiter
+    limiter = "+".join(pair) if pair == PAIR else pair[1] or "unlimited"
     return "-".join((config.lattice if config.shape[1] > 1 else "slice",
                      "hydrostatic" if config.hydrostatic else "nonhydrostatic",
-                     config.scalar_scheme, limiter))
+                     config.entropy.scheme, limiter))
 
 
 every_config = pytest.mark.parametrize("config", CONFIGS, ids=name)

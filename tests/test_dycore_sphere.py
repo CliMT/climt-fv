@@ -59,7 +59,7 @@ def test_budgets_in_space(options, water, polar_filter):
     room = tuple(w / 2e4 for w in state.water)
     rates, report = tendency(state, config, PLANET, column, room=room)
     area = rows_of(config, PLANET).area
-    if water and config.limiters[1]:
+    if water and config.water.positive:
         free, _ = tendency(state, config, PLANET, column)
         assert abs(rates.water[0] - free.water[0]).max() > .1 * room[0].max()
         rounding = 0. if polar_filter == "winds" else 1e-13 * room[0].max()     # the mending of a row leaves some

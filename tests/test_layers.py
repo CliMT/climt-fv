@@ -8,8 +8,8 @@ PACKAGE = Path(__file__).resolve().parents[1] / "climt_fv"
 
 # Names not written yet are listed too, with the layer their code belongs to.
 LAYERS = {
-    **dict.fromkeys(["_xp", "reconstruct", "limiters", "flux", "transport", "integrate", "grids", "stencil",
-                     "positivity", "latlon_transport", "tridiagonal", "diffusion", "tracers", "air_column",
+    **dict.fromkeys(["_xp", "reconstruct", "limiters", "flux", "transport", "_transport_options", "integrate", "grids",
+                     "stencil", "positivity", "latlon_transport", "tridiagonal", "diffusion", "tracers", "air_column",
                      "layers", "_compiled", "_air_column_numba", "_layers_numba"], "core"),
     **dict.fromkeys(["driver", "cgrid", "filters", "planet", "angular_momentum"], "models"),
     **dict.fromkeys(["shallow_water", "lcs", "benard", "dycore"], "apps"),

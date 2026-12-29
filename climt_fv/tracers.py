@@ -45,8 +45,9 @@ def _refuse_negative(tracers):
         except Exception:       # a value that JAX does not know yet
             return
         if negative:
-            raise ValueError(f"tracer {n} is {_number(least)} somewhere, but with tracer_positive no tracer may start "
-                             "below 0: correct it, or set tracer_positive=False for a tracer that may be negative")
+            raise ValueError(f"tracer {n} is {_number(least)} somewhere, but with positive=True in the config's "
+                             "tracers none may start below 0: correct it, or leave positive out for one that may be "
+                             "negative")
 
 
 def _number(x):

@@ -105,8 +105,8 @@ assert abs(end.tracers[0] / end.h - 1).max() < 1e-12
 assert np.allclose(tracer_totals(end, config, planet), tracer_totals(marked, config, planet), rtol=1e-13)
 ```
 
-- **Options:** `scalar_scheme` is their reconstruction, `tracer_limiter` "monotone" (the default), "colella_sekora" or None. A tag and the rest add up with "monotone"; three or more tags need None, because a limiter treats each tracer by itself.
-- **`tracer_positive=True`** takes no more out of a cell in a step than was there. Where the water is shallow and fast, more than a cell's own depth can pass through it in one step, and then even a uniform tracer is cut. At 10 m depth and
+- **`SphereConfig(..., tracers=...)`** says how they are carried, a `climt_fv.Transport` with a scheme, a limiter ("monotone", the default, "colella_sekora" or None) and `positive` ([the old names](dycore_box.md)). A tag and the rest add up with "monotone"; three or more tags need None, because a limiter treats each tracer by itself.
+- **`positive=True`** takes no more out of a cell in a step than was there. Where the water is shallow and fast, more than a cell's own depth can pass through it in one step, and then even a uniform tracer is cut. At 10 m depth and
   40 m/s over the poles the largest share was 1.32 per step. The cut treats each tracer by itself
   too: in a random flow a tag and the rest were off by up to 0.03.
 - Tracers need an even number of columns, and `max_stable_dt` is shorter for some schemes when there are tracers.

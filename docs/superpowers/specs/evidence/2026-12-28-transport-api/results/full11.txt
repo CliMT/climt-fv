@@ -1,0 +1,57 @@
+### 2026-12-28 19:59:57 starts in lane p
+q1-A-A-free step 48 298 s
+q3-A-A-free step 48 299 s
+q1-now-lin step 48 425 s
+q3-now-lin step 48 431 s
+q1-A-A-free step 96 596 s
+q3-A-A-free step 96 597 s
+q1-now-lin step 96 853 s
+q3-now-lin step 96 862 s
+q1-A-A-free step 144 895 s
+q3-A-A-free step 144 896 s
+q1-A-A-free step 192 1190 s
+q3-A-A-free step 192 1193 s
+q1-now-lin step 144 1278 s
+q3-now-lin step 144 1290 s
+q1-A-A-free step 240 1487 s
+q3-A-A-free step 240 1489 s
+q1-now-lin step 192 1703 s
+q3-now-lin step 192 1720 s
+q1-A-A-free step 288 1783 s
+q3-A-A-free step 288 1786 s
+q1-A-A-free step 336 2078 s
+q3-A-A-free step 336 2081 s
+q1-now-lin step 240 2128 s
+q3-now-lin step 240 2148 s
+q1-A-A-free step 384 2374 s
+q3-A-A-free step 384 2377 s
+q1-now-lin step 288 2553 s
+q3-now-lin step 288 2575 s
+q1-A-A-free step 432 2671 s
+q3-A-A-free step 432 2674 s
+q1-A-A-free step 480 2968 s
+q3-A-A-free step 480 2971 s
+q1-now-lin step 336 2977 s
+q3-now-lin step 336 3004 s
+q1-A-A-free step 528 3265 s
+q3-A-A-free step 528 3269 s
+q1-now-lin step 384 3404 s
+q3-now-lin step 384 3434 s
+q1-A-A-free step 576 3562 s
+q3-A-A-free step 576 3565 s
+q1-now-lin step 432 3773 s
+q3-now-lin step 432 3801 s
+q1-now-lin step 480 4112 s
+q3-now-lin step 480 4143 s
+q1-now-lin step 528 4451 s
+q3-now-lin step 528 4487 s
+q1-now-lin step 576 4791 s
+q3-now-lin step 576 4827 s
+q1 A       day 12.00  l1 0.1386 l2 0.1341 linf 0.3126  min -0.0004 max 1.0622
+q1 A-free  day 12.00  l1 0.1533 l2 0.1335 linf 0.2901  min -0.0380 max 1.0775
+q1 now     day 12.00  l1 0.1584 l2 0.1435 linf 0.3214  min -0.0002 max 1.0399
+q1 lin     day 12.00  l1 0.1403 l2 0.1346 linf 0.3164  min -0.0003 max 1.0448
+q3 A       day 12.00  l1 0.0217 l2 0.2351 linf 0.8783  min 0.0386 max 1.1874
+q3 A-free  day 12.00  l1 0.0221 l2 0.2201 linf 0.8926  min 0.0026 max 1.2059
+q3 now     day 12.00  l1 0.0253 l2 0.2591 linf 0.8159  min 0.1000 max 0.9372
+q3 lin     day 12.00  l1 0.0228 l2 0.2454 linf 0.8641  min 0.0928 max 1.0917

@@ -19,7 +19,7 @@ Integrals over the globe are per unit density: energies in m5/s2, angular moment
 """
 
 import functools
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -27,9 +27,11 @@ import numpy as np
 from climt_fv import angular_momentum as am
 from climt_fv import cgrid, driver, tracers
 from climt_fv import latlon_transport as latlon
+from climt_fv._transport_options import Allowed, OldName, scheme_edit, settle, tracer_options
 from climt_fv._xp import namespace
 from climt_fv.grids import LatLonGrid
 from climt_fv.integrate import ws_rk3
+from climt_fv.transport import BOUNDED, Transport
 
 
 @functools.lru_cache(maxsize=32)
@@ -52,23 +54,26 @@ class SphereConfig:
     ``upwind``, from 0 (centred) to 1 (third order), scales the part of the face values that damps grid-scale waves;
     centred runs fill with noise. ``lat_cut`` (radians) is where the polar filter starts.
 
-    ``scalar_scheme``, one of ``latlon_transport.SCHEMES``, ``tracer_limiter``, None, "monotone" or "colella_sekora",
-    which spares smooth peaks, and ``tracer_positive`` are for the passive tracers. With ``tracer_positive`` no tracer
-    falls below 0: a step takes no more out of a cell than was there. Shallow, fast water can carry more than its own
-    depth out of a cell in one step, and then even a uniform tracer is cut. Tracers need an even number of columns."""
+    ``tracers``, a ``climt_fv.Transport``, says how the passive tracers are carried; None is ``BOUNDED``. The limiters
+    are None, "monotone" and "colella_sekora", which spares smooth peaks. With ``positive=True`` no tracer falls below
+    0: a step takes no more out of a cell than was there. Shallow, fast water can carry more than its own depth out of
+    a cell in one step, and then even a uniform tracer is cut. Tracers need an even number of columns.
+    ``scalar_scheme``, ``tracer_limiter`` and ``tracer_positive`` are old names, for one release: they can be given and
+    not read."""
 
     rows: int
     columns: int = None
     upwind: float = 1.
     lat_cut: float = np.pi / 4
-    scalar_scheme: str = "upwind3"
-    tracer_limiter: str = "monotone"
-    tracer_positive: bool = False
+    scalar_scheme: InitVar[str] = OldName("scalar_scheme", "config.tracers.scheme")
+    tracer_limiter: InitVar[str | None] = OldName("tracer_limiter", "config.tracers.limiter")
+    tracer_positive: InitVar[bool] = OldName("tracer_positive", "config.tracers.positive")
+    tracers: Transport = None
 
-    def __post_init__(self):
-        tracers.check_options(self.tracer_limiter, self.tracer_positive, latlon.LIMITERS)
-        if self.scalar_scheme not in latlon.SCHEMES:
-            raise ValueError(f"scalar_scheme must be one of {latlon.SCHEMES}, got {self.scalar_scheme!r}")
+    def __post_init__(self, scalar_scheme, tracer_limiter, tracer_positive):
+        settle(self, {"tracers": BOUNDED}, {"tracers": Allowed(latlon.SCHEMES, latlon.LIMITERS, True)},
+               {"scalar_scheme": (scalar_scheme, scheme_edit("scalar_scheme", ("tracers",), latlon.SCHEMES)),
+                **tracer_options(tracer_limiter, tracer_positive, latlon.LIMITERS)})
         if self.columns is None:
             object.__setattr__(self, "columns", 2 * self.rows)
         for name in ("rows", "columns"):
@@ -191,7 +196,7 @@ def tendency(state, config, planet, ground=0., *, tracer_room=None):
     torque, force = am.push(mass, planet.g0 * (state.h + ground), rows)
 
     def tracer_rate(amount, *room):
-        c, choice = amount / state.h, (config.scalar_scheme, config.tracer_limiter)
+        c, choice = amount / state.h, (config.tracers.scheme, config.tracers.limiter)
         x, y = F * latlon.face_x(c, F, *choice), G * latlon.face_y(c, G, *choice)
         if room:
             cut = latlon.no_more_than(room[0] * rows.area, x, y)
@@ -212,7 +217,7 @@ def step(state, config, planet, dt, ground=0.):
     cell, r^2 cos(phi) dphi dlambda, to round-off."""
     if not tracers.none(state.tracers):
         state = state._replace(tracers=tracers.prepared(state.tracers, (config.rows, config.columns)))
-    room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
+    room = state.tracers / dt if config.tracers.positive and not tracers.none(state.tracers) else None
     return ws_rk3(state, lambda stage: tendency(stage, config, planet, ground, tracer_room=room), dt)
 
 
@@ -234,7 +239,7 @@ def max_stable_dt(state, config, planet, *, safety=.8):
     wave = xp.sqrt((2 * planet.omega)**2 + 4 * planet.g0 * xp.max(state.h) * (1 / dx_cut**2 + 1 / rows.dy**2))
     frequency = (xp.max(wind) + wave) / 3**.5
     if not tracers.none(state.tracers):
-        frequency = xp.maximum(frequency, xp.max(wind) / latlon.COURANT[config.scalar_scheme])
+        frequency = xp.maximum(frequency, xp.max(wind) / latlon.COURANT[config.tracers.scheme])
     return safety / frequency
 
 
@@ -287,7 +292,7 @@ def run(state, config, planet, dt, nsteps, *, ground=0., save_every=None, check_
     _check_shapes(config, ground=ground)
     namespace(*state[:3], ground, *planet)
     state = SphereState(*state)._replace(
-        tracers=tracers.prepared(state.tracers, (config.rows, config.columns), positive=config.tracer_positive))
+        tracers=tracers.prepared(state.tracers, (config.rows, config.columns), positive=config.tracers.positive))
     _guard(0, dt, *_health(namespace(*state), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")

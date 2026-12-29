@@ -48,12 +48,11 @@ def test_config_is_hashable():
 
 def test_one_limiter_serves_both_and_a_pair_is_for_entropy_and_water():
     for name in LIMITERS:
-        assert config(limiter=name).limiters == (name, name)
+        both = config(limiter=name)
+        assert (both.entropy.limiter, both.water.limiter) == (name, name)
     listed = config(limiter=["colella_sekora", "monotone"])     # as read from JSON
-    assert listed.limiter == listed.limiters == ("colella_sekora", "monotone")
-    assert hash(listed) == hash(config(limiter=("colella_sekora", "monotone")))
-    assert config().limiters == ("colella_sekora", "monotone")
-    assert config(limiter=None).limiters == (None, None)
+    assert (listed.entropy.limiter, listed.water.limiter) == ("colella_sekora", "monotone")
+    assert hash(listed) == hash(config(limiter=("colella_sekora", "monotone"))) == hash(config())
 
 
 def test_shifts_point_ahead_and_behind():

@@ -24,6 +24,7 @@ from climt_fv.benard.config import BoussinesqConfig
 from climt_fv.benard.physics import _KINDS, BoxParams, air_planet, saturation_pressure, slab_at
 from climt_fv.benard.physics import saturation as saturation_mass_fraction
 from climt_fv.dycore import Column, DycoreConfig, DycoreState, Planet
+from climt_fv.transport import Transport
 
 
 class Reference(NamedTuple):
@@ -82,13 +83,17 @@ def _one_wave(nx):
     return np.cos(2 * np.pi * (np.arange(nx) + 0.5) / nx)
 
 
+def _plates(scheme):
+    """The fields of a ``BoussinesqConfig`` that all have ``scheme``, without limiters but for the tracers."""
+    return {**dict.fromkeys(("b", "q", "momentum"), Transport(scheme, None)), "tracers": Transport(scheme)}
+
+
 def rolls(ra, pr=1.0, wavenumber=2 * np.pi, levels=32, hydrostatic=False, scheme="centred2"):
     """Two-dimensional rolls in the x-z plane between no-slip plates: a box as long as one wave, in cells as close to
     square as their number allows, started from that wave in b with amplitude 0.1. ``scheme`` is that of all fields."""
     length = 2 * np.pi / wavenumber
     nx = round(levels * length)
-    config = BoussinesqConfig((levels, 1, nx), size=(length, 1.0), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme)
+    config = BoussinesqConfig((levels, 1, nx), size=(length, 1.0), hydrostatic=hydrostatic, **_plates(scheme))
     params = BoussinesqParams(ra=ra, pr=pr)
     return config, params, _at_rest(config, params, 0.1 * _one_wave(nx))
 
@@ -99,8 +104,7 @@ def box(ra, pr=1.0, cells=24, aspect=2, hydrostatic=False, scheme="upwind3", see
     drawn with ``seed``. ``scheme`` is that of all fields."""
     columns = round(aspect * cells)
     shape = (cells, columns, columns)
-    config = BoussinesqConfig(shape, size=(aspect, aspect), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme)
+    config = BoussinesqConfig(shape, size=(aspect, aspect), hydrostatic=hydrostatic, **_plates(scheme))
     params = BoussinesqParams(ra=ra, pr=pr)
     return config, params, _at_rest(config, params, 0.05 * np.random.default_rng(seed).standard_normal(shape))
 
@@ -119,8 +123,8 @@ def rainy(ra, gamma, beta=1.2, alpha=3.0, tau=0.05, levels=24, aspect=4, slip=(F
     gamma = 0.19, the value printed in that paper, the motion dies out at Ra 2e6 and beta 1.2."""
     length = aspect if wavenumber is None else 2 * np.pi / wavenumber
     shape = (levels, 1, round(levels * length))
-    config = BoussinesqConfig(shape, size=(length, 1.0), hydrostatic=hydrostatic, scalar_scheme=scheme,
-                              momentum_scheme=scheme, moist=True, lower=lower, slip=slip)
+    config = BoussinesqConfig(shape, size=(length, 1.0), hydrostatic=hydrostatic, moist=True, lower=lower,
+                              slip=slip, **_plates(scheme))
     params = BoussinesqParams(ra=ra, b_lower=0.0, b_upper=beta - 1, q_lower=1.0, q_upper=np.exp(-alpha), gamma=gamma,
                               alpha=alpha, beta=beta, tau=tau, exchange=0.02 if lower == "bulk" else 0.0)
     if wavenumber is None:
@@ -164,6 +168,12 @@ def _pressure(z, T, vapour_pressure, planet):
     return dry * (planet.p_ref + integral(rate * lighter / dry))
 
 
+def _all(scheme, entropy=None, water=None):
+    """The fields of a ``DycoreConfig`` that all have ``scheme``, with the limiters of ``entropy`` and ``water``."""
+    return {"entropy": Transport(scheme, entropy), "water": Transport(scheme, water),
+            "momentum": Transport(scheme, None), "tracers": Transport(scheme)}
+
+
 def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lattice="squares", hydrostatic=False,
                      scheme="upwind3", limiter=None, e_ref=3533., exchange=.1, tau=20., tau_rad=21600., surface="slab",
                      t_ground=300., slab_heat=1e8, slab_water=1e3, humidity=.8, noise=.5, entropy=None, seed=0,
@@ -198,8 +208,12 @@ def compressible_box(kind="full", cells=(16, 24, 24), depth=8e3, width=32e3, lat
     if surface == "plates":
         raise ValueError('surface must be "slab" or "fixed", got "plates": thin_layer is the case between plates')
     nz, ny, nx = cells
-    grid = DycoreConfig((nz, ny, nx), width / nx, lattice=lattice, hydrostatic=hydrostatic, scalar_scheme=scheme,
-                        momentum_scheme=scheme, limiter=limiter)
+    pair = limiter if isinstance(limiter, (tuple, list)) else (limiter, limiter)
+    known = None, "monotone", "colella_sekora"
+    if len(pair) != 2 or any(name not in known for name in pair):
+        raise ValueError(f"limiter must be one of {known} or a pair of them, for entropy and for water, got "
+                         f"{limiter!r}")
+    grid = DycoreConfig((nz, ny, nx), width / nx, lattice=lattice, hydrostatic=hydrostatic, **_all(scheme, *pair))
     if kind not in _KINDS:
         raise ValueError(f"kind must be one of {tuple(_KINDS)}, got {kind!r}")
     air = _KINDS[kind]
@@ -255,8 +269,7 @@ def thin_layer(ra, contrast=.1, adiabatic=.5, cells=24, hydrostatic=False, schem
     excess = contrast * middle
     depth = adiabatic * excess * planet.cp_dry / planet.g0
     total = (1 + adiabatic) * excess
-    grid = DycoreConfig((cells, 1, cells), depth / cells, hydrostatic=hydrostatic, scalar_scheme=scheme,
-                        momentum_scheme=scheme, limiter=None)
+    grid = DycoreConfig((cells, 1, cells), depth / cells, hydrostatic=hydrostatic, **_all(scheme))
     config = BoxConfig(grid, kind="dry", surface="plates", entropy=False)
 
     above = np.linspace(1., 0., cells + 1)                              # height over depth
@@ -419,8 +432,7 @@ def moist_bubble(cloud, cloud_params=(), cells=(100, 1, 200), scheme="upwind5", 
     mass = mass / lighter
     water, entropy = layers(mass, T)
 
-    grid = DycoreConfig(tuple(cells), spacing, scalar_scheme=scheme, momentum_scheme=scheme, limiter=None,
-                        n_acoustic=n_acoustic)
+    grid = DycoreConfig(tuple(cells), spacing, n_acoustic=n_acoustic, **_all(scheme))
     config = BoxConfig(grid, kind="cloudy", surface="fixed", cloud=cloud)
     params = params._replace(t_ground=float(T[-1, 0, 0]), cloud=cloud_params)
     still = tuple(np.zeros(cells) for _ in grid.geometry.shifts)

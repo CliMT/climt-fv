@@ -11,6 +11,7 @@ from climt_fv.dycore.cases import sphere as cases
 from climt_fv.dycore.state import per_dry_air
 from climt_fv.shallow_water import cases as shallow_cases
 from climt_fv.shallow_water import sphere as shallow
+from climt_fv.transport import BOUNDED
 from tests import dycore_sphere_helpers, sphere_helpers
 from tests import tracer_promises as promise
 from tests.sphere_tracer_models import MODELS, hydrostatic_model, shallow_model
@@ -103,7 +104,7 @@ def test_per_dry_air_takes_the_state_of_the_sphere():
 @pytest.mark.parametrize("module", [hydrostatic, shallow], ids=["hydrostatic", "shallow"])
 def test_options_that_are_refused(module):
     args = (5, 8) if module is hydrostatic else (8,)
-    assert module.SphereConfig(*args).tracer_limiter == "monotone" and not module.SphereConfig(*args).tracer_positive
+    assert module.SphereConfig(*args).tracers == BOUNDED
     for bad in (dict(tracer_limiter="minmod"), dict(tracer_limiter=("monotone", None)), dict(tracer_positive=1),
                 dict(scalar_scheme="weno5js")):
         with pytest.raises(ValueError, match=next(iter(bad))):
@@ -143,7 +144,7 @@ def test_a_negative_tracer_is_refused_only_if_it_must_stay_positive():
     config, state, ground = sphere_helpers.random_state(10, 16)
     state = state._replace(tracers=-state.h[None])
     shallow.run(state, config, PLANET, 60., 1, ground=ground)
-    with pytest.raises(ValueError, match="tracer_positive"):
+    with pytest.raises(ValueError, match="positive=True"):
         shallow.run(state, dataclasses.replace(config, tracer_positive=True), PLANET, 60., 1, ground=ground)
 
 
@@ -232,5 +233,5 @@ def test_a_run_goes_on_from_where_a_forcing_took_all_of_a_tracer():
     end = run(state, 1.)
     assert end.tracers.min() >= 0 and end.tracers.max() < 1e-9
     run(end, 1.)
-    with pytest.raises(ValueError, match="tracer_positive"):         # a sink that takes more than there is still shows
+    with pytest.raises(ValueError, match="positive=True"):         # a sink that takes more than there is still shows
         run(run(state, 1 + 1e-9, steps=1), 0.)

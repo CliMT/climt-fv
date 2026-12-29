@@ -158,10 +158,11 @@ def _outflow(fluxes, grid):
                for flux, axis, d in zip(fluxes, _AXES, grid.spacing))
 
 
-def _advective_fluxes(c, winds, grid, scheme, limiter=None, extrapolate=False):
-    """(fluxes of ``c`` along z, y and x, its face values in z); ``winds`` are those along z, y and x on the faces."""
+def _advective_fluxes(c, winds, grid, transport, extrapolate=False):
+    """(fluxes of ``c``, carried as ``transport`` says, along z, y and x, its face values in z); ``winds`` are those
+    along z, y and x on the faces."""
     walls = "extrapolate" if extrapolate else "lower_order"
-    values = [face_value(c, wind, grid, axis=axis, scheme=scheme, limiter=limiter, walls=walls)
+    values = [face_value(c, wind, grid, axis=axis, scheme=transport.scheme, limiter=transport.limiter, walls=walls)
               for wind, axis in zip(winds, _AXES)]
     return [wind * value for wind, value in zip(winds, values)], values[0]
 
@@ -200,8 +201,7 @@ def _tracer_fluxes(state, cells, config, kappa):
     """The fluxes of the tracers along z, y and x, by the wind and by diffusion; ``()`` if there are none."""
     if tracers.none(state.tracers):
         return ()
-    carried = _advective_fluxes(state.tracers, (state.w, state.v, state.u), cells, config.scalar_scheme,
-                                config.tracer_limiter)[0]
+    carried = _advective_fluxes(state.tracers, (state.w, state.v, state.u), cells, config.tracers)[0]
     return tuple(a + kappa * d for a, d in zip(carried, _downgradient(state.tracers, cells)))
 
 
@@ -230,8 +230,8 @@ def tendency(state, config, params):
     """Time derivative of ``state``, as a ``BoussinesqState`` with the present values of the budget terms in ``ledger``.
     The divergence is already removed from it; the wind of ``state`` must have none.
 
-    Winds and scalars are advected in flux form with the face values of ``config.momentum_scheme`` and
-    ``config.scalar_scheme``; ``config.limiter`` acts on b and q, "positive" on q only. The buoyancy force on w (or
+    Winds and scalars are advected in flux form with the face values that ``config.momentum``, ``config.b``,
+    ``config.q`` and ``config.tracers`` choose. The buoyancy force on w (or
     dp/dz, if hydrostatic) is the face value of b that the vertical flux of b carries. With ``config.moist``, vapour
     above ``saturation`` rains out within ``params.tau`` and warms the air by ``params.gamma`` times its amount; q is
     dilute, without weight or heat capacity. With ``config.lower = "bulk"`` the fluxes of b and q through the lower
@@ -256,7 +256,7 @@ def tendency(state, config, params):
     "upwind1". Compare with linear theory on faces of that kind, or on centred ones without a limiter.
 
     Nothing keeps q from falling below 0: a limiter bounds its face values only. The rates of the tracers are those
-    without ``config.tracer_positive``, which needs the length of a step.
+    without ``config.tracers.positive``, which needs the length of a step.
 
     Without ``config.moist``, q stays as it is, and rain and the vapour fluxes are 0."""
     return _tendency(state, config, params)[0]
@@ -270,16 +270,12 @@ def _tendency(state, config, params):
     cells = _cells(config)
     nu, kappa = _diffusivities(params)
 
-    # A positive limiter would make b, which has no sign, first order wherever it is negative.
-    b_limiter = None if config.limiter == "positive" else config.limiter
     transfer = params.exchange / kappa if config.lower == "bulk" else None
-    b_advected, b_face = _advection(b, (w, v, u), cells, config.scalar_scheme, b_limiter,
-                                    "b" in config.extrapolate)
+    b_advected, b_face = _advection(b, (w, v, u), cells, config.b, "b" in config.extrapolate)
     b_diffused, heat = _diffusion(b, cells, params.b_lower, params.b_upper, transfer)
     b_source, heat = kappa * b_diffused, kappa * heat            # b_source: all but advection
     if config.moist:
-        q_advected = _advection(q, (w, v, u), cells, config.scalar_scheme, config.limiter,
-                                "q" in config.extrapolate)[0]
+        q_advected = _advection(q, (w, v, u), cells, config.q, "q" in config.extrapolate)[0]
         q_diffused, vapour = _diffusion(q, cells, params.q_lower, params.q_upper, transfer)
         rain = xp.maximum(q - saturation(b, config, params), 0.0) / params.tau
         b_source = b_source + params.gamma * rain
@@ -294,7 +290,7 @@ def _tendency(state, config, params):
     advected, diffused = [], []
     for c, axis in ((u, -1), (v, -2)):
         winds = [_between(wind, axis) for wind in (w, v, u)]
-        advected.append(_advection(c, winds, cells, config.momentum_scheme, extrapolate=wind_walls)[0])
+        advected.append(_advection(c, winds, cells, config.momentum, extrapolate=wind_walls)[0])
         diffused.append(nu * _diffusion(c, cells, *plates)[0])
     if config.hydrostatic:
         force = _hydrostatic_force(b_face, config)
@@ -302,7 +298,7 @@ def _tendency(state, config, params):
         # The cells of w are centred on the levels. Those on the plates only supply w = 0 to their neighbours.
         levels = CartesianGrid((nz + 1, ny, nx), config.spacing, _PERIODIC)
         winds = [_between_levels(wind) for wind in (w, v, u)]
-        advected.append(_advection(w, winds, levels, config.momentum_scheme, extrapolate=wind_walls)[0])
+        advected.append(_advection(w, winds, levels, config.momentum, extrapolate=wind_walls)[0])
         diffused.append(nu * _diffusion(w, levels)[0])
         force = (0.0, 0.0, b_face)
     rates = [a + d + f for a, d, f in zip(advected, diffused, force)]
@@ -335,10 +331,10 @@ def step(state, config, params, dt):
 
     The means of b and q change by exactly the plate fluxes and the rain that the ledger gains, and the wind stays free
     of divergence. The energies change by what the ledger gains plus an error of the time step, which ``budget``
-    reports. The means of the tracers stay. With ``config.tracer_positive`` what a cell loses over the step is cut to
+    reports. The means of the tracers stay. With ``config.tracers.positive`` what a cell loses over the step is cut to
     what it held, so that no tracer falls below 0 (Skamarock 2006)."""
     new, fluxes = ws_rk3(state, lambda stage: _tendency(stage, config, params), dt)
-    if config.tracer_positive and fluxes:
+    if config.tracers.positive and fluxes:
         new = new._replace(tracers=_cut(state.tracers, fluxes, _cells(config), dt))
     return new
 
@@ -369,7 +365,8 @@ def _step_limits(config, params, speed=1.0):
     # Nothing varies along a periodic axis with one cell; a single level still exchanges heat with the plates.
     inverse = [1 / d for d, n, axis in zip(config.spacing, config.shape, _AXES) if n > 1 or axis == -3]
     xp = namespace(speed, *params)
-    courant = min(_SHORTER.get(scheme, _COURANT_LIMIT) for scheme in (config.scalar_scheme, config.momentum_scheme))
+    used = [config.b, config.momentum, config.tracers] + [config.q] * bool(config.moist)
+    courant = min(_SHORTER.get(how.scheme, _COURANT_LIMIT) for how in used)
     limits = {"advection": courant / (speed * sum(inverse))}
     # The second difference decays a mode at up to 4 times the diffusivity times the sum of 1/spacing².
     diffusion = 4 * xp.maximum(*_diffusivities(params)) * sum(i**2 for i in inverse)
@@ -386,9 +383,10 @@ def _step_limits(config, params, speed=1.0):
 def max_stable_dt(config, params, speed=1.0, safety=0.8):
     """``safety`` times the smaller of two limits on the time step: advection by winds of at most ``speed`` along each
     axis, 1.4/(speed (1/dx + 1/dy + 1/dz)), with 1.25 for "upwind1", 1.26 for "centred4" and 1.09 for "centred6", the
-    smaller one of the two schemes; and the processes that only damp, 2.5 over the sum of their rates, which
-    in dry air is that of diffusion, 4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²), and, if ``config.moist``, that plus the
-    rate of condensation, (1 + alpha gamma max(q_lower, q_upper))/tau. A horizontal axis with one cell drops out.
+    smallest one of the schemes of b, momentum, the tracers and, if ``config.moist``, q; and the processes that only
+    damp, 2.5 over the sum of their rates, which in dry air is that of diffusion,
+    4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²), and, if ``config.moist``, that plus the rate of condensation,
+    (1 + alpha gamma max(q_lower, q_upper))/tau. A horizontal axis with one cell drops out.
 
     Condensation: rain lowers q and, by warming the air, raises saturation q_s, so the excess q - q_s decays at the rate
     (1 + alpha gamma q_s)/tau. Where it rains q_s < q, and transport and diffusion keep q at or below the larger of its
@@ -470,7 +468,7 @@ def run(state, config, params, dt, nsteps, *, save_every=None, check_every=200):
                          f"{_number(limit)}, got dt = {_number(dt)}{exceeded}; use max_stable_dt(config, params) = "
                          f"{_number(max_stable_dt(config, params))}")
     state = state._replace(
-        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracer_positive))
+        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracers.positive))
     return driver.run(_run_step, state, dt, nsteps, health=_health, guard=_guard, traced=params, static=(config,),
                       save_every=save_every, check_every=check_every)
 

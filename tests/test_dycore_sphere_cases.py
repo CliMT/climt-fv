@@ -107,7 +107,7 @@ def test_the_levels_are_a_coordinate(levels):
 @pytest.mark.parametrize("case", [cases.baroclinic_wave, cases.held_suarez, cases.mountain, cases.tropical_cyclone])
 def test_cases_pass_their_options_on(case):
     config, planet, column, state = case(8, 6, columns=12, limiter=None, upwind=.5)
-    assert config.shape == state.mass.shape == (6, 8, 12) and config.limiter is None and config.upwind == .5
+    assert config.shape == state.mass.shape == (6, 8, 12) and config.water.limiter is None and config.upwind == .5
     assert column.shares.sum() == pytest.approx(1) and np.isfinite(tendency(state, config, planet, column)[0].v).all()
 
 

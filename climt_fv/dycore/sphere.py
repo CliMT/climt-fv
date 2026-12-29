@@ -11,7 +11,7 @@ still close; energy changes at the third order of RK3. Potential vorticity and e
 """
 
 import functools
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, replace
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -20,10 +20,12 @@ from .. import angular_momentum as am
 from .. import driver
 from .. import latlon_transport as latlon
 from .. import tracers
+from .._transport_options import Allowed, OldName, changed, scheme_edit, settle, tracer_options
 from .._xp import namespace
 from ..grids import LatLonGrid
 from ..integrate import ws_rk3
-from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, tracer_levels, with_ends
+from ..transport import BOUNDED, UNLIMITED, Transport
+from .config import _LIMITERS, _SCHEMES, layer_mean, level_value, limiter_pair, tracer_levels, with_ends
 from .model import _text
 from .motion import by_height, by_mass
 from .sources import (Sources, _check_directions, _check_fields, _check_is_sources, _check_tracers, _check_waters,
@@ -44,15 +46,20 @@ def _grid(rows, columns):
     return LatLonGrid.from_latitudes(np.degrees(lat), columns, radius=1.)
 
 
+def _limit(fields, limiter):
+    """The old option ``limiter``. One for the waters also kept them at or above 0."""
+    fields = limiter_pair("the waters")(fields, limiter)
+    return changed(fields, ("water",), positive=fields["water"].limiter is not None)
+
+
 @dataclass(frozen=True)
 class SphereConfig:
     """Shape and scheme choices of a run; hashable, so static under ``jit``.
 
     ``rows`` of equal width lie between the poles, the first one in the south. ``columns`` is 2 ``rows`` if None, and
     even, because beyond a pole a row goes on half way around the globe. ``upwind``, from 0 (centred) to 1 (third
-    order), scales the part of the winds' face values that damps grid-scale waves. ``scalar_scheme`` is the
-    reconstruction of entropy and water, one of ``reconstruct.SCHEMES`` except "weno5js". ``lat_cut`` (radians) is where
-    the polar filter starts.
+    order), scales the part of the winds' face values that damps grid-scale waves. ``lat_cut`` (radians) is where the
+    polar filter starts.
 
     ``polar_filter`` says what the filter smooths besides the pressure force. "winds": the winds that carry the mass. A
     broad wind over a pole passes it, and the time in which that crosses the narrow cells bounds the step. "fluxes": the
@@ -60,28 +67,39 @@ class SphereConfig:
     not with its square. The work that it withholds from the winds is spread along each row as heat. The filter can
     then carry a tracer out of its range near the poles, whatever its limiter; it does not make water negative.
 
-    ``limiter`` is None, "monotone", "colella_sekora", which spares smooth peaks, or a pair of these, one for entropy
-    and one for the waters. The default limits the waters alone. With either limiter for the waters a step also takes
-    no more out of a cell than was there at its start, so that no water becomes negative.
+    ``entropy``, ``water`` and ``tracers``, each a ``climt_fv.Transport``, say how these are carried; None is
+    ``UNLIMITED``, ``replace(BOUNDED, positive=True)`` and ``BOUNDED``. The limiters are None, "monotone" and
+    "colella_sekora", which spares smooth peaks. With ``positive=True``, for water and tracers, a step takes no more out
+    of a cell than was there at its start, so that none becomes negative; a ``water`` of your own needs it too:
+    ``replace(BOUNDED, scheme="upwind5", positive=True)``. Under "monotone" the top and the lowest layer keep the slope
+    of a tracer only where the profile goes on beside them (``config.tracer_levels``), so that beside sharp edges a
+    tracer can leave its range there.
 
-    ``tracer_limiter``, one name for all, and ``tracer_positive`` are for the passive tracers, which take
-    ``scalar_scheme`` too. With "monotone" the top and the lowest layer keep their slope only where the profile
-    goes on beside them (``config.tracer_levels``), so that beside sharp edges a tracer can leave its range there. With
-    ``tracer_positive`` no tracer falls below 0: a step takes no more out of a cell than was there."""
+    ``scalar_scheme`` (of all three), ``limiter`` (of entropy and the waters, or a pair with one for each; one for the
+    waters also sets their ``positive``), ``tracer_limiter`` and ``tracer_positive`` are old names, for one release.
+    They can be given and not read."""
 
     levels: int
     rows: int
     columns: int = None
     upwind: float = 1.
-    scalar_scheme: str = "upwind3"
-    limiter: str | tuple = (None, "monotone")
+    scalar_scheme: InitVar[str] = OldName("scalar_scheme", "config.entropy, .water and .tracers")
+    limiter: InitVar[str | tuple | None] = OldName("limiter", "config.entropy.limiter and config.water.limiter")
     lat_cut: float = np.pi / 4
-    tracer_limiter: str = "monotone"
-    tracer_positive: bool = False
+    tracer_limiter: InitVar[str | None] = OldName("tracer_limiter", "config.tracers.limiter")
+    tracer_positive: InitVar[bool] = OldName("tracer_positive", "config.tracers.positive")
     polar_filter: str = "winds"
+    entropy: Transport = None
+    water: Transport = None
+    tracers: Transport = None
 
-    def __post_init__(self):
-        tracers.check_options(self.tracer_limiter, self.tracer_positive, _LIMITERS)
+    def __post_init__(self, scalar_scheme, limiter, tracer_limiter, tracer_positive):
+        scheme = scheme_edit("scalar_scheme", ("entropy", "water", "tracers"), _SCHEMES)
+        settle(self, {"entropy": UNLIMITED, "water": replace(BOUNDED, positive=True), "tracers": BOUNDED},
+               {"entropy": Allowed(_SCHEMES, _LIMITERS, False, "it has either sign"),
+                "water": Allowed(_SCHEMES, _LIMITERS, True), "tracers": Allowed(_SCHEMES, _LIMITERS, True)},
+               {"scalar_scheme": (scalar_scheme, scheme), "limiter": (limiter, _limit),
+                **tracer_options(tracer_limiter, tracer_positive, _LIMITERS)})
         if self.columns is None:
             object.__setattr__(self, "columns", 2 * self.rows)
         for name in ("levels", "rows", "columns"):
@@ -94,24 +112,12 @@ class SphereConfig:
                              f"{self.columns}")
         if not 0 <= self.upwind <= 1:
             raise ValueError(f"upwind must lie between 0 (centred) and 1 (third-order upwind), got {self.upwind!r}")
-        if self.scalar_scheme not in _SCHEMES:
-            raise ValueError(f"scalar_scheme must be one of {_SCHEMES}, got {self.scalar_scheme!r}")
-        if isinstance(self.limiter, list):
-            object.__setattr__(self, "limiter", tuple(self.limiter))
-        if len(self.limiters) != 2 or any(name not in _LIMITERS for name in self.limiters):
-            raise ValueError(f"limiter must be one of {_LIMITERS} or a pair of them, for entropy and for the waters, "
-                             f"got {self.limiter!r}")
         if not 0 < self.lat_cut <= np.pi / 2:
             raise ValueError(f"lat_cut must lie in (0, pi/2] radians, got {self.lat_cut!r}")
         if self.polar_filter not in POLAR_FILTERS:
             raise ValueError(f"polar_filter must be one of {POLAR_FILTERS}, got {self.polar_filter!r}")
         object.__setattr__(self, "upwind", float(self.upwind))
         object.__setattr__(self, "lat_cut", float(self.lat_cut))
-
-    @property
-    def limiters(self):
-        """The names of the limiters of (entropy, waters)."""
-        return self.limiter if isinstance(self.limiter, tuple) else (self.limiter, self.limiter)
 
     @property
     def grid(self):
@@ -361,8 +367,8 @@ def tendency(state, config, planet, column, sources=None, *, room=None, tracer_r
     (:func:`climt_fv.dycore.sources.heat_left`). The polar filter does not act on what they do to the winds.
 
     ``room`` holds, for each water, the most that may leave a cell, kg/m2/s; :func:`step` sets it. None is no bound,
-    and it counts only with a limiter for the waters. ``tracer_room`` is the same for the tracers, one array like
-    ``state.tracers``, and counts with any limiter. ``return_heat=False`` leaves the returned heat out of the entropy:
+    and it counts only with ``config.water.positive``. ``tracer_room`` is the same for the tracers, one array like
+    ``state.tracers``, and always counts. ``return_heat=False`` leaves the returned heat out of the entropy:
     then energy is not conserved. It is for negative controls only."""
     _check(state, config, column)
     xp = namespace(*state[:4], *state.water, *state.tracers, *column, *planet)
@@ -385,13 +391,14 @@ def tendency(state, config, planet, column, sources=None, *, room=None, tracer_r
     g_dry, *g_water = g = gibbs(at.T, at.p, planet)
     static = planet.g0 * layer_mean(at.z) + g_dry
     paid_x, paid_y, climb_z = F * (static - _west(static)), G_in * _north(static), static[1:] - static[:-1]
-    rates, scheme = [], config.scalar_scheme
+    rates = []
 
-    def carry(c, limiter):
-        """What the air carries of c through the west faces and the row edges, kg/s times the unit of c."""
+    def carry(c, how):
+        """What the air carries of c, as ``how`` says, through the west faces and the row edges, kg/s times the unit
+        of c."""
         broad = smooth_x(c)
-        return (smooth_x(F_0 * latlon.face_x(broad, F_0, scheme, limiter)),
-                smooth_y(G_0 * latlon.face_y(broad, G_0, scheme, limiter)))
+        return (smooth_x(F_0 * latlon.face_x(broad, F_0, how.scheme, how.limiter)),
+                smooth_y(G_0 * latlon.face_y(broad, G_0, how.scheme, how.limiter)))
 
     def moved(on_x, on_y, levels):
         """The rate of change of what flows like this through the sides and has these values between the layers."""
@@ -414,12 +421,12 @@ def tendency(state, config, planet, column, sources=None, *, room=None, tracer_r
 
     slopes = (at.T, *(g - g_dry for g in per_water(*g_water, state.water)))
     for n, (total, slope) in enumerate(zip((state.entropy, *state.water), slopes, strict=True)):    # 0 is entropy
-        c, limiter = total / mass, config.limiters[n > 0]
-        on_x, on_y = carry(c, limiter)
-        levels = level_value(c, down[1:-1], scheme, limiter, positive_ends=n > 0 and limiter is not None)
+        c, how = total / mass, config.water if n else config.entropy
+        on_x, on_y = carry(c, how)
+        levels = level_value(c, down[1:-1], how.scheme, how.limiter, positive_ends=n > 0 and how.limiter is not None)
         if n == 0:
-            levels = by_height(levels, c, depth, limiter)
-        elif limiter is not None and room is not None:
+            levels = by_height(levels, c, depth, how.limiter)
+        elif how.positive and room is not None:
             # before the energy is counted, so that the budget closes with the flows as they are
             on_x, on_y, levels = cut_to(room[n - 1], on_x, on_y, levels)
         paid_x = paid_x + on_x * (slope - _west(slope))
@@ -428,8 +435,8 @@ def tendency(state, config, planet, column, sources=None, *, room=None, tracer_r
         rates.append(moved(on_x, on_y, levels))
 
     def tracer_rate(amount, *room):
-        c, limiter = amount / mass, config.tracer_limiter
-        values = (*carry(c, limiter), tracer_levels(c, down[1:-1], scheme, limiter))
+        c, how = amount / mass, config.tracers
+        values = (*carry(c, how), tracer_levels(c, down[1:-1], how.scheme, how.limiter))
         return moved(*(cut_to(*room, *values) if room else values))
 
     tracer_rates = tracers.each(tracer_rate, state.tracers, *(() if tracer_room is None else (tracer_room,)))
@@ -509,14 +516,14 @@ def step(state, config, planet, column, dt, sources=None):
 
     ``sources``, as in :func:`tendency`, are held over the step: mass, waters, tracers and, with the torque of the
     ground, angular momentum change by exactly ``dt`` times what they bring. The heat that is left of their energy
-    depends on the state and is computed at every stage, so the energy follows theirs to second order in ``dt``. A
-    limiter for the waters leaves room for what sources take; those that take more than there is leave less than
-    nothing."""
+    depends on the state and is computed at every stage, so the energy follows theirs to second order in ``dt``. The cut
+    of waters and tracers with ``positive=True`` leaves room for what sources take; those that take more than there is
+    leave less than nothing."""
     if not tracers.none(state.tracers):
         state = state._replace(tracers=tracers.prepared(state.tracers, config.shape))
     # every stage starts from here and goes no further than dt
     room = tuple(water / dt for water in state.water)
-    tracer_room = state.tracers / dt if config.tracer_positive and not tracers.none(state.tracers) else None
+    tracer_room = state.tracers / dt if config.tracers.positive and not tracers.none(state.tracers) else None
     if sources is not None:                 # the flows get what these leave
         sources = _fitted(sources, state, config)
         least = namespace(state.mass, sources.mass).minimum
@@ -525,7 +532,7 @@ def step(state, config, planet, column, dt, sources=None):
     new, report = ws_rk3(
         state, lambda stage: tendency(stage, config, planet, column, sources, room=room, tracer_room=tracer_room), dt)
     if config.polar_filter == "fluxes":     # the mending of a row leaves rounding, of either sign, in emptied cells
-        if config.limiters[1] is not None:
+        if config.water.positive:
             new = new._replace(water=tuple(map(_without_rounding, new.water, state.water)))
         if tracer_room is not None:
             new = new._replace(tracers=_without_rounding(new.tracers, state.tracers))
@@ -547,16 +554,16 @@ def max_stable_dt(state, config, planet, column, *, safety=.8, sources=None):
 
         1 / dt = (largest wind + waves) / sqrt(3) + max(|mass sinking per second| / mass of the lighter layer beside)
 
-    with |u|/dx + |v|/dy for the wind and, for waves at the speed of sound c on a planet that turns with Omega,
-    sqrt((2 Omega)^2 + 4 c^2 (1/dx^2 + 1/dy^2)). Entropy, water and tracers feel the wind alone, but their scheme may
-    allow less than sqrt(3) (``latlon_transport.COURANT``); the first term is at least that. The thickness of
+    with |u|/dx + |v|/dy for the wind and, for waves at the speed of sound c on a planet that turns with Omega, sqrt((2
+    Omega)^2 + 4 c^2 (1/dx^2 + 1/dy^2)). Entropy, water and tracers feel the wind alone, but their scheme may allow less
+    than sqrt(3) (``latlon_transport.COURANT``); the first term is at least that of those there are. The thickness of
     the layers does not matter to the waves; the last term counts where air rushes through a thin layer, also the air
-    that ``sources`` make sink or rise by taking mass from one layer or bringing it to another. The polar
-    filter holds the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole
-    pass: a wind W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from
-    the winds to come, not from air at rest. With "fluxes" the wind too is held, to 2 |u| / dx at ``lat_cut``. The 2 is
-    there because the filter lets broad waves pass, which the wind carries faster than the shortest ones.
-    An estimate, not a guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2 times it."""
+    that ``sources`` make sink or rise by taking mass from one layer or bringing it to another. The polar filter holds
+    the waves to their dx at ``lat_cut``. With ``polar_filter="winds"`` it lets the broad flow over a pole pass: a wind
+    W over a pole alone allows radius dphi dlambda sqrt(3) / (2 W). So a climate run takes its step from the winds to
+    come, not from air at rest. With "fluxes" the wind too is held, to 2 |u| / dx at ``lat_cut``. The 2 is there because
+    the filter lets broad waves pass, which the wind carries faster than the shortest ones. An estimate, not a
+    guarantee: cautious for wind over a pole, but air at rest blows up at 1.1 to 1.2 times it."""
     _check(state, config, column)
     u, v = winds(state, config, planet)
     xp = namespace(*state[:4], *state.water, *column, *planet)
@@ -573,7 +580,8 @@ def max_stable_dt(state, config, planet, column, *, safety=.8, sources=None):
         wind = abs(u) * xp.minimum(1 / rows.dx, 2 / dx_cut)
     wind = xp.max(wind + xp.maximum(speed_v[..., 1:, :], speed_v[..., :-1, :]))
     waves = 2 * xp.sqrt(planet.omega**2 + sound**2 * (1 / dx_cut**2 + 1 / rows.dy**2))
-    along = xp.maximum((wind + waves) / 3**.5, wind / latlon.COURANT[config.scalar_scheme])
+    used = [config.entropy] + [config.water] * bool(state.water) + [config.tracers] * (not tracers.none(state.tracers))
+    along = xp.maximum((wind + waves) / 3**.5, wind / min(latlon.COURANT[how.scheme] for how in used))
     arrives = 0. if sources is None else _fitted(sources, state, config).mass
     down = _exchange(*_mass_fluxes(state.mass * rows.area, u, v, rows, config)[1], rows.area, column, arrives)[1][1:-1]
     return safety / (along + xp.max(abs(down) / xp.minimum(state.mass[1:], state.mass[:-1])))
@@ -587,7 +595,7 @@ def _step(state, t, dt, traced, static):
     if forcing is None:
         return new, report
     forced = forcing(new, dt, config, planet, column)
-    if config.tracer_positive and not tracers.none(new.tracers):    # so that a run can start from here again
+    if config.tracers.positive and not tracers.none(new.tracers):    # so that a run can start from here again
         forced = forced._replace(tracers=tracers.without_rounding(forced.tracers, new.tracers))
     return forced, report
 
@@ -623,7 +631,7 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, forcing=No
 
     ``processes(state, t, config, planet, column) -> Sources`` gives what arrives in the step that starts at ``t``, as
     in :func:`step`; None is nothing. ``forcing(state, dt, config, planet, column) -> state`` acts after each step; None
-    is none. With ``config.tracer_positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state
+    is none. With ``config.tracers.positive`` what it leaves of a tracer below 0 by rounding becomes 0. A NumPy state
     runs a Python loop, a JAX state a jitted scan with ``config``, ``processes`` and ``forcing`` static (compared by
     identity: a function made anew compiles anew) and ``planet`` and ``column`` traced. Snapshots are the states after
     steps save_every, 2 save_every, ..., passed through ``snapshot``. The result's ``flux`` is the :class:`Report` of
@@ -637,7 +645,7 @@ def run(state, config, planet, column, dt, nsteps, *, processes=None, forcing=No
     driver.check_schedule(nsteps, save_every, check_every)
     _check(state, config, column)
     state = SphereState(*state)._replace(
-        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracer_positive))
+        tracers=tracers.prepared(state.tracers, config.shape, positive=config.tracers.positive))
     _guard(0, dt, *_health(namespace(*state[:4], *state.water), state))
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_text(dt)}")

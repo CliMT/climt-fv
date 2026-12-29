@@ -5,6 +5,28 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.Transport(scheme, limiter, positive=False)``, how a
+  field is carried, and three ready-made ones, ``BOUNDED``, ``SMOOTH`` and
+  ``UNLIMITED``. The configurations of all models take one for each field:
+  ``DycoreConfig`` for ``entropy``, ``water``, ``momentum`` and ``tracers``,
+  ``dycore.sphere.SphereConfig`` for ``entropy``, ``water`` and ``tracers``,
+  ``BoussinesqConfig`` for ``b``, ``q``, ``momentum`` and ``tracers``,
+  ``SWParams`` and ``shallow_water.sphere.SphereConfig`` for ``tracers``. So
+  each field can have its own scheme, tracers between plates and their ``b`` and
+  ``q`` can have the limiter "colella_sekora", and water on the sphere can be
+  held at or above 0 without a limiter. ``max_stable_dt`` counts the schemes in
+  use. The defaults, and all results, stay as they were.
+  ``docs/dycore_box.md`` has a table.
+* **Deprecated** — the options ``scalar_scheme``, ``momentum_scheme``,
+  ``limiter``, ``tracer_limiter`` and ``tracer_positive`` of these
+  configurations. For one release they can still be given, with a warning that
+  says what to write instead. They can no longer be read: ``config.limiter`` is
+  now ``config.entropy.limiter`` and ``config.water.limiter``, and reading it
+  raises an AttributeError that says so. The property ``config.limiters`` is
+  gone. ``dataclasses.asdict`` of a configuration makes a dict of each
+  ``Transport`` too, so it no longer gives the arguments for another one: use
+  ``dataclasses.replace``. On the sphere a limiter for the waters also kept them
+  at or above 0; a ``water`` of your own needs ``positive=True`` for that.
 * **Documentation** — ``docs/pauluis_held.md`` reports the runs of
   ``cases.pauluis_held`` to equilibrium: moistening makes most of the entropy, as
   in the paper; a moist run in two dimensions needs its mean wind held; and at a

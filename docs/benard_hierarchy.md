@@ -317,10 +317,12 @@ The largest acceleration of w, for a roll of a given speed in the conducting sta
 ```python
 from dataclasses import replace
 
+from climt_fv import Transport
+
 
 def acceleration(scheme, limiter, speed, extrapolate=()):
     config, params, state = cases.rolls(1600, wavenumber=3.117, levels=16, scheme=scheme)
-    config = replace(config, limiter=limiter, extrapolate=extrapolate)
+    config = replace(config, b=Transport(scheme, limiter), extrapolate=extrapolate)
     moving = run(state, config, params, 0.01, 1).state
     factor = speed / np.max(moving.w)
     straight = state.b.mean(axis=-1, keepdims=True) + 0 * state.b

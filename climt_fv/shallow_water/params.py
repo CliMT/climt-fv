@@ -7,20 +7,21 @@ Bounded axes have n + 1 faces, periodic axes n.
 
 import math
 import numbers
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from typing import Any, NamedTuple
 
 import numpy as np
 
-from climt_fv import tracers
+from climt_fv._transport_options import Allowed, OldName, scheme_edit, settle, tracer_options
 from climt_fv.cgrid import CGridMetrics
 from climt_fv.grids.cartesian import CartesianGrid
 from climt_fv.reconstruct import SCHEMES
+from climt_fv.transport import BOUNDED, Transport
 
 _WINDS = ("single", "double", "none")
 _WALLS = ("no-slip", "free-slip")
 _PV_SCHEMES = ("energy", "enstrophy")
-_SCALAR_SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")   # weno5js needs an eps, which SWParams lacks
+_SCALAR_SCHEMES = tuple(s for s in SCHEMES if s != "weno5js")   # weno5js needs an eps, which a Transport lacks
 _TRACER_LIMITERS = (None, "monotone", "colella_sekora")
 _COMPONENTS = ("x", "y")
 _TIMES = ("step", "sin")
@@ -107,7 +108,14 @@ class SpongeSpec:
 
 @dataclass(frozen=True)
 class SWParams:
-    """Physical and numerical parameters (SI units); hashable for JAX."""
+    """Physical and numerical parameters (SI units); hashable for JAX.
+
+    ``tracers``, a ``climt_fv.Transport``, says how the concentration of the
+    tracers is carried; None is ``BOUNDED``. The limiters are None, "monotone"
+    and "colella_sekora". With ``positive=True`` no tracer falls below 0; it is
+    not for one that may be negative. ``scalar_scheme``, ``tracer_limiter`` and
+    ``tracer_positive`` are its old names, for one release: they can be given
+    and not read."""
 
     Lx: float = 2.0e6
     Ly: float = 2.0e6
@@ -131,20 +139,21 @@ class SWParams:
     winds: tuple = ()
     y0: float | None = None
     sponges: tuple = ()
-    scalar_scheme: str = "upwind3"          # of the face values of the tracers' concentration
-    tracer_limiter: str | None = "monotone"
-    tracer_positive: bool = False           # no tracer falls below 0; not for one that may be negative
+    scalar_scheme: InitVar[str] = OldName("scalar_scheme", "p.tracers.scheme")
+    tracer_limiter: InitVar[str | None] = OldName("tracer_limiter", "p.tracers.limiter")
+    tracer_positive: InitVar[bool] = OldName("tracer_positive", "p.tracers.positive")
+    tracers: Transport = None
 
-    def __post_init__(self):
+    def __post_init__(self, scalar_scheme, tracer_limiter, tracer_positive):
         if self.wind not in _WINDS:
             raise ValueError(f"wind must be one of {_WINDS}, got {self.wind!r}")
         if self.walls not in _WALLS:
             raise ValueError(f"walls must be one of {_WALLS}, got {self.walls!r}")
         if self.pv_scheme not in _PV_SCHEMES:
             raise ValueError(f"pv_scheme must be one of {_PV_SCHEMES}, got {self.pv_scheme!r}")
-        if self.scalar_scheme not in _SCALAR_SCHEMES:
-            raise ValueError(f"scalar_scheme must be one of {_SCALAR_SCHEMES}, got {self.scalar_scheme!r}")
-        tracers.check_options(self.tracer_limiter, self.tracer_positive, _TRACER_LIMITERS)
+        settle(self, {"tracers": BOUNDED}, {"tracers": Allowed(_SCALAR_SCHEMES, _TRACER_LIMITERS, True)},
+               {"scalar_scheme": (scalar_scheme, scheme_edit("scalar_scheme", ("tracers",), _SCALAR_SCHEMES)),
+                **tracer_options(tracer_limiter, tracer_positive, _TRACER_LIMITERS)})
         for name in ("H", "gprime", "Lx", "Ly", "rho0"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0, got {getattr(self, name)!r}")

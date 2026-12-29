@@ -5,6 +5,7 @@ import warnings
 import numpy as np
 import pytest
 
+from climt_fv import Transport
 from climt_fv.benard import box, cases
 from climt_fv.benard.physics import air_planet, saturation_pressure, slab_temperature
 from climt_fv.dycore import Planet, tendency, thermo
@@ -81,7 +82,9 @@ def test_the_compressible_box_is_what_its_arguments_say():
         exchange=.02, tau=30., tau_rad=1e5, slab_heat=2e6, e_ref=3000., scheme="upwind5", limiter="monotone")
     dycore = config.dycore
     assert (dycore.shape, dycore.spacing) == ((16, 4, 6), 2e3)
-    assert (dycore.scalar_scheme, dycore.momentum_scheme, dycore.limiter) == ("upwind5", "upwind5", "monotone")
+    limited = Transport("upwind5", "monotone")
+    assert (dycore.entropy, dycore.water, dycore.tracers) == (limited,) * 3
+    assert dycore.momentum == Transport("upwind5", None)
     assert (config.kind, config.surface, config.entropy) == ("full", "slab", True)
     assert (params.e_ref, params.exchange, params.tau, params.tau_rad, params.slab_heat, params.t_ground) == (
         3000., .02, 30., 1e5, 2e6, 302.)
@@ -128,7 +131,8 @@ def test_dilute_air_with_much_vapour_warns():
     (lambda: cases.compressible_box("dilute", entropy=True), "entropy"),
     (lambda: cases.compressible_box(lattice="triangles"), "lattice"),
     (lambda: cases.compressible_box(scheme="best"), "scheme"),
-    (lambda: cases.compressible_box(limiter="positive"), "limiter"),
+    (lambda: cases.compressible_box(limiter="positive"), "limiter must be one of .*None, 'monotone', 'colella_sekora'"),
+    (lambda: cases.compressible_box(limiter=("monotone",)), "limiter"),
     (lambda: cases.compressible_box(e_ref=2e5), "humidity"),
     (lambda: cases.thin_layer(0.), "ra"),
     (lambda: cases.thin_layer(1e4, contrast=0.), "contrast"),
@@ -144,7 +148,7 @@ def test_the_thin_layer_is_what_its_arguments_say():
     config, params, column, state = cases.thin_layer(ra, contrast=contrast, adiabatic=adiabatic, cells=16)
     dycore, air, planet = config.dycore, state.air, params.planet
     assert (dycore.shape, config.kind, config.surface) == ((16, 1, 16), "dry", "plates")
-    assert (dycore.scalar_scheme, dycore.momentum_scheme) == ("centred2", "centred2")
+    assert dycore.entropy == dycore.momentum == Transport("centred2", None)
     depth = np.mean(air.z[0])
     assert dycore.spacing * 16 == pytest.approx(depth, rel=1e-3)                       # one square
     excess = contrast * 300.

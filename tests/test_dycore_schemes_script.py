@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("jax")
 pytest.importorskip("scipy")
-pytestmark = pytest.mark.jax
+pytestmark = [pytest.mark.jax, pytest.mark.filterwarnings("error:.*will go after one release")]    # no old names
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "experiments" / "dycore_schemes.py"
 SCORES = {

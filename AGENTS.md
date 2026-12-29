@@ -10,7 +10,7 @@ Rules for anyone, person or agent, who adds to climt-fv. The design behind them 
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
-core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   tracers
+core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   limiters   flux   transport   _transport_options   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   tracers
 ```
 
 - Imports point down only: core never imports a models module or an app; a models module never imports an app.
@@ -26,6 +26,7 @@ core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   li
 | Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` |
 | C-grid operators, taking metric arrays from the grid | `climt_fv.cgrid` |
 | Advection of mass and momentum on the sphere with exact angular momentum | `climt_fv.angular_momentum` |
+| How a field is carried: scheme, limiter, whether it stays at or above 0 | `climt_fv.transport.Transport` |
 | Faces of a scalar across the poles, and the bound on what leaves a cell there | `climt_fv.latlon_transport` |
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |

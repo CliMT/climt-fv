@@ -91,7 +91,7 @@ def test_run_prepares_the_tracers_and_the_budget_ignores_them():
             == box.budget(state, plain, config, PARAMS, column, 1.))
     with pytest.raises(ValueError, match=r"tracers must have the shape \(n, 8, 6, 6\)"):
         run_of(config, column, state, state.air.mass)
-    with pytest.raises(ValueError, match="tracer_positive"):
+    with pytest.raises(ValueError, match="positive=True"):
         run_of(with_dycore(config, tracer_positive=True), column, state, -state.air.mass[None])
 
 

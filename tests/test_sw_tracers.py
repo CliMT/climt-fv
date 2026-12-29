@@ -134,7 +134,7 @@ def test_run_prepares_the_tracers():
     assert run(state._replace(tracers=np.zeros(0)), PARAMS, dt, 2).state.tracers == ()
     with pytest.raises(ValueError, match=r"tracers must have the shape \(n, 16, 20\)"):
         run(state._replace(tracers=state.h), PARAMS, dt, 2)
-    with pytest.raises(ValueError, match="tracer_positive"):
+    with pytest.raises(ValueError, match="positive=True"):
         run(state._replace(tracers=-state.h[None]), replace(PARAMS, tracer_positive=True), dt, 2)
 
 

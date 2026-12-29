@@ -346,7 +346,7 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     The tracers of ``state.air`` are first made one float64 array (n, nz, ny, nx).
 
     Raises ValueError before stepping for a state that is not of ``config``, for a tracer that is negative with
-    ``config.dycore.tracer_positive``, for a parameter out of the range that ``max_stable_dt`` gives, unless 0 <
+    ``config.dycore.tracers.positive``, for a parameter out of the range that ``max_stable_dt`` gives, unless 0 <
     ``dt``, or for a ``dt`` above a limit of
     ``max_stable_dt(..., safety=1)``; and FloatingPointError if at a check, at step 0 and at least every ``check_every``
     steps, a field is not finite, a layer has no mass or no depth, or the rain falls more than a layer in a step.
@@ -356,7 +356,7 @@ def run(state, config, params, column, dt, nsteps, *, save_every=None, check_eve
     _check_params(config, params)
     if not dt > 0:
         raise ValueError(f"dt must be > 0, got {_number(dt)}")
-    carried = passive.prepared(state.air.tracers, config.dycore.shape, positive=config.dycore.tracer_positive)
+    carried = passive.prepared(state.air.tracers, config.dycore.shape, positive=config.dycore.tracers.positive)
     air = _balanced(state.air, config.dycore, air_planet(config.kind, params.planet), column)
     state = state._replace(air=air._replace(tracers=carried))
     if _KINDS[config.kind].clouds:

@@ -80,7 +80,7 @@ So wherever there is cloud the air is exactly saturated, after every step and at
 layer in a step and evaporates bit by bit on its way. These processes give no more than there is: at most all the cloud turns into rain, and evaporation and fall together
 take at most all the rain of a layer, both cut in the same proportion.
 
-**Use a limiter for the water,** `limiter=(None, "monotone")`, for training data. The motion of step 2 can bring cloud and rain below zero without one: in ten minutes of a case with
+**Use a limiter for the water,** `limiter=(None, "monotone")` of the case or `water=BOUNDED` of the dycore's configuration, for training data. The motion of step 2 can bring cloud and rain below zero without one: in ten minutes of a case with
 16 × 24 cells to −0.83 g/kg of cloud, where the most was 3.1, and −0.24 g/kg of rain. With it the lowest cloud was −6×10⁻⁹ g/kg and no rain was below zero.
 
 **Without hydrostatic balance** a layer keeps its volume and its internal energy when water condenses in it; **with it** its pressure and its enthalpy.
