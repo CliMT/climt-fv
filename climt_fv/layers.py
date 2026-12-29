@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from climt_fv._compiled import layer_kernels, ready
 from climt_fv._xp import namespace
 from climt_fv.flux import flux_divergence, upwind_value
 
@@ -40,7 +41,8 @@ def layered_transport(q, flux_x, flux_y, *, scheme_x="upwind1", scheme_y="centre
     transport by their sum.
 
     The content, the sum of ``q`` times mass, is kept to round-off, and a uniform ``q`` stays uniform. ``"centred2"``
-    keeps neither the sign nor the bounds of ``q``.
+    keeps neither the sign nor the bounds of ``q``. With NumPy arrays and numba installed, a compiled kernel does the
+    same.
     """
     for name, scheme in (("scheme_x", scheme_x), ("scheme_y", scheme_y)):
         if scheme not in SCHEMES:
@@ -49,7 +51,15 @@ def layered_transport(q, flux_x, flux_y, *, scheme_x="upwind1", scheme_y="centre
     xp = namespace(q, flux_x, flux_y)
     _check_shapes(q, flux_x, flux_y)
     if xp is np:
-        _check_fluxes(flux_x, flux_y)
+        compiled = layer_kernels()
+        if compiled is not None:
+            q, flux_x, flux_y = (ready(x, x.shape) for x in (q, flux_x, flux_y))
+        _check_fluxes(flux_x, flux_y, compiled)
+        if compiled is not None:
+            processes, layers, nlat, nlon = flux_x.shape
+            out = LayeredTransport(np.empty(flux_x.shape), np.empty((processes, layers - 1, nlat, nlon)))
+            compiled.transport(q, flux_x, flux_y, scheme_x == "centred2", scheme_y == "centred2", *out)
+            return out
 
     carried_x = flux_x * _face_value(xp, q, flux_x.sum(axis=0), scheme_x, axis=-1, periodic=True)
     carried_y = flux_y * _face_value(xp, q, flux_y.sum(axis=0), scheme_y, axis=-2, periodic=False)
@@ -128,11 +138,15 @@ def _check_conductances(q, conductance_x, conductance_y):
                          f"{np.shape(conductance_y)}")
 
 
-def _check_fluxes(flux_x, flux_y):
+def _check_fluxes(flux_x, flux_y, compiled):
     if flux_y[..., [0, -1], :].any():
         raise ValueError("flux_y must be 0 at the poles, its first and last row")
-    left = np.maximum(np.abs(flux_x.sum(axis=1)).max(axis=(-2, -1)), np.abs(flux_y.sum(axis=1)).max(axis=(-2, -1)))
-    largest = max(np.abs(flux_x).max(), np.abs(flux_y).max())
+    if compiled is None:
+        left = np.maximum(*(np.abs(flux.sum(axis=1)).max(axis=(-2, -1)) for flux in (flux_x, flux_y)))
+        largest = np.maximum(np.abs(flux_x).max(), np.abs(flux_y).max())
+    else:
+        left = np.zeros(len(flux_x))
+        largest = np.maximum(compiled.sizes(flux_x, left), compiled.sizes(flux_y, left))
     if not np.isfinite(largest):
         raise ValueError("flux_x and flux_y must be finite, on closed faces too: set them to 0 there")
     worst = int(np.argmax(left))

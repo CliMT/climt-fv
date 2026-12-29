@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from climt_fv import LatLonGrid, horizontal_diffusion, layered_transport
+from climt_fv import LatLonGrid, _compiled, horizontal_diffusion, layered_transport, layers
 from climt_fv.layers import max_stable_dt
 from tests.golden import make_layers
 
@@ -11,18 +11,32 @@ with np.load(make_layers.FILE) as _data:
     OCEAN = {key: _data[key] for key in _data.files}
 
 
-@pytest.fixture(params=["numpy", pytest.param("jax", marks=pytest.mark.jax)])
-def convert(request):
-    """Converts arrays to those of NumPy or JAX."""
+@pytest.fixture(params=["numpy", "numba", pytest.param("jax", marks=pytest.mark.jax)])
+def convert(request, monkeypatch):
+    """Converts arrays to those of the path, and makes sure that it is the one that runs."""
     if request.param == "jax":
         jax = pytest.importorskip("jax")
         jax.config.update("jax_enable_x64", True)
         return jax.numpy.asarray
+    if request.param == "numba":
+        pytest.importorskip("numba")
+        assert _compiled.layer_kernels() is not None
+    else:
+        monkeypatch.setattr(layers, "layer_kernels", lambda: None)
     return np.asarray
 
 
 def same(new, old, rtol=1e-12):
     np.testing.assert_allclose(new, old, rtol=rtol, atol=rtol * np.max(np.abs(old)))
+
+
+@pytest.fixture(params=["numpy", "numba"])
+def checked(request, monkeypatch):
+    """Both paths that check the values of the fluxes."""
+    if request.param == "numba":
+        pytest.importorskip("numba")
+    else:
+        monkeypatch.setattr(layers, "layer_kernels", lambda: None)
 
 
 def random_flow(processes=2, layers=3, nlat=6, nlon=8, seed=3):
@@ -57,9 +71,9 @@ def test_longest_step_is_that_of_climts_ocean():
 
 
 @pytest.mark.parametrize("schemes", [("upwind1", "centred2"), ("centred2", "upwind1")])
-def test_uniform_tracer_stays_uniform(schemes):
-    _, flux_x, flux_y = random_flow()
-    out = layered_transport(np.full((3, 6, 8), 280.), flux_x, flux_y, scheme_x=schemes[0], scheme_y=schemes[1])
+def test_uniform_tracer_stays_uniform(convert, schemes):
+    _, flux_x, flux_y = map(convert, random_flow())
+    out = layered_transport(convert(np.full((3, 6, 8), 280.)), flux_x, flux_y, scheme_x=schemes[0], scheme_y=schemes[1])
     assert np.abs(out.inflow).max() <= 1e-14 * 280. * 10 * np.abs(flux_x).max()
     assert np.abs(out.upward).max() > 1e8                                               # there was something to balance
 
@@ -73,17 +87,17 @@ def test_transport_keeps_the_content(convert, schemes):
     assert np.abs(inflow).max() > 1e-3 * largest
 
 
-def test_vertical_flux_closes_the_mass_of_every_layer():
+def test_vertical_flux_closes_the_mass_of_every_layer(convert):
     _, flux_x, flux_y = random_flow()
-    upward = layered_transport(*random_flow()).upward
+    upward = np.asarray(layered_transport(*map(convert, random_flow())).upward)
     ends = np.zeros_like(upward[:, :1])
     below, above = (np.concatenate(parts, axis=1) for parts in ((upward, ends), (ends, upward)))
     leaves = np.roll(flux_x, -1, axis=-1) - flux_x + flux_y[..., 1:, :] - flux_y[..., :-1, :]
     np.testing.assert_allclose(below - above, leaves, rtol=0, atol=1e-13 * np.abs(flux_x).max() * 10)
 
 
-def test_shares_of_the_processes_add_up_to_the_transport_of_their_sum():
-    q, flux_x, flux_y = random_flow()
+def test_shares_of_the_processes_add_up_to_the_transport_of_their_sum(convert):
+    q, flux_x, flux_y = map(convert, random_flow())
     shares = layered_transport(q, flux_x, flux_y)
     total = layered_transport(q, flux_x.sum(axis=0, keepdims=True), flux_y.sum(axis=0, keepdims=True))
     same(shares.inflow.sum(axis=0), total.inflow[0])
@@ -91,24 +105,24 @@ def test_shares_of_the_processes_add_up_to_the_transport_of_their_sum():
 
 
 @pytest.mark.parametrize("strong, carried", [(0, 10.), (1, 20.)])
-def test_opposing_vertical_flows_both_take_the_side_of_the_total(strong, carried):
+def test_opposing_vertical_flows_both_take_the_side_of_the_total(convert, strong, carried):
     """Process 0 rises (deep value 10) and process 1 sinks (upper value 20) in the first of two cells."""
     q = np.array([20., 10.])[:, None, None] * np.ones((2, 1, 2))
     flux_x, flux_y = np.zeros((2, 2, 1, 2)), np.zeros((2, 2, 2, 2))
     out_of_first = np.array([1., -1.])
     out_of_first[strong] *= 3.
     flux_x[:, 0, 0, 1], flux_x[:, 1, 0, 1] = out_of_first, -out_of_first        # the face between the two cells
-    out = layered_transport(q, flux_x, flux_y)
+    out = layered_transport(*map(convert, (q, flux_x, flux_y)))
     np.testing.assert_array_equal(out.upward[:, 0, 0, 0], out_of_first)
     # The layers are uniform, so the upper one gains (carried - 20) per kg that rises, whichever process lifts it.
     np.testing.assert_allclose(out.inflow[:, 0, 0, 0], out_of_first * (carried - 20.), rtol=1e-14)
 
 
-def test_a_total_of_zero_takes_the_upper_layer():
+def test_a_total_of_zero_takes_the_upper_layer(convert):
     q = np.array([20., 10.])[:, None, None] * np.ones((2, 1, 2))
     flux_x = np.zeros((2, 2, 1, 2))
     flux_x[:, 0, 0, 1], flux_x[:, 1, 0, 1] = [1., -1.], [-1., 1.]
-    out = layered_transport(q, flux_x, np.zeros((2, 2, 2, 2)))
+    out = layered_transport(*map(convert, (q, flux_x, np.zeros((2, 2, 2, 2)))))
     np.testing.assert_array_equal(out.inflow[:, 0], 0.)
     np.testing.assert_allclose(out.inflow[:, 1, 0, 0], [-10., 10.])
 
@@ -122,13 +136,14 @@ def strait():
     return sea, sea & np.roll(sea, 1, axis=-1), open_y
 
 
-def test_strait_and_lone_cell():
+def test_strait_and_lone_cell(convert):
     sea, open_x, open_y = strait()
     rng = np.random.default_rng(5)
     q = np.where(sea, rng.uniform(270., 300., (2, 5, 9)), 0.)
     top_x, top_y = rng.uniform(-1., 1., open_x.shape) * open_x, rng.uniform(-1., 1., open_y.shape) * open_y
-    transport = layered_transport(q, np.stack([top_x, -top_x])[None], np.stack([top_y, -top_y])[None]).inflow[0]
-    diffusion = horizontal_diffusion(q, 1. * open_x, 1. * open_y)
+    fluxes = (np.stack([top_x, -top_x])[None], np.stack([top_y, -top_y])[None])
+    transport = np.asarray(layered_transport(*map(convert, (q, *fluxes))).inflow[0])
+    diffusion = np.asarray(horizontal_diffusion(*map(convert, (q, 1. * open_x, 1. * open_y))))
     for inflow in (transport, diffusion):
         assert abs(inflow.sum()) <= 1e-14 * inflow.size * 300.
         np.testing.assert_array_equal(inflow[:, ~sea], 0.)
@@ -145,13 +160,13 @@ def test_one_cell(convert):
                                   np.zeros((2, 1, 1)))
 
 
-def test_one_layer_has_no_vertical_flux():
-    out = layered_transport(np.ones((1, 2, 4)), np.zeros((1, 1, 2, 4)), np.zeros((1, 1, 3, 4)))
+def test_one_layer_has_no_vertical_flux(convert):
+    out = layered_transport(*map(convert, (np.ones((1, 2, 4)), np.zeros((1, 1, 2, 4)), np.zeros((1, 1, 3, 4)))))
     assert out.upward.shape == (1, 0, 2, 4) and not out.inflow.any()
 
 
 @pytest.mark.parametrize("which", [1, 2])
-def test_fluxes_that_do_not_cancel_are_refused(which):
+def test_fluxes_that_do_not_cancel_are_refused(checked, which):
     given = list(random_flow())
     scale = max(np.abs(given[1]).max(), np.abs(given[2]).max())
     given[which] = given[which].copy()
@@ -162,14 +177,16 @@ def test_fluxes_that_do_not_cancel_are_refused(which):
         layered_transport(*given)
 
 
-def test_fluxes_that_are_not_finite_are_refused():
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("where", [0, -1])
+def test_fluxes_that_are_not_finite_are_refused(checked, value, where):
     q, flux_x, flux_y = random_flow()
-    flux_x[0, 0, 0, 0] = np.nan
+    flux_x.flat[where] = value
     with pytest.raises(ValueError, match="finite"):
         layered_transport(q, flux_x, flux_y)
 
 
-def test_a_flux_through_a_pole_is_refused():
+def test_a_flux_through_a_pole_is_refused(checked):
     q, flux_x, flux_y = random_flow()
     flux_y[0, :2, 0, 0] = [1., -1.]
     with pytest.raises(ValueError, match="pole"):
@@ -242,3 +259,24 @@ def test_compiled_and_differentiated_by_jax():
 
     # The transport is linear in q, so the gradient times q is the total itself.
     assert float((jax.grad(total)(q) * q).sum()) == pytest.approx(float(total(q)), rel=1e-10)
+
+
+@pytest.mark.parametrize("shape", [
+    dict(), dict(processes=1, layers=2, nlat=1, nlon=5), dict(processes=3, layers=1, nlon=1),
+    dict(processes=2, layers=5, nlat=40, nlon=90)])
+@pytest.mark.parametrize("scheme_x", layers.SCHEMES)
+@pytest.mark.parametrize("scheme_y", layers.SCHEMES)
+def test_the_kernel_is_the_array_code(monkeypatch, shape, scheme_x, scheme_y):
+    pytest.importorskip("numba")
+    given = random_flow(**shape)
+    before = [x.copy() for x in given]
+    # arrays in another order of memory are taken as well
+    compiled = layered_transport(np.asfortranarray(given[0]), given[1], given[2], scheme_x=scheme_x,
+                                 scheme_y=scheme_y)
+    for old, x in zip(before, given):
+        np.testing.assert_array_equal(old, x)
+    monkeypatch.setattr(layers, "layer_kernels", lambda: None)
+    arrays = layered_transport(*given, scheme_x=scheme_x, scheme_y=scheme_y)
+    largest = max(np.abs(given[1]).max(), np.abs(given[2]).max(), 1.)
+    np.testing.assert_allclose(compiled.inflow, arrays.inflow, rtol=0, atol=1e-13 * 300. * largest)
+    np.testing.assert_allclose(compiled.upward, arrays.upward, rtol=0, atol=1e-13 * largest)

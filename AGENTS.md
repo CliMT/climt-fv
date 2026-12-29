@@ -10,7 +10,7 @@ Rules for anyone, person or agent, who adds to climt-fv. The design behind them 
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
 models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
-core:     _xp   _compiled   _air_column_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   tracers
+core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   limiters   flux   transport   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   tracers
 ```
 
 - Imports point down only: core never imports a models module or an app; a models module never imports an app.

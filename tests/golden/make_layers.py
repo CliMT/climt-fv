@@ -23,7 +23,7 @@ def inputs(nlat=16, nlon=32):
     lat = np.degrees(np.arcsin(np.polynomial.legendre.leggauss(nlat)[0]))
     lat, lon = np.meshgrid(lat, 360. * np.arange(nlon) / nlon, indexing="ij")
     surface = 273. + 27. * np.cos(np.radians(lat))**2 + rng.uniform(-3., 3., lat.shape)
-    return {"lat": lat, "lon": lon, "sea": rng.random(lat.shape) >= 0.3,
+    return {"lat": lat, "lon": lon, "sea": (rng.random(lat.shape) >= 0.3).astype(float),
             "q": np.stack([surface, surface - rng.uniform(-2., 12., lat.shape)]),
             "tau_x": rng.uniform(-0.2, 0.2, lat.shape), "tau_y": rng.uniform(-0.2, 0.2, lat.shape)}
 
@@ -32,7 +32,7 @@ def outputs(x):
     from climt._components.codron_ocean import kernels
     from climt._components.codron_ocean.geometry import build_ocean_grid
 
-    grid = build_ocean_grid(x["lat"], x["lon"], np.where(x["sea"], "sea", "land"), RADIUS, ROTATION)
+    grid = build_ocean_grid(x["lat"], x["lon"], np.where(x["sea"] > 0, "sea", "land"), RADIUS, ROTATION)
     params = kernels.OceanParameters(sea_water_density=1027., sea_water_heat_capacity=3985.)
     fluxes = kernels.wind_mass_fluxes(x["tau_x"], x["tau_y"], grid, params)
     eddies = kernels.gm_mass_flux(*x["q"], grid, params)
