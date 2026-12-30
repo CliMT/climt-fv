@@ -24,6 +24,8 @@ Unreleased
   inside a grid. ``apply_limiter`` and ``colella_sekora`` take the
   ``open_cells`` of ``edge_pairs``. No grid of climt-fv had such faces, so no
   result changes.
+* **Added** — ``adams_bashforth``, one step of order 1 to 5 from the tendencies
+  of the steps before, which it takes and returns.
 
 0.6.0
 -----

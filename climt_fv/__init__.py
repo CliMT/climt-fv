@@ -12,7 +12,7 @@ from climt_fv.diffusion import column_diffusion
 from climt_fv.flux import check_courant, check_mass_flux, upwind_value
 from climt_fv.grids.cartesian import CartesianGrid
 from climt_fv.grids.latlon import LatLonGrid
-from climt_fv.integrate import ssp_rk3, ws_rk3
+from climt_fv.integrate import adams_bashforth, ssp_rk3, ws_rk3
 from climt_fv.layers import LayeredTransport, horizontal_diffusion, layered_transport
 from climt_fv.limiters import apply_limiter
 from climt_fv.reconstruct import HALO, edge_pairs
@@ -24,7 +24,7 @@ __all__ = ["Transport", "BOUNDED", "SMOOTH", "UNLIMITED",
            "edge_pairs", "HALO", "apply_limiter", "split_sweeps", "ffsl_sweep", "vertical_ffsl",
            "two_field_update", "check_courant", "check_mass_flux", "mol_step", "mol_tendency",
            "face_value", "upwind_value",
-           "ssp_rk3", "ws_rk3", "column_diffusion",
+           "adams_bashforth", "ssp_rk3", "ws_rk3", "column_diffusion",
            "air_column", "mix_column", "air_response", "AirColumn", "Mixing", "SurfaceEnd", "Mixed",
            "layered_transport", "LayeredTransport", "horizontal_diffusion",
            "settle_column", "Settled",
