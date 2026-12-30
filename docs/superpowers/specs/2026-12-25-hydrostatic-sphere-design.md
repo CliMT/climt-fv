@@ -166,6 +166,7 @@ So the gate is a run at 0.5° (360 rows) for 10 days: a storm that deepens below
 - **Pressure of the weaker group with wind of the stronger one** is what DYNAMICO and ICON have too.
 - **The lowest pressure jumps by 4.9 hPa on average from one output to the next.** This is not the grid missing the centre: a smooth round low fitted to the field jumps by 3.9. It is the storm's core, within 80 km of the centre; farther out the jumps are below 1 hPa. ACME-A, CAM-SE and FV3 also jump by 5 hPa or more.
 - **Budgets:** mass to 4×10⁻¹⁵, vapour never below zero, vapour +0.75 % from the sea.
+- **The lowest layer, 67 m up, flows in too steeply:** 13 to 23 m/s inward and 6 to 8 m/s around at 100 to 200 km, an angle of 62 to 71°, while the layer above, at 268 m, still goes round at 29 to 48 m/s. The published scheme gives this. Its mixing, C_d |v| z of the lowest layer, is only 2.4 to 4.4 m²/s, so the drag acts on the lowest layer almost alone. A steady linear balance with the same drag and mixing gives 49 to 72° ([`cyclone_inflow.py`](evidence/2026-12-27-waiting-simulations/cyclone_inflow.py)). At 100 km the balance is less steep than the model (49 and 57° against 71°), which is not explained. The scores above are at 1 km and do not see it.
 - **Not shown:** that the storm is converged. In ACME-A and CAM-SE it deepens by about 30 hPa from 50 to 25 km. Their track is not given, so ours (north-west at 2.8 m/s, to 28.5° N, 170° E) has nothing beside it.
 
 *Not read:* the paper of 2012 itself and the DCMIP 2012 document, which could not be opened; the physics

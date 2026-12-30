@@ -1,0 +1,30 @@
+day 5 r 100 km  K 4.4 m2/s, 1/(f+zeta) 37 min, drag time 17 min
+   z    [2099. 1263.  650.  268.   67.]
+   around: model [45.3 45.4 47.9 47.9  7.6]  balance [47.9 48.1 49.5 18. ]
+   inward: model [ 0.8 -0.2 -1.2 14.9 22.6]  balance [-0.  -0.1  5.8 27.3]
+   lowest-layer angle: model 71, balance 57 deg
+day 5 r 150 km  K 3.4 m2/s, 1/(f+zeta) 118 min, drag time 22 min
+   z    [2102. 1266.  652.  268.   67.]
+   around: model [40.7 40.4 40.7 38.5  7.8]  balance [40.7 41.1 40.9  9.6]
+   inward: model [ 0.3  0.2 -0.3 12.6 17.3]  balance [-0.   0.1 13.8 23.1]
+   lowest-layer angle: model 66, balance 67 deg
+day 5 r 200 km  K 2.5 m2/s, 1/(f+zeta) 325 min, drag time 30 min
+   z    [2104. 1269.  654.  269.   67.]
+   around: model [32.3 32.2 32.4 28.7  6.3]  balance [32.4 33.1 30.7  5.8]
+   inward: model [ 0.1 -0.1  0.1 10.3 12.7]  balance [-0.1  0.7 21.4 18.3]
+   lowest-layer angle: model 64, balance 72 deg
+day 9 r 100 km  K 3.9 m2/s, 1/(f+zeta) 29 min, drag time 19 min
+   z    [2105. 1265.  651.  268.   67.]
+   around: model [38.3 39.3 41.9 43.   7.1]  balance [43.  43.  44.3 19.1]
+   inward: model [ 0.8  0.3  1.9 12.4 20.7]  balance [-0.  -0.   3.3 22.2]
+   lowest-layer angle: model 71, balance 49 deg
+day 9 r 150 km  K 3.2 m2/s, 1/(f+zeta) 71 min, drag time 24 min
+   z    [2105. 1267.  652.  268.   67.]
+   around: model [38.6 38.7 39.4 37.8  8.2]  balance [39.4 39.6 40.3 11.7]
+   inward: model [ 0.9  0.4  0.3 10.  17.2]  balance [-0.  -0.   7.4 20.8]
+   lowest-layer angle: model 65, balance 61 deg
+day 9 r 200 km  K 2.4 m2/s, 1/(f+zeta) 145 min, drag time 32 min
+   z    [2108. 1269.  653.  269.   67.]
+   around: model [32.4 32.3 32.  30.   7. ]  balance [32.4 32.7 32.7  7.8]
+   inward: model [ 0.3 -0.7 -1.   7.3 13. ]  balance [-0.   0.   9.6 16.9]
+   lowest-layer angle: model 62, balance 65 deg

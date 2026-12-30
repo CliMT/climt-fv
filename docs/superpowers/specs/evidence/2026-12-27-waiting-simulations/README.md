@@ -22,6 +22,6 @@ Each script says at its top how to run it, from the root of the repository. "Bef
 | `wave-64.txt`, `wave-180.txt`, `wave-scores.txt` | `wave.py ROWS FOLDER`, then `wave_score.py FOLDER ROWS ...` | 23 | 0.4.0 with the limiter and the polar filter of 28 December (0a07477) |
 | `pole-noise.txt` | `pole_noise.py STATE.npz ...`, on 12 states of days 130 to 240 of the climate of issue 25, which are not here | 25 | 4c9ecb0 |
 | not here yet | `camfv.py PART FOLDER` | 37, 38 | 0a07477 |
-| `cyclone-360.jsonl`, `cyclone-360-scores.txt`, `cyclone-360.png` | `cyclone.py 360 FOLDER`, then `cyclone_score.py FOLDER OUT` and `cyclone_figure.py OUT` | 24 | 0a07477 |
+| `cyclone-360.jsonl`, `cyclone-360-scores.txt`, `cyclone-360.png`, `cyclone-360-inflow.txt` | `cyclone.py 360 FOLDER`, then `cyclone_score.py FOLDER OUT` and `cyclone_figure.py OUT`; `cyclone_inflow.py` | 24 | 0a07477 |
 
 The files of the same names in `results/symmetric/` are reruns with 0.4.0, whose sub-steps push the winds half before and half after. Sections 3 and 5 of `docs/acoustic_substeps.md` have their numbers.
