@@ -223,6 +223,13 @@ def test_the_sphere_is_refused():
         momentum_tendency(a, a, a, a, m)
 
 
+def test_a_limiter_for_what_cannot_fall_below_0_is_refused():
+    """With it the flow would depend on the sign of the velocity."""
+    m, f = basin("closed")
+    with pytest.raises(ValueError, match="both signs"):
+        momentum_tendency(f["u"], f["v"], f["U"], f["V"], m, Transport("upwind5", "positive"))
+
+
 def test_h_and_dt_go_together():
     m, f = basin("closed")
     with pytest.raises(ValueError, match="both h and dt"):
