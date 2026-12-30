@@ -98,8 +98,8 @@ def _edge_values(a, F, axis, periodic, cells, transport):
 def momentum_tendency(u, v, U, V, m, transport=Transport(), *, h=None, dt=None):
     """(d(h̄u)/dt, d(h̄v)/dt) on the faces, m² s⁻², by the volume fluxes (U, V), m² s⁻¹; see the module docstring.
 
-    ``transport`` gives the values at the edges, as for any other field; its ``positive`` means nothing here. Give the
-    fluxes that change the thickness in the same step.
+    ``transport`` gives the values at the edges, as for any other field; its ``positive`` means nothing here, and the
+    limiter "positive" is refused. Give the fluxes that change the thickness in the same step.
 
     With ``h``, the thickness at the start of a step or stage, and its length ``dt``, cells that run dry stay sane. A
     cell that gives away the volume O of its h̄ at the edge values u + δ is left with u − δO/(h̄ − O), which has no
@@ -113,6 +113,8 @@ def momentum_tendency(u, v, U, V, m, transport=Transport(), *, h=None, dt=None):
     if m.poles:
         raise ValueError(
             "momentum_tendency has no terms for a curved grid: use climt_fv.angular_momentum on the sphere")
+    if transport.limiter == "positive":
+        raise ValueError('the limiter "positive" is for what cannot fall below 0, and velocities have both signs')
     if (h is None) != (dt is None):
         raise ValueError("give both h and dt, or neither")
     xp = namespace(u, v, U, V, h, dt)
