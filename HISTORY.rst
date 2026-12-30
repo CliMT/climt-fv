@@ -5,6 +5,7 @@ History
 Unreleased
 ----------
 
+* **Changed** — Python 3.11 to 3.15, as climt. Python 3.10 is no longer supported.
 * **Added** — coasts on a Cartesian grid. ``CartesianGrid(shape, spacing,
   periodic, wet=mask)`` and ``cgrid.CGridMetrics.cartesian(dx, dy, periodic_x,
   periodic_y, wet=mask)`` take a mask that is True where a cell is wet. Faces
