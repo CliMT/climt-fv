@@ -152,7 +152,23 @@ Vapour grows by 7×10⁻⁴ of itself, from the sea.
 | 50 km | 950–970 hPa in ACME-A, CAM-SE and FV3; 970–990 in the others | 25–35 or 35–55 m/s |
 | 25 km | 920–940 hPa | 50–60 m/s |
 
-So the gate is a run at 0.5° (360 rows) for 10 days: a storm that deepens below 990 hPa and lies within the range of those models. It waits for a free machine (section 8). *Not read:* the paper of 2012 itself and the DCMIP 2012 document, which could not be opened; the physics
+So the gate is a run at 0.5° (360 rows) for 10 days: a storm that deepens below 990 hPa and lies within the range of those models.
+
+**Done on 30 December 2026: it passes** ([scores and figure](evidence/2026-12-27-waiting-simulations/results/cyclone-360-scores.txt)). The strongest wind is theirs: the largest mean over a ring, 1 km above the sea.
+
+| Days 4 to 10 | This model, 26 levels | Published at 50 km, 30 levels |
+|---|---|---|
+| Lowest pressure, every 6 hours | 966 to 981 hPa, mean 973; below 990 from day 1.5 on | 950–970 or 970–990 |
+| Strongest wind, daily | 39 to 48 m/s, mean 43 | 35–55 in the stronger five, 25–35 in the others |
+| Radius of the strongest wind, mean profile | 97 km | about 100 km in all but GEM and NICAM |
+| Wind 600 km out | 7 m/s | below 10 m/s |
+
+- **Pressure of the weaker group with wind of the stronger one** is what DYNAMICO and ICON have too.
+- **The lowest pressure jumps by 4.9 hPa on average from one output to the next.** This is not the grid missing the centre: a smooth round low fitted to the field jumps by 3.9. It is the storm's core, within 80 km of the centre; farther out the jumps are below 1 hPa. ACME-A, CAM-SE and FV3 also jump by 5 hPa or more.
+- **Budgets:** mass to 4×10⁻¹⁵, vapour never below zero, vapour +0.75 % from the sea.
+- **Not shown:** that the storm is converged. In ACME-A and CAM-SE it deepens by about 30 hPa from 50 to 25 km. Their track is not given, so ours (north-west at 2.8 m/s, to 28.5° N, 170° E) has nothing beside it.
+
+*Not read:* the paper of 2012 itself and the DCMIP 2012 document, which could not be opened; the physics
 follows climt's port of the DCMIP code.
 
 ## 7. What this changes elsewhere
@@ -165,7 +181,7 @@ follows climt's port of the DCMIP code.
 ## 8. What stays open
 
 1. **The wave at 1°.** Done on 28 December 2026 (section 6.1): 5 to 6 minutes a day of the wave on the performance cores.
-2. **A cyclone that can be compared.** The published runs start at about 0.5°, which is tens of hours with this prototype. Sub-steps shorten that by less than 3 (section 2).
+2. **A cyclone that can be compared.** Done on 30 December 2026 (section 6.3): about 20 hours for 10 days on the performance cores, without one gap of 13 hours.
 3. **Wind over a pole at fine grids.** The filter acts on the wind, so the wind over the pole limits the step (section 4.7). The runs here could carry that. A climate at 1° would take steps about three times shorter for it, and sub-steps for the fast waves do not help, because this is the wind's own limit. The equation set names the two ways out; one of them is needed before a long climate run at 1°.
 4. **The rotated versions** of the baroclinic wave cannot be run, because the planet turns about the grid's axis.
 5. **Transport over a pole** is of order 1.5, not 2, as in the library's tracer transport. Entropy and water inherit that.

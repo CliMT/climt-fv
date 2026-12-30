@@ -189,18 +189,20 @@ From `tests/test_dycore_sphere_gates.py`, on 26 levels unless stated. "†" mark
 | Held and Suarez, 20 levels, mean of days 120 to 240: jets, against the core's 46° S and 43° N | 64 | 44° S, 44° N | 3° | library |
 | the same, rms of the zonal-mean wind by mass | 64 | 2.0 m/s | 3 † | library |
 | Cyclone with simple physics, 2 days: lowest vapour | 64 | 10⁻⁸ g/kg | ≥ 0 | library |
+| the same, 10 days: lowest pressure on days 4 to 10, every 6 hours | 360 | 966 to 981 hPa | 950 to 990 in the published 50 km models | library |
+| the same: strongest ring-mean wind at 1 km, daily | 360 | 39 to 48 m/s | 25 to 55 in the same models | library |
 | Rain that takes mass, 10 levels, 2 days, vapour 1 % of the mass: energy not accounted for | 32 | −1.0×10⁻⁴ W/m² | 2×10⁻⁴ † | library |
 | the same, 30 hPa of dry air and vapour up to 21 % | 32 | −4×10⁻⁵ W/m² | 8×10⁻⁵ † | library |
 
 The core is climt's spectral GFS core, one run each and not shown to be converged. The wave is late and too weak at 32 to 64 rows, and both errors shrink as the grid gets finer: on day 9 it is about 5° of longitude behind the core at 64 rows and 1° at 180, where the lowest pressure is 941.7 hPa against the core's 942.5 on the same grid.
-The run at 180 rows is not among the tests ([script and output](superpowers/specs/evidence/2026-12-27-waiting-simulations/)). Its bar was read off a figure to about 15 %, so the 0.106 hPa of day 7 is level with CAM-FV and not better. CAM-FV's references differ among themselves by 0.12 and 0.41 hPa, as much as is left here. The cyclone tests the code and not the storm: at 2.8° the vortex is as wide as a cell.
+The run at 180 rows is not among the tests ([script and output](superpowers/specs/evidence/2026-12-27-waiting-simulations/)). Its bar was read off a figure to about 15 %, so the 0.106 hPa of day 7 is level with CAM-FV and not better. CAM-FV's references differ among themselves by 0.12 and 0.41 hPa, as much as is left here. The cyclone at 64 rows tests the code and not the storm, because the vortex is as wide as a cell. The run at 360 rows, not among the tests either, gives a storm like those of the published models ([Willson et al. 2024](https://gmd.copernicus.org/articles/17/2493/2024/); section 6.3 of the [design](superpowers/specs/2026-12-25-hydrostatic-sphere-design.md)).
 The climate gate takes hours and runs only with `CLIMT_FV_LONG_RUNS=1`. The southern jet passes it narrowly: it is 2.8° from the core's, which is one row. The run was made in pieces of 10 days, because storms over a pole shorten the longest step: from day 60 on it was what `max_stable_dt` gives at the start of each piece, 195 to 282 s.
 
 ## Limits
 
 - **32 rows are too coarse for a climate.** The storms are too weak there, and the jets stay at 31° instead of 44°.
 - **Over a mountain the levels set the error, not the rows.** The false push on air at rest is 7×10⁻⁵ m/s² on 26 levels for 32 rows and for 128. On 52 levels it is 2×10⁻⁵ at 32 rows.
-- **Not run yet:** the cyclone at 0.5°.
+- **The cyclone at 0.5° is not converged:** in published models it deepens by about 30 hPa from 50 to 25 km.
 - Steps are explicit, so fine grids are slow. There is no vertical wind w, and the planet turns about the axis of the grid.
 - Rows have equal width, and columns are even in number, because beyond a pole a row goes on half way around the globe. **Flow over a pole is less accurate:** transport there is of order 1.5, not 2. In balanced jets that blow over the
   poles the false accelerations fall by 1.8 to 2.4 when the spacing is halved from 32 to 64 rows, and by 4 in jets that do not.
