@@ -24,6 +24,14 @@ Unreleased
   inside a grid. ``apply_limiter`` and ``colella_sekora`` take the
   ``open_cells`` of ``edge_pairs``. No grid of climt-fv had such faces, so no
   result changes.
+* **Added** — ``climt_fv.momentum``: velocities on a Cartesian C grid carried
+  by the volume fluxes that carry the layer, h̄u in the cell around each face,
+  with walls and coasts. ``momentum_tendency`` takes a ``Transport``;
+  ``to_momentum`` and ``to_velocity`` go between the velocities and h̄u, so that
+  ``ssp_rk3`` can step (h, h̄u, h̄v). With the limiter "monotone" no velocity
+  leaves the range of those around it, however thin the layer, dry cells
+  included. The vector-invariant operators of ``cgrid`` have no such bound where
+  the thickness jumps.
 * **Added** — ``adams_bashforth``, one step of order 1 to 5 from the tendencies
   of the steps before, which it takes and returns.
 

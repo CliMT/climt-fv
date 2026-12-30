@@ -9,7 +9,7 @@ Rules for anyone, person or agent, who adds to climt-fv. The design behind them 
 
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
-models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   angular_momentum (the sphere)   filters (polar)   planet
+models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   momentum (carried with a layer, Cartesian)   angular_momentum (the sphere)   filters (polar)   planet
 core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   limiters   flux   transport   _transport_options   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   settling   tracers
 ```
 
@@ -25,6 +25,7 @@ core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   li
 |---|---|
 | Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` |
 | C-grid operators, taking metric arrays from the grid, with walls, poles and coasts | `climt_fv.cgrid` |
+| Velocities carried by the volume fluxes of a layer that may run dry, Cartesian | `climt_fv.momentum` |
 | Advection of mass and momentum on the sphere with exact angular momentum | `climt_fv.angular_momentum` |
 | How a field is carried: scheme, limiter, whether it stays at or above 0 | `climt_fv.transport.Transport` |
 | Faces of a scalar across the poles, and the bound on what leaves a cell there | `climt_fv.latlon_transport` |
