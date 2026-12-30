@@ -24,7 +24,7 @@ core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   li
 | Thing | The one place |
 |---|---|
 | Run loop (stop points, chunked masked scan, guards, snapshots) | `climt_fv.driver` |
-| C-grid operators, taking metric arrays from the grid | `climt_fv.cgrid` |
+| C-grid operators, taking metric arrays from the grid, with walls, poles and coasts | `climt_fv.cgrid` |
 | Advection of mass and momentum on the sphere with exact angular momentum | `climt_fv.angular_momentum` |
 | How a field is carried: scheme, limiter, whether it stays at or above 0 | `climt_fv.transport.Transport` |
 | Faces of a scalar across the poles, and the bound on what leaves a cell there | `climt_fv.latlon_transport` |

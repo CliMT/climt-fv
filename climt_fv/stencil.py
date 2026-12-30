@@ -55,6 +55,30 @@ def open_cells_from_closed(closed_faces, *, periodic) -> OpenCells:
     return OpenCells(left, right)
 
 
+def check_wet(wet) -> np.ndarray:
+    """A read-only bool copy of a mask that is 1 or True where a cell is wet and 0 or False on land."""
+    wet = np.asarray(wet)
+    if not np.all((wet == 0) | (wet == 1)):
+        raise ValueError("a mask of wet cells must be 0 or 1 everywhere, or False and True; no cell is partly land")
+    wet = wet.astype(bool)
+    wet.flags.writeable = False
+    return wet
+
+
+def open_faces(wet, axis, *, periodic) -> np.ndarray:
+    """True on the faces along ``axis`` that have a wet cell on both sides, from the bool mask ``wet`` of cells.
+
+    Face k lies between cells k-1 and k: n faces on a periodic axis, and n+1 on a bounded one, whose end faces are
+    closed."""
+    wet = np.moveaxis(wet, axis, -1)
+    if periodic:
+        is_open = wet & np.roll(wet, 1, axis=-1)
+    else:
+        end = np.zeros(wet.shape[:-1] + (1,), bool)
+        is_open = np.concatenate([end, wet[..., 1:] & wet[..., :-1], end], axis=-1)
+    return np.moveaxis(is_open, -1, axis)
+
+
 def cell_half_width(oc) -> np.ndarray:
     """Per-cell stencil half-width min(left, right, 2) (upwind and WENO)."""
     return np.minimum(np.minimum(oc.left, oc.right), 2)

@@ -5,6 +5,25 @@ History
 Unreleased
 ----------
 
+* **Added** — coasts on a Cartesian grid. ``CartesianGrid(shape, spacing,
+  periodic, wet=mask)`` and ``cgrid.CGridMetrics.cartesian(dx, dy, periodic_x,
+  periodic_y, wet=mask)`` take a mask that is True where a cell is wet. Faces
+  beside land are closed: the stencils of the transport stop there as at a wall,
+  and the C-grid operators take nothing from land. The slip condition of
+  ``corner_vorticity`` and ``laplacian_vector`` holds at coasts too. A layer may
+  have no thickness on land. ``walls="extrapolate"`` is refused on a bounded axis
+  of a grid with coasts. ``stencil.check_wet`` and ``stencil.open_faces`` turn a
+  mask into open faces. Without a mask nothing changes. ``LatLonGrid`` does not take one yet.
+* **Added** — ``cgrid.close_faces``, which sets what stands on closed faces to 0,
+  such as a stress, and ``cgrid.to_corners``, the mean of the wet cells around a
+  corner.
+* **Added** — ``climt_fv.namespace``, ``climt_fv.tree_map`` and
+  ``climt_fv.is_jax_array``, for models built on climt-fv that run on NumPy and
+  JAX from one source.
+* **Fixed** — the limiter "colella_sekora" read values from beyond a closed face
+  inside a grid. ``apply_limiter`` and ``colella_sekora`` take the
+  ``open_cells`` of ``edge_pairs``. No grid of climt-fv had such faces, so no
+  result changes.
 * **Added** — ``adams_bashforth``, one step of order 1 to 5 from the tendencies
   of the steps before, which it takes and returns.
 

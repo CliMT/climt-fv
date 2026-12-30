@@ -14,8 +14,8 @@ Imports point down only: apps use models and core, models use core.
 
 - **Core** (`import climt_fv`): reconstruction, limiters, fluxes, split-sweep transport, grids and time integrators,
   including RK3 with acoustic sub-steps.
-- **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian and
-  latitude-longitude grids; `climt_fv.angular_momentum`, advection on the sphere with exact angular momentum;
+- **Models** (imported by module): `climt_fv.driver`, the run loop; `climt_fv.cgrid`, C-grid operators for Cartesian
+  grids, with walls or any coastline, and latitude-longitude grids; `climt_fv.angular_momentum`, advection on the sphere with exact angular momentum;
   `climt_fv.filters`, the polar Fourier filter; `climt_fv.planet`, the constants of a planet.
 - **Apps**: `climt_fv.shallow_water`, rotating shallow water with any number of passive tracers, and `climt_fv.lcs`,
   built on it.

@@ -80,16 +80,30 @@ def _check_limiter(limiter, q, grid, *air):
                          f"{ndim} axes")
 
 
+def _wet(grid):
+    """The mask of wet cells of a grid that has coasts, else None."""
+    return getattr(grid, "wet", None)
+
+
+def _divisor(mass, grid):
+    """``mass`` with 1 on land, where a layer may have none."""
+    wet = _wet(grid)
+    return mass if wet is None else namespace(mass).where(wet, mass, 1.0)
+
+
 def _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls):
     """Edge pair ``(qL, qR)`` of ``q`` along ``axis``: pad, reconstruct, limit."""
     if walls not in WALLS:
         raise ValueError(f"walls must be one of {WALLS}, got {walls!r}")
     if walls == "extrapolate" and not grid.is_periodic(axis):
+        if _wet(grid) is not None:
+            raise ValueError('walls="extrapolate" cannot be used on a bounded axis of a grid with coasts, which it '
+                             'would reach across; use "lower_order"')
         qp, open_cells = grid.pad(q, axis, extrapolate=True), None
     else:
         qp, open_cells = grid.pad(q, axis), grid.open_cells(axis)
     qL, qR = edge_pairs(qp, scheme, axis=axis, open_cells=open_cells, eps=eps, p=p)
-    return apply_limiter(qp, qL, qR, limiter, axis=axis)
+    return apply_limiter(qp, qL, qR, limiter, axis=axis, open_cells=open_cells)
 
 
 def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2, walls="lower_order"):
@@ -100,6 +114,10 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
     ``mol_tendency`` with the same arguments. Where ``mass_flux`` is 0 it is
     the mean of the two edge values, and on the walls of a bounded axis it is
     0. ``q`` is the mixing ratio, not the tracer mass.
+
+    Beside a coast (``CartesianGrid(wet=...)``) the order falls as at a wall
+    with "lower_order", and ``q`` on land does not matter but must be finite.
+    The value on a closed face means nothing: ``mass_flux`` must be 0 there.
 
     ``limiter`` is one name of ``limiters.apply_limiter`` or, if ``q`` has one
     leading axis of tracers besides those of ``grid``, a tuple or list with
@@ -120,7 +138,8 @@ def face_value(q, mass_flux, grid, *, axis, scheme, limiter=None, eps=None, p=2,
       limiter's bounds do not hold in the cells at the walls:** a minimum or
       maximum there goes on beyond the wall and is no longer seen as one. Do
       not use it for a tracer that must not become negative;
-      ``positive=True`` of ``mol_step`` restores the lower bound 0 only."""
+      ``positive=True`` of ``mol_step`` restores the lower bound 0 only.
+      A grid with coasts refuses it."""
     _check_limiter(limiter, q, grid, mass_flux)
     qL, qR = _limited_edges(q, grid, axis, scheme, limiter, eps, p, walls)
     return upwind_value(qL, qR, mass_flux, axis=axis, periodic=grid.is_periodic(axis))
@@ -135,8 +154,8 @@ def mol_tendency(tracer_mass, mass, mass_fluxes, grid, *, axes, scheme, limiter=
     (per second, ``mass_fluxes`` in the order of ``axes``). ``mass`` is held
     fixed over the step. Returns ``(−Σ flux_divergence, fluxes)`` with
     ``fluxes`` a tuple in the order of ``axes``. ``limiter`` and ``walls`` are
-    those of ``face_value``."""
-    q = tracer_mass / mass
+    those of ``face_value``. On land ``mass`` may be 0."""
+    q = tracer_mass / _divisor(mass, grid)
     tendency = 0.0
     fluxes = []
     _check_limiter(limiter, q, grid, mass, *mass_fluxes)
@@ -211,6 +230,8 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     δp and q, although its units are those of the field squared.
 
     Returns ``(mass⁺, q⁺, mass_flux)``, the last being the air-mass flux used.
+    On land, where the drive must be 0 on all faces, ``mass`` may be 0, and
+    ``mass`` and ``q`` stay as they are.
 
     Checks: on NumPy inputs with ``check=True`` this runs ``check_courant``
     (mode 1) or ``check_mass_flux`` (mode 2) first and raises ``ValueError``
@@ -224,6 +245,7 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     _check_limiter(limiter, q, grid, mass, drive)
     xp = namespace(mass, q, drive)
     periodic = grid.is_periodic(axis)
+    given, mass = mass, _divisor(mass, grid)
     if xp is np and check:
         if courant is not None:
             check_courant(courant, axis=axis, periodic=periodic)
@@ -235,7 +257,7 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     def edges(field, lim):
         padded = grid.pad(field, axis)
         qL, qR = edge_pairs(padded, scheme, axis=axis, open_cells=open_cells, eps=eps, p=p)
-        return apply_limiter(padded, qL, qR, lim, axis=axis)
+        return apply_limiter(padded, qL, qR, lim, axis=axis, open_cells=open_cells)
 
     if courant is not None:
         courant = xp.asarray(courant)
@@ -259,6 +281,9 @@ def ffsl_sweep(mass, q, grid, axis, *, courant=None, mass_flux=None, scheme="cen
     qL, qR = edges(q, limiter)
     Fq = swept_flux_mass(q, qL, qR, mass, Fm, axis=axis, periodic=periodic, **kw)
     m, _, q_new = two_field_update(mass, mass * q, Fm, Fq, axis=axis, periodic=periodic)
+    wet = _wet(grid)
+    if wet is not None:
+        m, q_new = xp.where(wet, m, given), xp.where(wet, q_new, q)
     return m, q_new, Fm
 
 
