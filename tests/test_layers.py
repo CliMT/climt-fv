@@ -11,7 +11,7 @@ LAYERS = {
     **dict.fromkeys(["_xp", "reconstruct", "limiters", "flux", "transport", "_transport_options", "integrate", "grids",
                      "stencil", "positivity", "latlon_transport", "tridiagonal", "diffusion", "tracers", "air_column",
                      "layers", "_compiled", "_air_column_numba", "_layers_numba", "settling"], "core"),
-    **dict.fromkeys(["driver", "cgrid", "filters", "planet", "angular_momentum"], "models"),
+    **dict.fromkeys(["driver", "cgrid", "momentum", "filters", "planet", "angular_momentum"], "models"),
     **dict.fromkeys(["shallow_water", "lcs", "benard", "dycore"], "apps"),
 }
 
