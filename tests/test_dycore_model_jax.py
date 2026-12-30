@@ -17,6 +17,7 @@ from climt_fv.dycore.model import max_stable_dt, run, step, tendency  # noqa: E4
 from climt_fv.dycore.sources import Sources  # noqa: E402
 from climt_fv.planet import Planet  # noqa: E402
 from tests.dycore_helpers import rough_state  # noqa: E402
+from tests.helpers import compiled_chunks  # noqa: E402
 
 PLANET = Planet.earth()
 
@@ -141,7 +142,7 @@ def test_two_planets_share_one_compilation():
     state, column = rough_state(config, PLANET, 1)
     planets = (PLANET, PLANET._replace(g0=3.7, r_dry=190., cp_dry=840.))
     dt = min(max_stable_dt(state, config, p) for p in planets)
-    before = _jax_chunk()._cache_size()
+    before = compiled_chunks()
     ends = [run(_to_jax(state), config, p, column, dt, 5, check_every=3).state for p in planets]
     assert _jax_chunk()._cache_size() - before == 1
     assert np.abs(np.asarray(ends[0].mass - ends[1].mass)).max() > 0

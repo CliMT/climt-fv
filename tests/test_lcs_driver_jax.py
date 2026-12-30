@@ -17,6 +17,7 @@ jax.config.update("jax_enable_x64", True)
 from climt_fv.driver import _jax_chunk  # noqa: E402
 from climt_fv.lcs import MODE1, Domain, Mode  # noqa: E402
 from climt_fv.lcs.driver import run_modes  # noqa: E402
+from tests.helpers import compiled_chunks  # noqa: E402
 
 DAY = 86400.0
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,7 @@ def test_compiles_once_per_distinct_k():
     # A grid no other test uses, so these runs compile here.
     d = Domain(0.0, 9.0, -4.5, 4.0, 0.5, "beta")
     modes = [MODE1, Mode(2.6, 300.0), Mode(1.0, 500.0)]
-    before = _jax_chunk()._cache_size()
+    before = compiled_chunks()
     res = run_modes(d, modes, frame_interval=DAY, n_frames=2, backend="jax")
     ks = res.steps_per_frame
     assert len(set(ks)) == 2 and ks[0] == ks[1]

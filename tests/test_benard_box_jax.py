@@ -7,7 +7,7 @@ from climt_fv.benard import box
 from climt_fv.driver import _jax_chunk
 from tests.benard_box_helpers import KINDS, PARAMS, in_air, start
 from tests.benard_helpers import on_jax
-from tests.helpers import assert_tree_allclose
+from tests.helpers import assert_tree_allclose, compiled_chunks
 
 jax = pytest.importorskip("jax")
 pytestmark = pytest.mark.jax
@@ -34,7 +34,7 @@ def test_numpy_and_jax_agree_between_plates():
 
 def test_runs_that_differ_in_params_share_one_compilation():
     config, column, state = start("full", (5, 4, 4))            # a grid no other test uses
-    before = _jax_chunk()._cache_size()
+    before = compiled_chunks()
     first, second = (box.run(on_jax(state), config, params, column, .5, 3).state
                      for params in (PARAMS, PARAMS._replace(exchange=.1)))
     assert _jax_chunk()._cache_size() - before == 1

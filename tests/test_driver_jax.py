@@ -11,7 +11,7 @@ import jax.numpy as jnp  # noqa: E402
 
 from climt_fv._xp import JaxPrecisionError  # noqa: E402
 from climt_fv.driver import _jax_chunk, run  # noqa: E402
-from tests.helpers import assert_tree_allclose  # noqa: E402
+from tests.helpers import assert_tree_allclose, compiled_chunks  # noqa: E402
 from tests.test_driver import (Pair, check_health_with_inputs, check_ramp, decay_step, finite,  # noqa: E402
                                finite_guard, initial)
 
@@ -91,7 +91,7 @@ def test_guard_runs_under_grad():
 
 def test_traced_change_does_not_recompile():
     y0 = _to_jax(initial(m=7))  # a shape no other test uses, so the first run compiles here
-    before = _jax_chunk()._cache_size()
+    before = compiled_chunks()
     slow, fast = (run(decay_step, y0, 0.1, 10, health=finite, guard=finite_guard, traced=k, check_every=4).state.a
                   for k in (0.3, 0.6))
     assert _jax_chunk()._cache_size() - before == 1

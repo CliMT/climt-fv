@@ -35,6 +35,17 @@ def assert_tree_allclose(a, b, rtol=1e-12, atol_scale=1e-14):
         np.testing.assert_allclose(x, y, rtol=rtol, atol=atol, equal_nan=False)
 
 
+def compiled_chunks():
+    """The number of chunks that the run loop has compiled, counted from empty caches.
+
+    All jitted functions with static arguments share one cache of 8192 entries in JAX. Late in a full run of the tests
+    it is full, and JAX 0.10, the last for Python 3.11, then adds no entry for what it compiles."""
+    import jax
+    from climt_fv.driver import _jax_chunk
+    jax.clear_caches()
+    return _jax_chunk()._cache_size()
+
+
 def numpy_vs_jax(fn, args, static_kwargs, rtol=1e-12):
     """Compare ``fn`` on NumPy args with ``jax.jit(partial(fn, **static_kwargs))``
     on jnp copies of the same args."""

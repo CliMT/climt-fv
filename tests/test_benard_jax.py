@@ -10,7 +10,7 @@ from climt_fv._xp import tree_map
 from climt_fv.benard import BoussinesqConfig, BoussinesqParams, cases, max_stable_dt, run, saturation, tendency
 from climt_fv.driver import _jax_chunk
 from tests.benard_helpers import on_jax, random_state
-from tests.helpers import assert_tree_allclose
+from tests.helpers import assert_tree_allclose, compiled_chunks
 
 jax = pytest.importorskip("jax")
 pytestmark = pytest.mark.jax
@@ -48,7 +48,7 @@ def test_a_rainy_run_agrees_with_numpy(hydrostatic, lower):
 
 def test_new_parameters_do_not_recompile():
     config, params, state = cases.box(1e5, cells=5)              # a grid no other test uses
-    before = _jax_chunk()._cache_size()
+    before = compiled_chunks()
     first, second = (run(on_jax(state), config, params._replace(ra=ra), .02, 3).state for ra in (1e5, 1e4))
     assert _jax_chunk()._cache_size() - before == 1
     assert np.max(abs(first.b - second.b)) > 1e-3

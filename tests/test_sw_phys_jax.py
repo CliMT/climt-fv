@@ -15,7 +15,7 @@ from climt_fv.driver import _jax_chunk  # noqa: E402
 from climt_fv import JaxPrecisionError  # noqa: E402
 from climt_fv.shallow_water import (SWParams, SWState, WindSpec, geometry, max_stable_dt, run, step,  # noqa: E402
                                     tendency)
-from tests.helpers import assert_tree_allclose  # noqa: E402
+from tests.helpers import assert_tree_allclose, compiled_chunks  # noqa: E402
 
 
 def _random_state(p, seed=0):
@@ -43,7 +43,7 @@ def test_run_phys_one_compile():
     pc = dataclasses.replace(p, gprime=0.017, H=610.0, r=1.0e-6, A=2.6e4)
     s0 = _random_state(p)
     dt = min(max_stable_dt(pb), max_stable_dt(pc))
-    before = _jax_chunk()._cache_size()
+    before = compiled_chunks()
     got_b = run(_to_jax(s0), p, dt, 15, check_every=5, phys=pb.phys())
     got_c = run(_to_jax(s0), p, dt, 15, check_every=5, phys=pc.phys())
     assert _jax_chunk()._cache_size() - before == 1
