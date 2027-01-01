@@ -74,6 +74,20 @@ Complete examples, with `--L`, `--days` and `--plot` options:
 `examples/deformational_flow.py` (Nair–Lauritzen non-divergent flow, Lauritzen
 et al. 2012).
 
+### Wrong numbers from JAX on a CPU
+
+jaxlib 0.10.1 compiles some time loops for the CPU (seen on arm64) into programs that give wrong numbers, without an
+error. None was seen to be wrong without XLA's "fusion emitters", and the run loop, `climt_fv.driver.run`, through which
+every model here runs, leaves them out by itself in a plain call and under `jax.vmap` and `jax.jvp`. It cannot do so
+under `jax.grad`, `jax.value_and_grad`, `jax.checkpoint` or your own `jax.jit`, nor for operators that you call in a
+loop of your own. Set this before Python starts, and all of them are compiled without:
+
+```bash
+export XLA_FLAGS=--xla_cpu_use_fusion_emitters=false      # a jaxlib that does not know a flag stops the process
+```
+
+Your own outermost `jax.jit` can take `compiler_options={"xla_cpu_use_fusion_emitters": False}` instead.
+
 ## LCS layer
 
 `climt_fv.lcs` sets up the linear continuously stratified (LCS) model of

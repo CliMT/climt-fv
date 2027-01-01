@@ -6,6 +6,13 @@ Unreleased
 ----------
 
 * **Changed** — Python 3.11 to 3.15, as climt. Python 3.10 is no longer supported.
+* **Fixed** — jaxlib 0.10.1 compiles some loops for the CPU into programs that give
+  wrong numbers, without an error. ``climt_fv.driver.run``, and with it every
+  model, now compiles its loop without the part of XLA that does so
+  (``xla_cpu_use_fusion_emitters``), in a plain call and under ``jax.vmap`` and
+  ``jax.jvp``. Under ``jax.grad`` and ``jax.jit`` JAX does not let it: set
+  ``XLA_FLAGS=--xla_cpu_use_fusion_emitters=false`` there, as the README says.
+  Results can change by rounding.
 * **Added** — ``climt_fv.elliptic``: ``solve`` gives the x of a x − ∇·(c ∇x) = r
   on a Cartesian C grid with coasts and coefficients that vary, as the implicit
   free surface and the rigid lid of an ocean need, by conjugate gradients with a
