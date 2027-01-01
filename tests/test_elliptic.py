@@ -335,3 +335,15 @@ def test_a_coefficient_on_a_closed_face_does_not_matter_even_if_not_finite(a, va
     first, second = solve(**kw), solve(**{**kw, "cu": cu, "cv": cv})
     np.testing.assert_array_equal(first.x, second.x)
     assert (first.iterations, first.residual) == (second.iterations, second.residual)
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_guess_much_larger_than_the_solution_is_not_used(a):
+    """From such a start the rounding of A x₀ alone would leave a residual above ``tol``."""
+    _, kw, wet = system((24, 30), (True, False), 0.3, a, seed=12)
+    guess = solve(**kw).x
+    small = {**kw, "r": 1e-6 * np.random.default_rng(15).standard_normal(wet.shape)}
+    without, with_it = solve(**small), solve(**small, guess=guess)
+    assert with_it.residual <= 1e-10
+    assert with_it.iterations == without.iterations
+    np.testing.assert_array_equal(with_it.x, without.x)

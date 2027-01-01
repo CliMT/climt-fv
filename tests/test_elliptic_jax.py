@@ -32,7 +32,7 @@ def test_it_agrees_with_numpy(shape, periodic, a):
     expected = solve(**kw)
     got = solve(**as_jax(kw))
     assert isinstance(got.x, jax.Array) and got.x.dtype == jnp.float64
-    np.testing.assert_allclose(got.x, expected.x, rtol=0, atol=1e-9 * np.abs(expected.x).max())
+    np.testing.assert_allclose(got.x, expected.x, rtol=0, atol=1e-12 * np.abs(expected.x).max())
     assert abs(int(got.iterations) - expected.iterations) <= 1
     assert got.residual <= 1e-10
     assert np.all(np.asarray(got.x)[~wet] == 0.0)
@@ -215,3 +215,41 @@ def test_the_gradient_of_a_solve_with_a_coefficient_that_is_not_finite_is_not_0(
         for gradient in gradients:
             for got, expected in zip(gradient(*closed.values()), gradient(*fields.values())):
                 np.testing.assert_array_equal(got, expected)
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_guess_much_larger_than_the_solution_is_not_used(a):
+    kw, _ = a_system(a, seed=12)
+    guess = solve(**kw).x
+    small = {**kw, "r": 1e-6 * jnp.asarray(np.random.default_rng(15).standard_normal(SHAPE))}
+    run = jax.jit(lambda guess: solve(**small, guess=guess))
+    without, with_it = jax.jit(lambda: solve(**small))(), run(guess)
+    assert with_it.residual <= 1e-10 and with_it.iterations == without.iterations
+    np.testing.assert_allclose(with_it.x, without.x, rtol=0, atol=1e-12 * np.abs(without.x).max())
+    nan = run(guess.at[jnp.asarray(kw["m"].wet)].set(np.nan))
+    assert np.all(np.isnan(np.asarray(nan.x)[kw["m"].wet])) and not nan.residual <= 1e-10
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_the_gradient_through_steps_that_carry_x_as_the_guess(a):
+    """As an ocean model steps: the right side depends on the last x, which is also the guess of the next solve."""
+    kw, _ = a_system(a, seed=37)
+    rng = np.random.default_rng(38)
+    w = rng.standard_normal(SHAPE)
+
+    @jax.jit
+    def loss(r, cu):
+        def step(x, k):
+            x = solve(**{**kw, "r": 0.5 * x + jnp.cos(k) * r, "cu": cu}, guess=x, tol=1e-13).x
+            return x, None
+
+        x, _ = jax.lax.scan(step, jnp.zeros(SHAPE), jnp.arange(4.0))
+        return jnp.sum(w * x ** 2)
+
+    fields = kw["r"], kw["cu"]
+    gradients = jax.jit(jax.grad(loss, argnums=(0, 1)))(*fields)
+    for k, (scale, h) in enumerate([(1.0, 1e-3), (1e8, 1e-5)]):
+        direction = scale * rng.uniform(-1, 1, fields[k].shape)
+        plus, minus = (loss(*(f + sign * h * direction if i == k else f for i, f in enumerate(fields)))
+                       for sign in (1, -1))
+        assert float(jnp.sum(gradients[k] * direction)) == pytest.approx(float(plus - minus) / (2 * h), rel=1e-5)

@@ -236,11 +236,14 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     it cuts one in two there may be no solution, which ``residual`` shows.
 
     Returns ``Solution(x, iterations, residual)``, x being 0 on land. ``residual`` is |r − A x| / |r| in the 2-norm,
-    after the means are out of r if ``a`` = 0, and 0 for r = 0, also where no more than 1e-14 |r| is left without the
-    means, as for an r that is uniform in each basin; x is then 0. The iterations stop once ``residual`` is ``tol`` or
-    less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``. With conductances of
-    1e6 times a·area and more, round-off can leave it above ``tol``. Where the residual is not finite, as for NaN or
-    inf in ``r``, or in ``cu`` or ``cv`` on an open face, x is NaN at sea, and so is a tangent or cotangent of x.
+    after the means are out of r if ``a`` = 0. With finite ``cu`` and ``cv`` it is 0 for r = 0, and also where no more
+    than 1e-14 |r| is left without the means, as for an r that is uniform in each basin; x is then 0. The iterations
+    stop once ``residual`` is ``tol`` or less, or after ``max_iterations``; then nothing is raised, and the caller sees
+    ``residual``. With conductances of 1e6 times a·area and more, round-off can leave it above ``tol``.
+
+    A solve, be it for x, a tangent or a cotangent, whose own residual is not finite gives NaN at sea: for x with NaN or
+    inf in ``r``, and for all three with NaN or inf in ``cu`` or ``cv`` on an open face. The iterations start from
+    ``guess``, or from 0 if the residual of ``guess`` is larger than |r|.
 
     With a JAX array among ``r``, ``cu``, ``cv`` and ``guess`` it works under ``jit`` and ``vmap`` and has gradients
     with respect to ``r``, ``cu`` and ``cv``, forward and reverse, none with respect to ``guess``. Each is one more
@@ -249,8 +252,10 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     short. ``a`` and ``basins`` are not traced. The gradients are those of the x above, with the mean 0 in each basin
     if ``a`` = 0. Outside ``jit`` every call compiles anew, about half a second on a small grid, so call it inside one.
 
-    To 1e-10 it takes about 10 to 25 iterations where the coasts are resolved, and where they are as rough as the grid
-    a number that grows with the grid, 60 or so at 256²."""
+    To 1e-10 it takes about 10 to 45 iterations where the cells are nearly square and the coasts resolved, more with a
+    larger c/(a·area), and where the coasts are as rough as the grid a number that grows with the grid, 60 or so at
+    256². Flat cells take many more: on 128² with ``a`` = 0, 20 for dx/dy = 1 and 216, past the default
+    ``max_iterations``, for dx/dy = 10; raise it there."""
     _refuse_poles(m)
     xp = namespace(r, cu, cv, guess, *m)
     shape = np.shape(r)
@@ -314,6 +319,10 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
 
         Where the residual is not finite, x is NaN at sea: a derivative returns no residual that would show it."""
         x = xp.where(norm == 0, 0.0, x)
+        if start is not None:
+            # From an x much larger than the solution the rounding of A x alone can leave a residual above tol.
+            # A residual that is not finite is not > 1, so that such a guess stays and shows.
+            x = xp.where(size(b - operator(x), norm) > 1, 0.0, x)
         x, iterations, residual = _conjugate_gradients(
             operator, lambda residual: project(_v_cycle(levels, residual)), lambda residual: size(residual, norm),
             b, x, tol, max_iterations)
