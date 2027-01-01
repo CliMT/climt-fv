@@ -190,3 +190,28 @@ def test_vmap_of_a_gradient_over_r_and_cu(a):
     for k in range(3):
         for got, alone in zip(together, one(r[k], cu[k])):
             np.testing.assert_allclose(got[k], alone, rtol=0, atol=1e-9 * np.abs(alone).max())
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_the_gradient_of_a_solve_with_a_coefficient_that_is_not_finite_is_not_0(a):
+    kw, wet = a_system(a, seed=13)
+    m = kw["m"]
+    w = np.random.default_rng(36).standard_normal(SHAPE)
+    losses = (lambda x: jnp.sum(x ** 2)), (lambda x: jnp.sum(w * x))  # a cotangent that is not finite, and one that is
+    gradients = [jax.jit(jax.grad(lambda r, cu, cv, loss=loss: loss(solve(**{**kw, "r": r, "cu": cu, "cv": cv}).x),
+                                  argnums=(0, 1))) for loss in losses]
+    fields = {name: kw[name] for name in ("r", "cu", "cv")}
+    for name, is_open in ("cu", m.open_u), ("cv", m.open_v):
+        face = tuple(np.argwhere(is_open)[0])
+        for value in np.nan, np.inf:
+            bad = {**fields, name: fields[name].at[face].set(value)}
+            for gradient in gradients:
+                for g, used in zip(gradient(*bad.values()), (wet, m.open_u)):
+                    g = np.asarray(g)
+                    assert not np.all(np.isfinite(g[used])) and np.any(g != 0.0), (name, value)
+    for value in np.nan, np.inf:
+        closed = {**fields, "cu": jnp.where(m.open_u, fields["cu"], value),
+                  "cv": jnp.where(m.open_v, fields["cv"], value)}
+        for gradient in gradients:
+            for got, expected in zip(gradient(*closed.values()), gradient(*fields.values())):
+                np.testing.assert_array_equal(got, expected)

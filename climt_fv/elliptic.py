@@ -186,8 +186,8 @@ def _v_cycle(levels, b):
 
 
 def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations):
-    """x and the number of iterations of conjugate gradients for ``operator``(x) = b, until ``size`` of the residual
-    is ``tol`` or less.
+    """x, the number of iterations and the residual of conjugate gradients for ``operator``(x) = b, until ``size`` of
+    the residual is ``tol`` or less.
 
     It also stops if the preconditioned residual vanishes, as when the operator is 0, and on a direction whose
     curvature is not positive, as can happen when there is no solution."""
@@ -220,7 +220,8 @@ def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations
         from jax import lax
 
         state = lax.while_loop(proceed, advance, state)
-    return state[0], state[-1]
+    x, residual, _, _, iterations = state
+    return x, iterations, residual
 
 
 def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations=200):
@@ -238,8 +239,8 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     after the means are out of r if ``a`` = 0, and 0 for r = 0, also where no more than 1e-14 |r| is left without the
     means, as for an r that is uniform in each basin; x is then 0. The iterations stop once ``residual`` is ``tol`` or
     less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``. With conductances of
-    1e6 times a·area and more, round-off can leave it above ``tol``. For a right side that is not finite, or whose
-    norm overflows, x is NaN at sea, and so is a tangent or cotangent of x.
+    1e6 times a·area and more, round-off can leave it above ``tol``. Where the residual is not finite, as for NaN or
+    inf in ``r``, or in ``cu`` or ``cv`` on an open face, x is NaN at sea, and so is a tangent or cotangent of x.
 
     With a JAX array among ``r``, ``cu``, ``cv`` and ``guess`` it works under ``jit`` and ``vmap`` and has gradients
     with respect to ``r``, ``cu`` and ``cv``, forward and reverse, none with respect to ``guess``. Each is one more
@@ -309,12 +310,14 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
         return _operator(levels[0], x)
 
     def iterate(operator, b, x, norm):
-        """x and the iterations for ``operator``(x) = b from ``x``; ``norm`` is |b / area|. If that is 0, so is x; if it
-        is not finite, x is NaN at sea, since a derivative returns no residual that would show it."""
+        """x and the iterations for ``operator``(x) = b from ``x``; ``norm`` is |b / area|, and if that is 0 so is x.
+
+        Where the residual is not finite, x is NaN at sea: a derivative returns no residual that would show it."""
         x = xp.where(norm == 0, 0.0, x)
-        x, iterations = _conjugate_gradients(operator, lambda residual: project(_v_cycle(levels, residual)),
-                                             lambda residual: size(residual, norm), b, x, tol, max_iterations)
-        return xp.where(wet & ~xp.isfinite(norm), xp.nan, project(x)), iterations
+        x, iterations, residual = _conjugate_gradients(
+            operator, lambda residual: project(_v_cycle(levels, residual)), lambda residual: size(residual, norm),
+            b, x, tol, max_iterations)
+        return xp.where(wet & ~xp.isfinite(size(residual, norm)), xp.nan, project(x)), iterations
 
     at_sea = xp.where(wet, xp.asarray(r, dtype=float), 0.0)
     r = without_round_off(project(at_sea), at_sea)
@@ -334,5 +337,5 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
             return iterate(matvec, projected, x, norm_of(projected / area))
 
         x, iterations = lax.custom_linear_solve(operator, b, linear_solve, symmetric=True, has_aux=True)
-    residual = xp.where(norm == 0, 0.0, size(stop_gradient(b - operator(x)), norm))
+    residual = size(stop_gradient(b - operator(x)), norm)
     return Solution(x, iterations, float(residual) if xp is np else residual)

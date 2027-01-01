@@ -310,3 +310,28 @@ def test_a_basin_cut_in_two_by_the_coefficient_shows_in_the_residual():
         warnings.simplefilter("error")
         solution = solve(r, 0.0, cu, cv, m, basins=basins((8, 8), m))
     assert np.all(np.isfinite(solution.x)) and solution.residual > 1e-10
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "inf"])
+@pytest.mark.parametrize("name", ["cu", "cv"])
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_coefficient_that_is_not_finite_on_an_open_face_gives_nan(a, name, value):
+    m, kw, wet = system((9, 10), (True, False), 0.3, a, seed=13)
+    field = kw[name].copy()
+    field.flat[np.flatnonzero({"cu": m.open_u, "cv": m.open_v}[name])[0]] = value
+    for r in kw["r"], np.zeros(wet.shape):  # with r = 0 too, where x would be 0
+        with np.errstate(all="ignore"):
+            solution = solve(**{**kw, "r": r, name: field})
+        assert np.all(np.isnan(solution.x[wet])) and np.all(solution.x[~wet] == 0.0)
+        assert not solution.residual <= 1e-10
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "inf"])
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_coefficient_on_a_closed_face_does_not_matter_even_if_not_finite(a, value):
+    m, kw, _ = system((9, 10), (True, False), 0.3, a, seed=13)
+    assert not np.all(m.open_u) and not np.all(m.open_v)
+    cu, cv = np.where(m.open_u, kw["cu"], value), np.where(m.open_v, kw["cv"], value)
+    first, second = solve(**kw), solve(**{**kw, "cu": cu, "cv": cv})
+    np.testing.assert_array_equal(first.x, second.x)
+    assert (first.iterations, first.residual) == (second.iterations, second.residual)
