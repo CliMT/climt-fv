@@ -174,7 +174,8 @@ def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations
     """x and the number of iterations of conjugate gradients for ``operator``(x) = b, until ``size`` of the residual
     is ``tol`` or less.
 
-    It also stops if the preconditioned residual vanishes, as when the operator is 0."""
+    It also stops if the preconditioned residual vanishes, as when the operator is 0, and on a direction whose
+    curvature is not positive, as can happen when there is no solution."""
     xp = namespace(b, x)
     residual = b - operator(x)
     z = precondition(residual)
@@ -182,11 +183,13 @@ def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations
     iterations = 0
     while iterations < max_iterations and size(residual) > tol and rz > 0:
         q = operator(direction)
-        step = rz / xp.sum(direction * q)
+        curvature = xp.sum(direction * q)
+        positive = curvature > 0
+        step = xp.where(positive, rz / xp.where(positive, curvature, 1.0), 0.0)
         x = x + step * direction
         residual = residual - step * q
         z = precondition(residual)
-        rz, previous = xp.sum(residual * z), rz
+        rz, previous = xp.where(positive, xp.sum(residual * z), 0.0), rz  # 0 ends the loop
         direction = z + (rz / previous) * direction
         iterations += 1
     return x, iterations
@@ -200,12 +203,14 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
 
     With ``a`` = 0 x has one free constant in each basin: ``basins``, the labels that the function ``basins`` makes of
     the same grid, is needed, the mean of r over each basin is taken out, and x has the mean 0 in each. With ``a`` > 0
-    ``basins`` is not used.
+    ``basins`` is not used. With ``a`` = 0 ``c`` also has to be > 0 on enough open faces to connect each basin: where
+    it cuts one in two there may be no solution, which ``residual`` shows.
 
     Returns ``Solution(x, iterations, residual)``, x being 0 on land. ``residual`` is |r − A x| / |r| in the 2-norm,
     after the means are out of r if ``a`` = 0, and 0 for r = 0, also where no more than 1e-14 |r| is left without the
     means, as for an r that is uniform in each basin; x is then 0. The iterations stop once ``residual`` is ``tol`` or
-    less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``.
+    less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``. With conductances of
+    1e6 times a·area and more, round-off can leave it above ``tol``.
 
     To 1e-10 it takes about 10 to 25 iterations where the coasts are resolved, and where they are as rough as the grid
     a number that grows with the grid, 60 or so at 256²."""
@@ -244,7 +249,8 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
 
     at_sea = xp.where(wet, xp.asarray(r, dtype=float), 0.0)
     r = project(at_sea)
-    r = xp.where(xp.sum(r * r) > _ROUND_OFF**2 * xp.sum(at_sea * at_sea), r, 0.0)
+    # True only for finite numbers: an r that is not finite stays, and its residual is not one that passes tol
+    r = xp.where(xp.sum(r * r) < _ROUND_OFF**2 * xp.sum(at_sea * at_sea), 0.0, r)
     norm = xp.sqrt(xp.sum(r * r))
     if norm == 0:
         return Solution(xp.zeros(shape), 0, 0.0)

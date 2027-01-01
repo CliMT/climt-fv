@@ -253,3 +253,47 @@ def test_too_few_iterations_show_in_the_residual():
     _, kw, _ = system((24, 30), (True, False), 0.3, 0.0, seed=12)
     solution = solve(**kw, max_iterations=1)
     assert solution.iterations == 1 and solution.residual > 1e-10
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, 1e200], ids=["nan", "inf", "overflow"])
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_an_r_that_is_not_finite_is_not_solved(a, value):
+    _, kw, wet = system((9, 10), (True, False), 0.3, a, seed=13)
+    r = kw["r"].copy()
+    r.flat[np.flatnonzero(wet)[0]] = value
+    with np.errstate(all="ignore"):
+        solution = solve(**{**kw, "r": r})
+    assert not solution.residual <= 1e-10
+
+
+@pytest.mark.parametrize("name", ["guess", "cu", "cv"])
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_nan_in_a_guess_or_a_coefficient_is_not_solved(a, name):
+    m, kw, wet = system((9, 10), (True, False), 0.3, a, seed=13)
+    used = {"guess": wet, "cu": m.open_u, "cv": m.open_v}[name]
+    field = np.zeros(wet.shape) if name == "guess" else kw[name].copy()
+    field.flat[np.flatnonzero(used)[0]] = np.nan
+    with np.errstate(all="ignore"):
+        solution = solve(**{**kw, name: field})
+    assert not solution.residual <= 1e-10
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_grid_that_is_all_land(a):
+    m = cgrid.CGridMetrics.cartesian(DX, DY, False, False, wet=np.zeros((4, 5), bool))
+    cu, cv = (np.full(s, 1e8) for s in face_shapes((4, 5), (False, False)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        solution = solve(np.ones((4, 5)), a, cu, cv, m, basins=basins((4, 5), m))
+    assert np.all(solution.x == 0.0) and solution.iterations == 0 and solution.residual == 0.0
+
+
+def test_a_basin_cut_in_two_by_the_coefficient_shows_in_the_residual():
+    m = cgrid.CGridMetrics.cartesian(DX, DY, False, False)
+    cu, cv = (np.full(s, 1e8) for s in face_shapes((8, 8), (False, False)))
+    cu[:, 4] = 0.0
+    r = np.random.default_rng(14).standard_normal((8, 8))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        solution = solve(r, 0.0, cu, cv, m, basins=basins((8, 8), m))
+    assert np.all(np.isfinite(solution.x)) and solution.residual > 1e-10
