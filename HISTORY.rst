@@ -10,9 +10,11 @@ Unreleased
   wrong numbers, without an error. ``climt_fv.driver.run``, and with it every
   model, now compiles its loop without the part of XLA that does so
   (``xla_cpu_use_fusion_emitters``), in a plain call and under ``jax.vmap`` and
-  ``jax.jvp``. Under ``jax.grad`` and ``jax.jit`` JAX does not let it: set
+  ``jax.jvp``. Under ``jax.grad`` and ``jax.jit`` JAX 0.10 does not let it: set
   ``XLA_FLAGS=--xla_cpu_use_fusion_emitters=false`` there, as the README says.
-  Results can change by rounding.
+  Results can change by rounding. All this holds up to jaxlib 0.11.0: from 0.11.1
+  on XLA does not have the option, ``run`` compiles as before, and the variable
+  stops Python. Whether 0.10.2 and later have the error is not known.
 * **Added** — ``climt_fv.elliptic``: ``solve`` gives the x of a x − ∇·(c ∇x) = r
   on a Cartesian C grid with coasts and coefficients that vary, as the implicit
   free surface and the rigid lid of an ocean need, by conjugate gradients with a

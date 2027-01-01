@@ -156,8 +156,8 @@ def test_a_loop_that_xla_gets_wrong():
     assert_tree_allclose(tuple(x[1] for x in jax.vmap(final)(jnp.array([2 * p, p]))), right, rtol=1e-12)
 
 
-# Every way to call ``run``, with the option and with one that no jaxlib knows, as an older or a newer one may not know
-# this one. y -> (1 - k dt) y, n times.
+# Every way to call ``run``, on any jaxlib as if it knew the option and as if it did not (from 0.11.1 on it does not).
+# y -> (1 - k dt) y, n times.
 N, DT, K = 5, 0.1, 0.3
 Y = np.array([1.0, 2.0, 4.0])
 END = (1 - K * DT) ** N * Y.sum()
@@ -180,11 +180,34 @@ def captured(k):
     return run(step, jnp.asarray(Y), DT, N, health=unchecked, guard=no_guard, check_every=2).state.sum()
 
 
-@pytest.fixture(params=["known", "unknown"])
+KNOWN, UNKNOWN = "xla_cpu_enable_fast_math", "xla_cpu_no_such_option"       # the first is off in any case
+
+
+@pytest.fixture(params=[KNOWN, UNKNOWN], ids=["known", "unknown"])
 def option(request, monkeypatch):
-    if request.param == "unknown":
-        monkeypatch.setattr(driver, "_WITHOUT_FUSION_EMITTERS", {"xla_cpu_no_such_option": False})
-        monkeypatch.setattr(driver, "_jitted_chunks", functools.lru_cache(driver._jitted_chunks.__wrapped__))
+    """The option that ``run`` takes for its own, as if in a new process."""
+    monkeypatch.setattr(driver, "_WITHOUT_FUSION_EMITTERS", {request.param: False})
+    monkeypatch.setattr(driver, "_jitted_chunks", functools.lru_cache(driver._jitted_chunks.__wrapped__))
+    return request.param
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """(name, compiler options) for each call of a function jitted while the test runs."""
+    calls, jit = [], jax.jit
+
+    def logged_jit(function, **kwargs):
+        jitted = jit(function, **kwargs)
+
+        @functools.wraps(function)
+        def logged(*args, **kw):
+            calls.append((function.__name__, kwargs.get("compiler_options")))
+            return jitted(*args, **kw)
+        logged.lower = jitted.lower
+        return logged
+
+    monkeypatch.setattr(jax, "jit", logged_jit)
+    return calls
 
 
 WAYS = {
@@ -210,7 +233,41 @@ WAYS = {
 @pytest.mark.parametrize("way", WAYS)
 def test_every_way_to_call_it(way, function, option):
     call, expected = WAYS[way]
-    np.testing.assert_allclose(call(function), expected, rtol=1e-12)
+    # A function made here: jax.checkpoint keeps what it traced for a function that it has seen.
+    np.testing.assert_allclose(call(lambda k: function(k)), expected, rtol=1e-12)
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_what_is_compiled_with_the_option(way, option, calls):
+    """An option that this jaxlib does not know must not even be passed on in a transformation: a JAX that does not
+    refuse it there fails when it compiles the whole, out of reach of ``run``."""
+    WAYS[way][0](lambda k: total(k))
+    loops = [options for name, options in calls if name == "chunk"]
+    assert loops
+    if way in ("run", "vmap", "jvp", "grad"):
+        assert len(loops) == 3      # after 2, 4 and 5 steps: none is run twice
+    if option == UNKNOWN:
+        assert not any(options for _, options in calls)
+    elif way in ("run", "vmap", "jvp"):
+        assert all(options == {KNOWN: False} for options in loops)
+
+
+def test_a_first_run_without_jit(option):
+    """What ``run`` learns about the jaxlib is right also if JAX compiles nothing at the time."""
+    with jax.disable_jit():
+        total(K)
+    np.testing.assert_allclose(total(K), END, rtol=1e-12)
+
+
+@pytest.mark.parametrize("flag, value", [(jax.debug_nans, np.nan), (jax.debug_infs, np.inf)])
+def test_an_unused_parameter_may_be_nan(flag, value):
+    def step(y, t, dt, traced, static):
+        return decay(y, t, dt, traced[0], static)
+
+    traced = jnp.asarray(K, jnp.float64), jnp.asarray(value, jnp.float64)
+    with flag(True):
+        y = run(step, jnp.asarray(Y), DT, N, health=unchecked, guard=no_guard, traced=traced).state
+    np.testing.assert_allclose(y.sum(), END, rtol=1e-12)
 
 
 def test_an_error_of_the_step_is_raised_once():
