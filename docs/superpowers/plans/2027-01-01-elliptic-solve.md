@@ -46,7 +46,7 @@ Halving the conductances on every coarser level matters: without that the iterat
 - Consumes: `cgrid.CGridMetrics`, `close_faces`, `grad_to_faces`, `divergence`.
 - Produces:
   - `basins(shape, m) -> labels`: an integer NumPy array (ny, nx), −1 on land and 0, 1, … for the cells that open faces connect, periodic axes included; `m` the metrics, with or without a mask.
-  - `solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations=100) -> Solution(x, iterations, residual)`. `r`, `x`, `guess` at centres (ny, nx); `cu`, `cv` ≥ 0 on the faces as in `cgrid`, whatever they hold on closed ones; `a` ≥ 0 a plain number, not traced. `residual` is |r − A x| over |r| in the 2-norm, after the mean of each basin is out of r if a = 0, and 0 for r = 0. It stops at `residual` ≤ `tol` or after `max_iterations`, and then does not raise: the caller sees `residual`.
+  - `solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations=200) -> Solution(x, iterations, residual)`. `r`, `x`, `guess` at centres (ny, nx); `cu`, `cv` ≥ 0 on the faces as in `cgrid`, whatever they hold on closed ones; `a` ≥ 0 a plain number, not traced. `residual` is |r − A x| over |r| in the 2-norm, after the mean of each basin is out of r if a = 0, and 0 for r = 0, also where no more than 1e-14 |r| is left without the means. It stops at `residual` ≤ `tol` or after `max_iterations`, and then does not raise: the caller sees `residual`.
   - With a = 0 the system has one free constant for each basin: `basins` is needed (ValueError without), the mean of r over each basin is taken out, and x has the mean 0 in each.
 
 **The method.** In conductances, G_u = c_u dy/dx and G_v = c_v dx/dy, the system times the cell area is
@@ -65,7 +65,8 @@ The prototype, for the method only and not its style: `/private/tmp/claude-501/s
   - `test_a_manufactured_solution_at_second_order`: unit square with walls, x = cos πX cos 2πY, c = 1 + XY/2, a = 1, r from the continuous equation: errors on 32², 64², 128², ratios within 3.7 to 4.3.
   - `test_two_basins_under_a_lid`: land in one column cuts a box with walls in two; a = 0; r has the mean 1 in one basin and −2 in the other besides noise: each basin equals, to 1e-8, the solution of its half alone; mean of x in each below 1e-10 of its maximum.
   - `test_the_basins_of_a_mask`: a ring across the periodic edge is one basin; two cells that touch at a corner are two; a grid without a mask is one; land is −1.
-  - `test_the_iterations_hardly_grow_with_the_grid`: 32², 64², 128², 256² with coasts from smoothed noise (a few 5-point means of random numbers, 30 % land) and a conductance 50 times a·area: at most 20 iterations for a = 1 and 35 for a = 0.
+  - `test_the_iterations_hardly_grow_with_the_grid`: 32², 64², 128², 256² with coasts from smoothed noise, 30 % land, and a conductance 50 times a·area: at most 20 iterations for a = 1 and 35 for a = 0. The noise gets round((n/24)²/0.4) 5-point means, so that the coasts keep their shape as the grid is refined.
+  - `test_coasts_as_rough_as_the_grid_take_more`: the same with 4 means at every size: at most 40 and 80 (measured: up to 34 and 69 over ten seeds and 3 to 5 means). A W-cycle halves these but takes seven times as long.
   - `test_cases_without_anything_to_solve`: r = 0; a mask of isolated cells with a = 0; c = 0 with a = 1 (x = r) and with a = 0 (x = 0): warnings as errors.
   - `test_land_does_not_matter`: r, guess, and c on closed faces set to 1e9 on land: bit for bit the same.
   - `test_what_it_refuses`: wrong shapes, a < 0, a = 0 without `basins`, metrics with poles: ValueError that names the argument.
