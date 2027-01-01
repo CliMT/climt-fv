@@ -9,7 +9,7 @@ Rules for anyone, person or agent, who adds to climt-fv. The design behind them 
 
 ```
 apps:     shallow_water   lcs (on shallow_water's public API)   benard   dycore
-models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   momentum (carried with a layer, Cartesian)   angular_momentum (the sphere)   filters (polar)   planet
+models:   driver (the run loop)   cgrid (metric-aware C-grid operators)   momentum (carried with a layer, Cartesian)   elliptic (solve with coasts, Cartesian)   angular_momentum (the sphere)   filters (polar)   planet
 core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   limiters   flux   transport   _transport_options   integrate   grids   stencil   positivity   latlon_transport   tridiagonal   diffusion   air_column   layers   settling   tracers
 ```
 
@@ -31,6 +31,7 @@ core:     _xp   _compiled   _air_column_numba   _layers_numba   reconstruct   li
 | Faces of a scalar across the poles, and the bound on what leaves a cell there | `climt_fv.latlon_transport` |
 | Polar filter | `climt_fv.filters` |
 | Tridiagonal solve | `climt_fv.tridiagonal` |
+| Elliptic solve over the whole domain (free surface, rigid lid), with coasts | `climt_fv.elliptic` |
 | Implicit mixing of a column, with the fluxes that did it | `climt_fv.diffusion` |
 | Mixing of a column of air: its geometry, heat variable, surface exchange and friction heat | `climt_fv.air_column` |
 | Tracers in stacked layers of fixed mass (an ocean's), and horizontal diffusion, both with coasts as closed faces | `climt_fv.layers` |

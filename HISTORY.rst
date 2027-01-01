@@ -6,6 +6,14 @@ Unreleased
 ----------
 
 * **Changed** — Python 3.11 to 3.15, as climt. Python 3.10 is no longer supported.
+* **Added** — ``climt_fv.elliptic``: ``solve`` gives the x of a x − ∇·(c ∇x) = r
+  on a Cartesian C grid with coasts and coefficients that vary, as the implicit
+  free surface and the rigid lid of an ocean need, by conjugate gradients with a
+  multigrid V-cycle. It returns a ``Solution`` with the iterations and the
+  residual. With a = 0 it takes the labels that ``basins`` makes, one for every
+  set of wet cells that open faces connect. One source for NumPy and JAX: under
+  JAX it works with ``jit`` and ``vmap`` and has gradients with respect to r and
+  c, each the cost of one more solve.
 * **Added** — coasts on a Cartesian grid. ``CartesianGrid(shape, spacing,
   periodic, wet=mask)`` and ``cgrid.CGridMetrics.cartesian(dx, dy, periodic_x,
   periodic_y, wet=mask)`` take a mask that is True where a cell is wet. Faces
