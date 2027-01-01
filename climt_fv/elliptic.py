@@ -238,12 +238,15 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     after the means are out of r if ``a`` = 0, and 0 for r = 0, also where no more than 1e-14 |r| is left without the
     means, as for an r that is uniform in each basin; x is then 0. The iterations stop once ``residual`` is ``tol`` or
     less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``. With conductances of
-    1e6 times a·area and more, round-off can leave it above ``tol``.
+    1e6 times a·area and more, round-off can leave it above ``tol``. For a right side that is not finite, or whose
+    norm overflows, x is NaN at sea, and so is a tangent or cotangent of x.
 
     With a JAX array among ``r``, ``cu``, ``cv`` and ``guess`` it works under ``jit`` and ``vmap`` and has gradients
     with respect to ``r``, ``cu`` and ``cv``, forward and reverse, none with respect to ``guess``. Each is one more
-    solve to the same ``tol``, from 0, whose iterations and residual are not returned. ``a`` and ``basins`` are not
-    traced. The gradients are those of the x above, with the mean 0 in each basin if ``a`` = 0.
+    solve to the same ``tol``, from 0, whose iterations and residual are not returned. ``residual`` says nothing of
+    the gradients: ``max_iterations`` has to suffice for a solve from 0, also where a good guess makes the first solve
+    short. ``a`` and ``basins`` are not traced. The gradients are those of the x above, with the mean 0 in each basin
+    if ``a`` = 0. Outside ``jit`` every call compiles anew, about half a second on a small grid, so call it inside one.
 
     To 1e-10 it takes about 10 to 25 iterations where the coasts are resolved, and where they are as rough as the grid
     a number that grows with the grid, 60 or so at 256²."""
@@ -306,11 +309,12 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
         return _operator(levels[0], x)
 
     def iterate(operator, b, x, norm):
-        """x and the iterations for ``operator``(x) = b from ``x``; ``norm`` is |b / area|, and if that is 0 so is x."""
+        """x and the iterations for ``operator``(x) = b from ``x``; ``norm`` is |b / area|. If that is 0, so is x; if it
+        is not finite, x is NaN at sea, since a derivative returns no residual that would show it."""
         x = xp.where(norm == 0, 0.0, x)
         x, iterations = _conjugate_gradients(operator, lambda residual: project(_v_cycle(levels, residual)),
                                              lambda residual: size(residual, norm), b, x, tol, max_iterations)
-        return project(x), iterations
+        return xp.where(wet & ~xp.isfinite(norm), xp.nan, project(x)), iterations
 
     at_sea = xp.where(wet, xp.asarray(r, dtype=float), 0.0)
     r = without_round_off(project(at_sea), at_sea)

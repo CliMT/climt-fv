@@ -138,3 +138,55 @@ def test_an_r_that_is_not_finite_is_not_solved(a):
     run = jax.jit(lambda r: solve(**{**kw, "r": r}))
     for value in np.nan, np.inf, 1e200:  # the last overflows in the norm
         assert not run(kw["r"].at[tuple(np.argwhere(wet)[0])].set(value)).residual <= 1e-10, value
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "inf"])
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_derivative_whose_right_side_is_not_finite_is_not_0(a, value):
+    kw, wet = a_system(a, seed=30)
+    m = kw["m"]
+    fields = kw["r"], kw["cu"], kw["cv"]
+    w = jnp.asarray(np.random.default_rng(31).standard_normal(SHAPE))
+    sea, land = tuple(np.argwhere(wet)[0]), tuple(np.argwhere(~wet)[0])
+
+    def run(r, cu, cv):
+        return solve(**{**kw, "r": r, "cu": cu, "cv": cv}).x
+
+    backward = jax.jit(lambda cotangent: jax.vjp(run, *fields)[1](cotangent))
+    for gradient, used in zip(backward(w.at[sea].set(value)), (wet, m.open_u, m.open_v)):
+        gradient = np.asarray(gradient)
+        assert not np.all(np.isfinite(gradient[used]))
+        assert np.any(gradient != 0.0)
+    for gradient, expected in zip(backward(w.at[land].set(value)), backward(w)):
+        np.testing.assert_array_equal(gradient, expected)
+
+    forward = jax.jit(lambda dr: jax.jvp(lambda r: run(r, *fields[1:]), (fields[0],), (dr,))[1])
+    tangent = np.asarray(forward(w.at[sea].set(value)))
+    assert np.all(np.isnan(tangent[wet])) and np.all(tangent[~wet] == 0.0)
+    np.testing.assert_array_equal(forward(w.at[land].set(value)), forward(w))
+    np.testing.assert_array_equal(run(fields[0].at[land].set(value), *fields[1:]), run(*fields))
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_the_tolerance_of_a_derivative_is_relative_to_its_right_side(a):
+    kw, _ = a_system(a, seed=32)
+    w = np.random.default_rng(33).standard_normal(SHAPE)
+    gradient = jax.jit(jax.grad(lambda r, scale: scale * jnp.sum(w * solve(**{**kw, "r": r}).x ** 2)))
+    expected = np.asarray(gradient(kw["r"], 1.0))
+    for scale in 1e-12, 1e12:
+        np.testing.assert_allclose(gradient(kw["r"], scale), scale * expected, rtol=0,
+                                   atol=1e-9 * scale * np.abs(expected).max())
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_vmap_of_a_gradient_over_r_and_cu(a):
+    kw, _ = a_system(a, seed=34)
+    rng = np.random.default_rng(35)
+    w = rng.standard_normal(SHAPE)
+    r = jnp.asarray(rng.standard_normal((3, *SHAPE)))
+    cu = kw["cu"] * jnp.asarray(1 + rng.uniform(size=(3, *kw["cu"].shape)))
+    one = jax.jit(jax.grad(lambda r, cu: jnp.sum(w * solve(**{**kw, "r": r, "cu": cu}).x ** 2), argnums=(0, 1)))
+    together = jax.jit(jax.vmap(one))(r, cu)
+    for k in range(3):
+        for got, alone in zip(together, one(r[k], cu[k])):
+            np.testing.assert_allclose(got[k], alone, rtol=0, atol=1e-9 * np.abs(alone).max())

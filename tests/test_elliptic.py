@@ -266,6 +266,19 @@ def test_an_r_that_is_not_finite_is_not_solved(a, value):
     assert not solution.residual <= 1e-10
 
 
+@pytest.mark.parametrize("value", [np.nan, np.inf, 1e200], ids=["nan", "inf", "overflow"])
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_the_x_of_an_r_that_is_not_finite_is_nan_at_sea(a, value):
+    _, kw, wet = system((9, 10), (True, False), 0.3, a, seed=13)
+    r = kw["r"].copy()
+    r.flat[np.flatnonzero(wet)[0]] = value
+    with np.errstate(all="ignore"):
+        x = solve(**{**kw, "r": r}, guess=np.ones(wet.shape)).x
+    assert np.all(np.isnan(x[wet])) and np.all(x[~wet] == 0.0)
+    r = np.where(wet, kw["r"], value)
+    np.testing.assert_array_equal(solve(**{**kw, "r": r}).x, solve(**kw).x)
+
+
 @pytest.mark.parametrize("name", ["guess", "cu", "cv"])
 @pytest.mark.parametrize("a", [1.0, 0.0])
 def test_a_nan_in_a_guess_or_a_coefficient_is_not_solved(a, name):
