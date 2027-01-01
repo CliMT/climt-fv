@@ -25,6 +25,7 @@ from climt_fv._xp import namespace
 _DAMPING = 0.8  # of Jacobi
 _SWEEPS = 2  # before and after the coarse level, the same number so that the preconditioner is symmetric
 _COARSEST_SWEEPS = 20
+_ROUND_OFF = 1e-14  # of |r|: no more than this left once the means are out counts as nothing
 
 
 class Solution(NamedTuple):
@@ -191,7 +192,7 @@ def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations
     return x, iterations
 
 
-def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations=100):
+def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations=200):
     """The x of a x − ∇·(c ∇x) = r, where ∇· is ``cgrid.divergence`` and ∇ ``cgrid.grad_to_faces``.
 
     ``r`` and ``guess`` stand at centres (ny, nx), ``cu`` and ``cv`` ≥ 0 on the faces as in ``cgrid``; what they hold
@@ -202,8 +203,12 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     ``basins`` is not used.
 
     Returns ``Solution(x, iterations, residual)``, x being 0 on land. ``residual`` is |r − A x| / |r| in the 2-norm,
-    after the means are out of r if ``a`` = 0, and 0 for r = 0. The iterations stop once it is ``tol`` or less, or
-    after ``max_iterations``; then nothing is raised, and the caller sees ``residual``."""
+    after the means are out of r if ``a`` = 0, and 0 for r = 0, also where no more than 1e-14 |r| is left without the
+    means, as for an r that is uniform in each basin; x is then 0. The iterations stop once ``residual`` is ``tol`` or
+    less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``.
+
+    To 1e-10 it takes about 10 to 25 iterations where the coasts are resolved, and where they are as rough as the grid
+    a number that grows with the grid, 60 or so at 256²."""
     _refuse_poles(m)
     xp = namespace(r, cu, cv, guess, *m)
     shape = np.shape(r)
@@ -237,7 +242,9 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     gv = cgrid.close_faces(xp.asarray(cv, dtype=float), -2, m) * m.len_v / m.dist_v
     levels = _hierarchy(_level(xp.where(wet, a * area, 0.0), gu[:, :nx], gv[:ny]))
 
-    r = project(xp.asarray(r, dtype=float))
+    at_sea = xp.where(wet, xp.asarray(r, dtype=float), 0.0)
+    r = project(at_sea)
+    r = xp.where(xp.sum(r * r) > _ROUND_OFF**2 * xp.sum(at_sea * at_sea), r, 0.0)
     norm = xp.sqrt(xp.sum(r * r))
     if norm == 0:
         return Solution(xp.zeros(shape), 0, 0.0)

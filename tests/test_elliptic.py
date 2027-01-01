@@ -131,26 +131,56 @@ def test_the_basins_of_a_mask():
     np.testing.assert_array_equal(labels, np.zeros((4, 6), int))
 
 
-def coasts(n, seed):
-    """A mask with 30 % land, in the shapes of noise that 5-point means have smoothed."""
+def coasts(n, seed, means):
+    """A mask with 30 % land, in the shapes of noise that 5-point means have smoothed, ``means`` of them."""
     field = np.random.default_rng(seed).standard_normal((n, n))
-    for _ in range(4):
+    for _ in range(means):
         field = (field + np.roll(field, 1, 0) + np.roll(field, -1, 0) + np.roll(field, 1, 1)
                  + np.roll(field, -1, 1)) / 5
     return field > np.quantile(field, 0.3)
 
 
-@pytest.mark.parametrize("a, most", [(1.0, 20), (0.0, 35)])
-def test_the_iterations_hardly_grow_with_the_grid(a, most):
+def iterations_by_size(a, means):
+    """The iterations on 32², 64², 128² and 256² cells in a channel, with a conductance 50 times a·area; ``means``
+    gives the number of 5-point means for a size."""
     counts = []
     for n in 32, 64, 128, 256:
-        m = cgrid.CGridMetrics.cartesian(1e4, 1e4, True, False, wet=coasts(n, seed=4))
+        m = cgrid.CGridMetrics.cartesian(1e4, 1e4, True, False, wet=coasts(n, seed=4, means=means(n)))
         cu, cv = (np.full(s, 50 * m.area) for s in face_shapes((n, n), (True, False)))
         r = np.random.default_rng(5).standard_normal((n, n))
         solution = solve(r, a, cu, cv, m, basins=basins((n, n), m) if a == 0 else None)
         assert solution.residual <= 1e-10
         counts.append(solution.iterations)
+    return counts
+
+
+@pytest.mark.parametrize("a, most", [(1.0, 20), (0.0, 35)])
+def test_the_iterations_hardly_grow_with_the_grid(a, most):
+    # the number of means grows as n², so that the coasts keep their shape as the grid is refined
+    counts = iterations_by_size(a, lambda n: round((n / 24) ** 2 / 0.4))
     assert max(counts) <= most, counts
+
+
+@pytest.mark.parametrize("a, most", [(1.0, 40), (0.0, 80)])
+def test_coasts_as_rough_as_the_grid_take_more(a, most):
+    """Coasts with the shapes of a few cells at every size cost more iterations, and more on a finer grid: the 2 × 2
+    blocks of the coarse levels join cells across narrow land, which the fine grid keeps apart."""
+    counts = iterations_by_size(a, lambda n: 4)
+    assert max(counts) <= most, counts
+
+
+@pytest.mark.parametrize("column", [None, 7], ids=["one basin", "two basins"])
+def test_a_uniform_r_under_a_lid_counts_as_zero(column):
+    wet = np.ones((12, 17), bool)
+    if column is not None:
+        wet[:, column] = False
+    m = cgrid.CGridMetrics.cartesian(DX, DY, False, False, wet=wet)
+    cu, cv = (np.full(s, 1e8) for s in face_shapes(wet.shape, (False, False)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        solution = solve(np.where(wet, 0.1, 1e9), 0.0, cu, cv, m, basins=basins(wet.shape, m),
+                         guess=np.ones(wet.shape))
+    assert np.all(solution.x == 0.0) and solution.iterations == 0 and solution.residual == 0.0
 
 
 def test_cases_without_anything_to_solve():
