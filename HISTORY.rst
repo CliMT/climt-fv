@@ -11,7 +11,9 @@ Unreleased
   free surface and the rigid lid of an ocean need, by conjugate gradients with a
   multigrid V-cycle. It returns a ``Solution`` with the iterations and the
   residual. With a = 0 it takes the labels that ``basins`` makes, one for every
-  set of wet cells that open faces connect. NumPy only so far.
+  set of wet cells that open faces connect. One source for NumPy and JAX: under
+  JAX it works with ``jit`` and ``vmap`` and has gradients with respect to r and
+  c, each the cost of one more solve.
 * **Added** — coasts on a Cartesian grid. ``CartesianGrid(shape, spacing,
   periodic, wet=mask)`` and ``cgrid.CGridMetrics.cartesian(dx, dy, periodic_x,
   periodic_y, wet=mask)`` take a mask that is True where a cell is wet. Faces

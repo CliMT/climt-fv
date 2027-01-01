@@ -13,7 +13,10 @@ many faces as cells. A coarse cell is a 2 × 2 block, the last one smaller on an
 sum of theirs, and the conductance between two blocks is the sum over the faces between them, divided by 2. Land has
 neither, so coasts need nothing of their own.
 
-The functions of one level work with ``xp`` and fixed shapes; only ``_conjugate_gradients`` loops over iterations."""
+The functions of one level work with ``xp`` and fixed shapes. The loops are over the sweeps of ``_smooth`` and over the
+iterations of ``_conjugate_gradients``, and are ``lax`` loops under JAX. There the iterations are inside
+``lax.custom_linear_solve``, so that the gradients are not taken through them: a tangent or cotangent of x costs one
+more solve with the same matrix."""
 
 from typing import Any, NamedTuple
 
@@ -29,7 +32,9 @@ _ROUND_OFF = 1e-14  # of |r|: no more than this left once the means are out coun
 
 
 class Solution(NamedTuple):
-    """What ``solve`` returns: x, the iterations taken, and |r − A x| / |r|."""
+    """What ``solve`` returns: x, the iterations taken, and |r − A x| / |r|.
+
+    Under JAX ``iterations`` and ``residual`` are arrays of no dimension, without gradients."""
 
     x: Any
     iterations: int
@@ -102,7 +107,8 @@ def _without_means(x, labels, count, wet):
     xp = namespace(x)
     bins = (labels + 1).ravel()  # land is bin 0
     cells = np.maximum(np.bincount(bins, minlength=count + 1), 1)
-    mean = xp.bincount(bins, weights=x.ravel(), minlength=count + 1) / cells
+    length = {"minlength": count + 1} if xp is np else {"length": count + 1}  # jit needs the length
+    mean = xp.bincount(bins, weights=x.ravel(), **length) / cells
     return xp.where(wet, x - mean[labels + 1], 0.0)
 
 
@@ -148,9 +154,18 @@ def _hierarchy(fine):
 
 
 def _smooth(level, x, b, sweeps):
-    for _ in range(sweeps):
-        x = x + _DAMPING * level.inverse * (b - _operator(level, x))
-    return x
+    def sweep(_, x):
+        return x + _DAMPING * level.inverse * (b - _operator(level, x))
+
+    if namespace(x, b, level.d) is np:
+        for k in range(sweeps):
+            x = sweep(k, x)
+        return x
+    # A loop, not the sweeps in a row: XLA on the CPU computes a chain of stencils anew where it reads it, and the
+    # cost grows much faster than the number of sweeps
+    from jax import lax
+
+    return lax.fori_loop(0, sweeps, sweep, x)
 
 
 def _v_cycle(levels, b):
@@ -179,9 +194,13 @@ def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations
     xp = namespace(b, x)
     residual = b - operator(x)
     z = precondition(residual)
-    direction, rz = z, xp.sum(residual * z)
-    iterations = 0
-    while iterations < max_iterations and size(residual) > tol and rz > 0:
+
+    def proceed(state):
+        _, residual, _, rz, iterations = state
+        return (iterations < max_iterations) & (size(residual) > tol) & (rz > 0)
+
+    def advance(state):
+        x, residual, direction, rz, iterations = state
         q = operator(direction)
         curvature = xp.sum(direction * q)
         positive = curvature > 0
@@ -191,8 +210,17 @@ def _conjugate_gradients(operator, precondition, size, b, x, tol, max_iterations
         z = precondition(residual)
         rz, previous = xp.where(positive, xp.sum(residual * z), 0.0), rz  # 0 ends the loop
         direction = z + (rz / previous) * direction
-        iterations += 1
-    return x, iterations
+        return x, residual, direction, rz, iterations + 1
+
+    state = x, residual, z, xp.sum(residual * z), 0
+    if xp is np:
+        while proceed(state):
+            state = advance(state)
+    else:
+        from jax import lax
+
+        state = lax.while_loop(proceed, advance, state)
+    return state[0], state[-1]
 
 
 def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations=200):
@@ -211,6 +239,11 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     means, as for an r that is uniform in each basin; x is then 0. The iterations stop once ``residual`` is ``tol`` or
     less, or after ``max_iterations``; then nothing is raised, and the caller sees ``residual``. With conductances of
     1e6 times a·area and more, round-off can leave it above ``tol``.
+
+    With a JAX array among ``r``, ``cu``, ``cv`` and ``guess`` it works under ``jit`` and ``vmap`` and has gradients
+    with respect to ``r``, ``cu`` and ``cv``, forward and reverse, none with respect to ``guess``. Each is one more
+    solve to the same ``tol``, from 0, whose iterations and residual are not returned. ``a`` and ``basins`` are not
+    traced. The gradients are those of the x above, with the mean 0 in each basin if ``a`` = 0.
 
     To 1e-10 it takes about 10 to 25 iterations where the coasts are resolved, and where they are as rough as the grid
     a number that grows with the grid, 60 or so at 256²."""
@@ -236,6 +269,14 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
         labels = np.asarray(basins)
         count = int(labels.max()) + 1
 
+    if xp is np:
+        def stop_gradient(field):
+            return field
+    else:
+        from jax import lax
+
+        stop_gradient = lax.stop_gradient
+
     def project(field):
         """The part of ``field`` that the system determines: 0 on land, and with a = 0 no mean in any basin."""
         if a == 0:
@@ -247,24 +288,47 @@ def solve(r, a, cu, cv, m, *, basins=None, guess=None, tol=1e-10, max_iterations
     gv = cgrid.close_faces(xp.asarray(cv, dtype=float), -2, m) * m.len_v / m.dist_v
     levels = _hierarchy(_level(xp.where(wet, a * area, 0.0), gu[:, :nx], gv[:ny]))
 
-    at_sea = xp.where(wet, xp.asarray(r, dtype=float), 0.0)
-    r = project(at_sea)
-    # True only for finite numbers: an r that is not finite stays, and its residual is not one that passes tol
-    r = xp.where(xp.sum(r * r) < _ROUND_OFF**2 * xp.sum(at_sea * at_sea), 0.0, r)
-    norm = xp.sqrt(xp.sum(r * r))
-    if norm == 0:
-        return Solution(xp.zeros(shape), 0, 0.0)
+    def without_round_off(field, at_sea):
+        """``field``, the projection of ``at_sea``, or 0 if no more than round-off of it is left."""
+        # True only for finite numbers: a field that is not finite stays, and its residual is not one that passes tol
+        nothing = xp.sum(field * field) < _ROUND_OFF**2 * xp.sum(at_sea * at_sea)
+        # Subtracted, so that the derivative is the same for an r of which nothing is left
+        return field - stop_gradient(xp.where(nothing, field, 0.0))
 
-    def size(residual):
-        """|r − A x| / |r| from the residual of the system times the area."""
-        return xp.sqrt(xp.sum((residual / area) ** 2)) / norm
+    def norm_of(field):
+        return xp.sqrt(xp.sum(field * field))
+
+    def size(residual, norm):
+        """|r − A x| / |r| from the residual of the system times the area; ``norm`` is |r|, and 0 / 0 counts as 0."""
+        return xp.sqrt(xp.sum((residual / area) ** 2)) / xp.where(norm == 0, 1.0, norm)
 
     def operator(x):
         return _operator(levels[0], x)
 
+    def iterate(operator, b, x, norm):
+        """x and the iterations for ``operator``(x) = b from ``x``; ``norm`` is |b / area|, and if that is 0 so is x."""
+        x = xp.where(norm == 0, 0.0, x)
+        x, iterations = _conjugate_gradients(operator, lambda residual: project(_v_cycle(levels, residual)),
+                                             lambda residual: size(residual, norm), b, x, tol, max_iterations)
+        return project(x), iterations
+
+    at_sea = xp.where(wet, xp.asarray(r, dtype=float), 0.0)
+    r = without_round_off(project(at_sea), at_sea)
+    norm = norm_of(stop_gradient(r))
     b = area * r
-    x = xp.zeros(shape) if guess is None else project(xp.asarray(guess, dtype=float))
-    x, iterations = _conjugate_gradients(operator, lambda residual: project(_v_cycle(levels, residual)), size, b, x,
-                                         tol, max_iterations)
-    x = project(x)
-    return Solution(x, iterations, float(size(b - operator(x))))
+    start = None if guess is None else stop_gradient(project(xp.asarray(guess, dtype=float)))
+
+    if xp is np:
+        x, iterations = iterate(operator, b, xp.zeros(shape) if start is None else start, norm)
+    else:
+        def linear_solve(matvec, rhs):
+            # Solves for x, and for its tangents and cotangents, whose right sides have other sizes and may have
+            # means, which go out. Only b itself starts from the guess.
+            at_sea = xp.where(wet, rhs, 0.0)
+            projected = without_round_off(project(at_sea), at_sea)
+            x = xp.zeros(shape) if start is None else xp.where(xp.all(rhs == b), start, 0.0)
+            return iterate(matvec, projected, x, norm_of(projected / area))
+
+        x, iterations = lax.custom_linear_solve(operator, b, linear_solve, symmetric=True, has_aux=True)
+    residual = xp.where(norm == 0, 0.0, size(stop_gradient(b - operator(x)), norm))
+    return Solution(x, iterations, float(residual) if xp is np else residual)

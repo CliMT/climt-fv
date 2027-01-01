@@ -1,0 +1,140 @@
+"""``climt_fv.elliptic`` under JAX: the numbers of NumPy, jit, vmap and gradients."""
+
+import numpy as np
+import pytest
+
+jax = pytest.importorskip("jax")
+pytestmark = pytest.mark.jax
+jax.config.update("jax_enable_x64", True)
+
+import jax.numpy as jnp  # noqa: E402
+
+from climt_fv.elliptic import solve  # noqa: E402
+from tests.test_elliptic import TOPOLOGIES, system  # noqa: E402
+
+SHAPE = (9, 10)  # of all tests but the parity test: JAX compiles anew for every shape
+
+
+def as_jax(kw):
+    return {**kw, **{name: jnp.asarray(kw[name]) for name in ("r", "cu", "cv")}}
+
+
+def a_system(a, seed):
+    _, kw, wet = system(SHAPE, (True, False), 0.3, a, seed)
+    return as_jax(kw), wet
+
+
+@pytest.mark.parametrize("shape", [(16, 16), (13, 18), (7, 1), (1, 9)])
+@pytest.mark.parametrize("periodic", TOPOLOGIES)
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_it_agrees_with_numpy(shape, periodic, a):
+    _, kw, wet = system(shape, periodic, 0.3, a, seed=1)
+    expected = solve(**kw)
+    got = solve(**as_jax(kw))
+    assert isinstance(got.x, jax.Array) and got.x.dtype == jnp.float64
+    np.testing.assert_allclose(got.x, expected.x, rtol=0, atol=1e-9 * np.abs(expected.x).max())
+    assert abs(int(got.iterations) - expected.iterations) <= 1
+    assert got.residual <= 1e-10
+    assert np.all(np.asarray(got.x)[~wet] == 0.0)
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_the_gradient_matches_finite_differences(a):
+    kw, _ = a_system(a, seed=20)
+    rng = np.random.default_rng(21)
+    w = rng.standard_normal(SHAPE)
+    fields = kw["r"], kw["cu"], kw["cv"]
+
+    @jax.jit
+    def loss(r, cu, cv):
+        return jnp.sum(w * solve(**{**kw, "r": r, "cu": cu, "cv": cv}, tol=1e-13).x ** 2)
+
+    gradients = jax.jit(jax.grad(loss, argnums=(0, 1, 2)))(*fields)
+    for k, (scale, h) in enumerate([(1.0, 1e-3), (1e8, 1e-5), (1e8, 1e-5)]):
+        direction = scale * rng.uniform(-1, 1, fields[k].shape)
+        plus, minus = (loss(*(f + sign * h * direction if i == k else f for i, f in enumerate(fields)))
+                       for sign in (1, -1))
+        difference = float(plus - minus) / (2 * h)
+        assert float(jnp.sum(gradients[k] * direction)) == pytest.approx(difference, rel=1e-5)
+        tangents = tuple(jnp.asarray(direction) if i == k else jnp.zeros_like(f) for i, f in enumerate(fields))
+        assert float(jax.jvp(loss, fields, tangents)[1]) == pytest.approx(difference, rel=1e-5)
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_gradients_are_finite_where_nothing_flows(a):
+    kw, wet = a_system(a, seed=22)
+    rng = np.random.default_rng(23)
+    w = rng.standard_normal(SHAPE)
+    cu, cv = (jnp.where(rng.uniform(size=kw[name].shape) < 0.3, 0.0, kw[name]) for name in ("cu", "cv"))
+    fields = jnp.zeros(SHAPE), cu, cv
+
+    def run(r, cu, cv):
+        return solve(**{**kw, "r": r, "cu": cu, "cv": cv})
+
+    def losses(*f):
+        x = run(*f).x
+        return jnp.stack([jnp.sum(w * x ** 2), jnp.sum(w * x)])  # the cotangent of the first is 0 where x is
+
+    reverse = jax.jit(jax.jacrev(losses, argnums=(0, 1, 2)))(*fields)
+    assert all(np.all(np.isfinite(g)) for g in reverse)
+    assert np.any(np.asarray(reverse[0][1]) != 0.0)
+    forward = jax.jit(lambda *f: jax.jvp(losses, f, tuple(jnp.ones_like(g) for g in f))[1])(*fields)
+    assert np.all(np.isfinite(forward))
+    solution = jax.jit(run)(*fields)
+    assert np.all(solution.x == 0.0) and solution.iterations == 0 and solution.residual == 0.0
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_it_runs_under_jit_and_vmap(a):
+    kw, _ = a_system(a, seed=24)
+    r = jnp.asarray(np.random.default_rng(25).standard_normal((4, *SHAPE)))
+    one = jax.jit(lambda r: solve(**{**kw, "r": r}))
+    together = jax.jit(jax.vmap(one))(r)
+    for k in range(4):
+        alone = one(r[k])
+        np.testing.assert_allclose(together.x[k], alone.x, rtol=0, atol=1e-9 * np.abs(alone.x).max())
+        assert together.iterations[k] == alone.iterations and together.residual[k] <= 1e-10
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_a_guess_is_a_start_without_a_gradient(a):
+    kw, _ = a_system(a, seed=26)
+    w = np.random.default_rng(27).standard_normal(SHAPE)
+    run = jax.jit(lambda guess: solve(**kw, guess=guess))
+    first = solve(**kw)
+    again = run(first.x)
+    assert first.iterations > 0 and again.iterations == 0
+    np.testing.assert_allclose(again.x, first.x, rtol=0, atol=1e-9 * np.abs(first.x).max())
+
+    def loss(r, guess):
+        return jnp.sum(w * solve(**{**kw, "r": r}, guess=guess).x)
+
+    with_r, with_guess = jax.jit(jax.grad(loss, argnums=(0, 1)))(kw["r"], first.x)
+    without = jax.jit(jax.grad(lambda r: loss(r, None)))(kw["r"])
+    assert np.all(with_guess == 0.0)
+    np.testing.assert_allclose(with_r, without, rtol=0, atol=1e-8 * np.abs(without).max())
+
+
+def test_an_r_uniform_under_a_lid_has_the_gradient_of_any_other():
+    kw, wet = a_system(0.0, seed=28)
+    w = np.random.default_rng(29).standard_normal(SHAPE)
+
+    def gradient(r, w):
+        return jax.grad(lambda r: jnp.sum(w * solve(**{**kw, "r": r}).x))(r)
+
+    gradient = jax.jit(gradient)
+    uniform = jnp.full(SHAPE, 0.1)
+    assert np.all(solve(**{**kw, "r": uniform}).x == 0.0)
+    expected = gradient(kw["r"], w)
+    np.testing.assert_allclose(gradient(uniform, w), expected, rtol=0, atol=1e-8 * np.abs(expected).max())
+    # a loss that is uniform in each basin does not depend on r, and the round-off of its right side is not solved
+    flat = gradient(kw["r"], jnp.ones(SHAPE))
+    assert np.abs(flat).max() <= 1e-10 * np.abs(expected).max()
+
+
+@pytest.mark.parametrize("a", [1.0, 0.0])
+def test_an_r_that_is_not_finite_is_not_solved(a):
+    kw, wet = a_system(a, seed=13)
+    run = jax.jit(lambda r: solve(**{**kw, "r": r}))
+    for value in np.nan, np.inf, 1e200:  # the last overflows in the norm
+        assert not run(kw["r"].at[tuple(np.argwhere(wet)[0])].set(value)).residual <= 1e-10, value
