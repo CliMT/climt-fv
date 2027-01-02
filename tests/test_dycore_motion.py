@@ -18,7 +18,8 @@ from tests.dycore_helpers import resting_state, rotated, rotated_faces, rough_st
 PLANET = Planet.earth()
 SHAPES = (((5, 6, 7), "squares"), ((5, 6, 7), "hexagons"), ((5, 1, 7), "squares"))
 PAIR = ("colella_sekora", "monotone")       # for entropy and for water
-SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"), ("upwind3", PAIR))
+SCHEMES = (("centred2", None), ("upwind3", None), ("weno5z", None), ("upwind3", "monotone"), ("upwind3", PAIR),
+           ("stable2", None))
 CONFIGS = [DycoreConfig(shape, 2e3, lattice, hydrostatic, scheme, scheme, limiter)
            for shape, lattice in SHAPES for hydrostatic in (False, True) for scheme, limiter in SCHEMES]
 

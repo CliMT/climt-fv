@@ -234,7 +234,7 @@ def test_a_limiter_for_what_cannot_fall_below_0_is_refused():
 
 def test_h_and_dt_go_together():
     m, f = basin("closed")
-    with pytest.raises(ValueError, match="both h and dt"):
+    with pytest.raises(ValueError, match="dt needs h, and h needs dt or thin"):
         momentum_tendency(f["u"], f["v"], f["U"], f["V"], m, dt=1.0)
 
 
@@ -315,5 +315,5 @@ def test_thin_needs_h():
     for given in ({"thin": 1.0}, {"thin": 1.0, "dt": 1.0}):
         with pytest.raises(ValueError, match="thin needs h"):
             momentum_tendency(*args, **given)
-    with pytest.raises(ValueError, match="both h and dt"):
+    with pytest.raises(ValueError, match="dt needs h, and h needs dt or thin"):
         momentum_tendency(*args, h=f["h"])

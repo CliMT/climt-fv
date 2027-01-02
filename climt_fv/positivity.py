@@ -43,16 +43,22 @@ def _outflow_axis(xp, F, axis, periodic):
     return xp.moveaxis(out, -1, axis)
 
 
+def _share_met(xp, held, demand):
+    """min(1, held/demand), the share of ``demand`` that ``held`` (>= 0, same units) meets; 1 where demand <= 0.
+
+    0 where ``held`` is short of a demand below 1e-150."""
+    short = demand > held
+    # The derivative of held/demand squares the demand, which underflows below about 1e-154: none is met then.
+    divides = short & (demand > _LEAST_OUTFLOW)
+    return xp.where(divides, held / xp.where(divides, demand, 1.0), xp.where(short, 0.0, 1.0))
+
+
 def _cell_shares(xp, tracer_mass, fluxes, dt, axes, periodic, sink=None):
     """r of ``renormalise_outflow`` in each cell."""
     outflow = 0.0 if sink is None else dt * sink
     for F, axis, per in zip(fluxes, axes, periodic):
         outflow = outflow + dt * _outflow_axis(xp, F, axis, per)
-    held = xp.maximum(tracer_mass, 0.0)
-    short = outflow > held
-    # The derivative of held/outflow squares the outflow, which underflows below about 1e-154: nothing leaves then.
-    divides = short & (outflow > _LEAST_OUTFLOW)
-    return xp.where(divides, held / xp.where(divides, outflow, 1.0), xp.where(short, 0.0, 1.0))
+    return _share_met(xp, xp.maximum(tracer_mass, 0.0), outflow)
 
 
 def outflow_shares(tracer_mass, fluxes, dt, *, axes, periodic):

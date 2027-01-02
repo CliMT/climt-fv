@@ -165,8 +165,9 @@ def wave_error(n, scheme="upwind3", limiter=None):
 
 
 def test_a_wave_comes_back_at_the_order_of_its_scheme():
-    """Third order for "upwind3", first for "upwind1", so the option is used and nothing else mixes the tracer."""
-    for scheme, order in (("upwind3", 3), ("upwind1", 1)):
+    """Third order for "upwind3", second for "stable2", first for "upwind1", so the option is used and nothing else
+    mixes the tracer."""
+    for scheme, order in (("upwind3", 3), ("stable2", 2), ("upwind1", 1)):
         coarse, fine = wave_error(32, scheme), wave_error(64, scheme)
         assert np.log2(coarse / fine) == pytest.approx(order, abs=.25)
     assert wave_error(64) < 2e-3
