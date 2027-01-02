@@ -1,11 +1,13 @@
 """The run loop keeps out the part of XLA that turns some loops into wrong numbers on a CPU (``climt_fv.driver``)."""
 
 import functools
+import warnings
 
 import numpy as np
 import pytest
 
 jax = pytest.importorskip("jax")
+jaxlib = pytest.importorskip("jaxlib")
 pytestmark = pytest.mark.jax
 jax.config.update("jax_enable_x64", True)
 
@@ -151,9 +153,24 @@ def test_a_loop_that_xla_gets_wrong():
     with jax.disable_jit():
         right = final()
     p = PARAMETERS[0]
-    assert_tree_allclose(final(), right, rtol=1e-12)
-    assert_tree_allclose(jax.jvp(final, (p,), (1.0,))[0], right, rtol=1e-12)
-    assert_tree_allclose(tuple(x[1] for x in jax.vmap(final)(jnp.array([2 * p, p]))), right, rtol=1e-12)
+    try:
+        assert_tree_allclose(final(), right, rtol=1e-12)
+        assert_tree_allclose(jax.jvp(final, (p,), (1.0,))[0], right, rtol=1e-12)
+        assert_tree_allclose(tuple(x[1] for x in jax.vmap(final)(jnp.array([2 * p, p]))), right, rtol=1e-12)
+    except AssertionError:
+        _, protected, default = driver._jitted_chunks()
+        if protected is default:
+            pytest.xfail("this jaxlib gets the loop wrong and has no option against it")
+        raise
+
+
+def test_the_option_is_known_where_it_exists():
+    """A misspelt name would pass for a jaxlib without the option, and the test above would only xfail."""
+    version = tuple(int(x) for x in jaxlib.__version__.split(".")[:3])
+    if not (0, 10, 1) <= version <= (0, 11, 0):
+        pytest.skip("not known to have the option")
+    _, protected, default = driver._jitted_chunks()
+    assert protected is not default
 
 
 # Every way to call ``run``, on any jaxlib as if it knew the option and as if it did not (from 0.11.1 on it does not).
@@ -189,6 +206,27 @@ def option(request, monkeypatch):
     monkeypatch.setattr(driver, "_WITHOUT_FUSION_EMITTERS", {request.param: False})
     monkeypatch.setattr(driver, "_jitted_chunks", functools.lru_cache(driver._jitted_chunks.__wrapped__))
     return request.param
+
+
+@pytest.mark.parametrize("message, warned", [("INTERNAL: something else", True),
+                                             ("No such compile option: 'x'", False)])
+def test_a_warning_if_the_compiler_cannot_be_asked(message, warned, monkeypatch):
+    jit = jax.jit
+
+    def failing_jit(function, **kwargs):
+        if "compiler_options" in kwargs:
+            raise RuntimeError(message)
+        return jit(function, **kwargs)
+
+    monkeypatch.setattr(jax, "jit", failing_jit)
+    monkeypatch.setattr(driver, "_jitted_chunks", functools.lru_cache(driver._jitted_chunks.__wrapped__))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = total(jnp.asarray(K))
+    ours = [str(w.message) for w in caught if w.category is RuntimeWarning]
+    assert len(ours) == warned
+    assert all("without" in w and message in w for w in ours)
+    np.testing.assert_allclose(result, END, rtol=1e-12)
 
 
 @pytest.fixture

@@ -36,6 +36,7 @@ covered.
 """
 
 import functools
+import warnings
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -198,7 +199,10 @@ def _jitted_chunks():
     default = jit()
     try:    # compiled, not called: this asks the jaxlib also inside a transformation and under jax.disable_jit
         jax.jit(lambda: 0, compiler_options=_WITHOUT_FUSION_EMITTERS).lower().compile()
-    except RuntimeError:
+    except RuntimeError as error:
+        if "No such compile option" not in str(error):      # not just a jaxlib without the option
+            warnings.warn("the run loop runs without protection against wrong numbers from XLA, as the compiler could "
+                          f"not be asked for the option: {error}", RuntimeWarning)
         return lambda inputs: 0, default, default
     # The probe returns a constant: an input may be NaN, which jax_debug_nans would report.
     return (jax.jit(lambda inputs: 0, compiler_options=_WITHOUT_FUSION_EMITTERS),
