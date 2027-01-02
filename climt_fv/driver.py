@@ -15,9 +15,30 @@ is a hashable tuple (configuration, forcing functions) that is compiled in. ``st
 arguments, compared by identity: a lambda or closure made anew for each run would compile anew for each run.
 
 Pytrees here are tuples, lists, dicts and NamedTuples of arrays.
+
+**Wrong numbers from the compiler.** jaxlib 0.10.1 and 0.11.0 (probably 0.10.2 too, not tested) compile some loops for
+the CPU (seen on arm64) into programs that give wrong numbers, without an error: with 0.10.1, 2 of 84 set-ups of an
+ocean model, one of them by 0.5 m in the thickness of a layer after 20 steps. None was seen to be wrong without XLA's
+"fusion emitters", so ``run`` compiles its loop without them (``xla_cpu_use_fusion_emitters``) where JAX lets it: in a
+plain call and under ``jax.vmap`` and ``jax.jvp``. JAX 0.10 refuses such an option for a part of a larger program. So
+``run`` is compiled as JAX does by default, and is **not protected**, under ``jax.grad`` and ``jax.value_and_grad``,
+under ``jax.jit`` or ``jax.checkpoint`` of a function that calls it, and where ``step`` captures a value that is being
+differentiated. An environment variable protects those too, and all other JAX code of the process, if it is set before
+JAX compiles anything::
+
+    XLA_FLAGS=--xla_cpu_use_fusion_emitters=false
+
+The outermost ``jax.jit`` of your own takes ``compiler_options={"xla_cpu_use_fusion_emitters": False}`` instead.
+
+**Up to jaxlib 0.11.0 only.** From 0.11.1 on XLA does not have this option: ``run`` compiles as JAX does by default, the
+variable stops Python, and the ``jax.jit`` above raises. Upgrading to jaxlib 0.12.2 or later is the simplest cure: with
+0.12.2 none was seen to be wrong, which does not show that the error is fixed in XLA. A loop that 0.10.1 and 0.11.0 get
+wrong is right with 0.5.3, 0.9.2 and 0.12.2; 0.10.2 and 0.11.1 to 0.12.1 were not tested. Another error of XLA on the
+CPU, openxla/xla#49176, is not covered.
 """
 
 import functools
+import warnings
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -89,6 +110,9 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
     after steps save_every, 2·save_every, … ≤ nsteps, each passed through ``snapshot(state) -> pytree`` on the host
     (default: the whole state) and stacked.
 
+    With some jaxlibs the loop compiled for a CPU can give wrong numbers under ``jax.grad`` and ``jax.jit``: see "Wrong
+    numbers from the compiler" in the module docstring.
+
     ``guard`` is called at step 0 and at every stop point (``stop_points``), so a failure is reported at most
     ``check_every`` steps late, and one that recovers between two checks goes unseen. After a chunk it is skipped if
     every health value is a tracer; at step 0 it always runs. With jax 0.10: under ``jax.grad`` a boolean health value
@@ -126,11 +150,27 @@ def run(step, state, dt, nsteps, *, health, guard, traced=(), static=(), save_ev
     return RunResult(state, snapshots, flux, nsteps * dt)
 
 
-@functools.lru_cache(maxsize=None)
-def _jax_chunk():
-    """The jitted chunk function (built on first use; jax imported here).
+_WITHOUT_FUSION_EMITTERS = {"xla_cpu_use_fusion_emitters": False}      # the module docstring says why
 
-    A ``lax.scan`` of ``length`` steps of which the first ``n_active`` (at
+
+def _jax_chunk(*inputs):
+    """The jitted chunk for ``inputs``: compiled without fusion emitters if JAX takes that option for a function of
+    them, here and now, else as JAX does by default."""
+    probe, protected, default = _jitted_chunks()
+    try:
+        probe(inputs)
+    except ValueError:      # they are traced for a larger program
+        return default
+    return protected
+
+
+@functools.lru_cache(maxsize=None)
+def _jitted_chunks():
+    """A probe that computes nothing and the chunk, both jitted without fusion emitters, and the chunk jitted as JAX
+    does by default, which stands for all where the jaxlib does not know the option (built on first use; jax imported
+    here).
+
+    The chunk is a ``lax.scan`` of ``length`` steps of which the first ``n_active`` (at
     least 1) are kept: later iterations still compute a step, at the time of
     the last one kept, but ``jnp.where`` discards it. Masking with ``where`` rather than ``lax.cond`` keeps the loop
     as fast as an unmasked scan (``cond`` made the linear shallow-water model
@@ -156,7 +196,19 @@ def _jax_chunk():
         (state, flux), _ = jax.lax.scan(body, (state, flux), steps)
         return state, flux, health(jnp, state, *((traced, static) if health_takes_inputs else ()))
 
-    return jax.jit(chunk, static_argnames=("step", "health", "static", "length", "health_takes_inputs"))
+    jit = functools.partial(jax.jit, chunk, static_argnames=("step", "health", "static", "length",
+                                                             "health_takes_inputs"))
+    default = jit()
+    try:    # compiled, not called: this asks the jaxlib also inside a transformation and under jax.disable_jit
+        jax.jit(lambda: 0, compiler_options=_WITHOUT_FUSION_EMITTERS).lower().compile()
+    except RuntimeError as error:
+        if "No such compile option" not in str(error):      # not just a jaxlib without the option
+            warnings.warn("the run loop runs without protection against wrong numbers from XLA, as the compiler could "
+                          f"not be asked for the option: {error}", RuntimeWarning)
+        return lambda inputs: 0, default, default
+    # The probe returns a constant: an input may be NaN, which jax_debug_nans would report.
+    return (jax.jit(lambda inputs: 0, compiler_options=_WITHOUT_FUSION_EMITTERS),
+            jit(compiler_options=_WITHOUT_FUSION_EMITTERS), default)
 
 
 def _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save_every, snapshot,
@@ -164,19 +216,27 @@ def _run_jax(step, state, dt, nsteps, stops, health, guard, traced, static, save
     import jax
     import jax.numpy as jnp
 
-    chunk = _jax_chunk()
     # One compiled chunk length for the whole run: the longest gap between
     # stops (<= check_every). With save_every dividing check_every or the
     # reverse, every chunk is full except possibly the last.
     gaps = [b - a for a, b in zip([0] + stops[:-1], stops)]
     length = max(gaps, default=1)
     state, dt_j, traced = tree_map(lambda x: jnp.asarray(x, dtype=jnp.float64), (state, dt, traced))
+    chunk = _jax_chunk(state, dt_j, traced)
     snaps, flux, n = [], None, 0
     for stop in stops:
-        state, flux, healthy = chunk(
-            state, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64), dt_j, traced,
-            step=step, health=health, static=static, length=length,
-            health_takes_inputs=health_takes_inputs)
+        args = state, jnp.asarray(n, dtype=jnp.int64), jnp.asarray(stop - n, dtype=jnp.int64), dt_j, traced
+        kwargs = dict(step=step, health=health, static=static, length=length, health_takes_inputs=health_takes_inputs)
+        try:
+            result = chunk(*args, **kwargs)
+        except ValueError:
+            # The step's own, which comes again below, or JAX's: what the step captures is traced. If that is being
+            # differentiated, JAX has run the chunk before it refuses, so the first chunk runs twice.
+            result = None
+        if result is None:
+            chunk = _jitted_chunks()[-1]
+            result = chunk(*args, **kwargs)
+        state, flux, healthy = result
         n = stop
         # Not any(): under jax.grad a float health value is a tracer, but the guard must still run.
         if not all(isinstance(x, jax.core.Tracer) for x in healthy):
