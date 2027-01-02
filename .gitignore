@@ -8,3 +8,4 @@ dist/
 debug_data/
 validation/results/*.lock
 validation/results/*-dirty.json
+.worktrees/

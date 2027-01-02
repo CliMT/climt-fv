@@ -100,6 +100,15 @@ A refactor does not move results. Before the first edit, save the outputs of the
 field's maximum (1e-10 when kernels are reordered). Never regenerate a fixture to make a refactor pass. Keep no
 test-only twin of the old code.
 
+## Checkouts, studies and climt
+
+The rules across the repositories are in [climt-research's AGENTS.md](https://github.com/CliMT/climt-research/blob/main/AGENTS.md) (private). The ones that matter here:
+
+- A checkout lives as long as its pull request, in `.worktrees/` inside this repository. Whoever merges removes the checkout and the branch in the same step. The main folder stays on `main`.
+- `git worktree remove` deletes ignored files such as `debug_data/` without a word. Look at `git status --porcelain --ignored` first, and never use `--force`.
+- New studies, with their runs and findings, go to climt-research. The test and the number that guards the result stay here.
+- What climt takes from here goes to climt's branch `post-v1`, not to its `develop`, until Joy merges the two (climt v1 was released on 30 December 2026).
+
 ## Working rules
 
 - Experiment scripts go in `scripts/experiments/`, their figures in `debug_data/`.
