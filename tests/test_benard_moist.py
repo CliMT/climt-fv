@@ -22,7 +22,7 @@ from climt_fv.benard import (
 )
 from tests.benard_helpers import on_jax, random_state
 
-SCHEMES = ("centred2", "centred4", "upwind1", "upwind3", "upwind5", "weno5z")
+SCHEMES = ("centred2", "centred4", "upwind1", "upwind3", "upwind5", "weno5z", "stable2")
 SHAPE = (8, 6, 10)
 RAINY = BoussinesqParams(ra=1e4, b_lower=0., b_upper=.2, q_lower=1., q_upper=np.exp(-3.), gamma=.38, alpha=3., beta=1.2,
                          tau=.05, exchange=.02)

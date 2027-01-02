@@ -16,7 +16,7 @@ from climt_fv.dycore.config import (
 )
 from tests.dycore_helpers import rotated, rotated_faces
 
-SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z")
+SCHEMES = ("centred2", "upwind3", "upwind5", "weno5z", "stable2")
 LIMITERS = (None, "monotone", "colella_sekora")
 
 

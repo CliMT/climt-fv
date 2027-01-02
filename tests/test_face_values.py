@@ -7,7 +7,7 @@ from climt_fv import CartesianGrid, face_value, mol_tendency
 from climt_fv.flux import upwind_flux, upwind_value
 from tests.benard_helpers import on_jax
 
-SCHEMES = ("centred2", "centred4", "upwind1", "upwind3", "upwind5", "weno5z")
+SCHEMES = ("centred2", "centred4", "upwind1", "upwind3", "upwind5", "weno5z", "stable2")
 GRID = CartesianGrid((8, 6, 10), (.1, .2, .3), (False, True, True))
 
 

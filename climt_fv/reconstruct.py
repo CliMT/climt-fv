@@ -33,7 +33,7 @@ _CENTRED = {
 # WENO5 (spec §5.3): the "coefficient table" of a WENO scheme is its kind.
 _WENO5 = {"weno5js": "js", "weno5z": "z"}
 
-SCHEMES = tuple(_UPWIND_R) + tuple(_CENTRED) + tuple(_WENO5)
+SCHEMES = tuple(_UPWIND_R) + tuple(_CENTRED) + tuple(_WENO5) + ("stable2",)
 
 
 def _combine(q, coeffs, start, count):
@@ -169,6 +169,46 @@ def _centred_reduced(xp, qm, scheme, n, open_cells):
     return _select_where(xp, candL, hL), _select_where(xp, candR, hR)
 
 
+def stable_jump(jump, is_open, *, axis):
+    """A fifth-order jump on the faces along ``axis``, with the sign of the plain one and no larger.
+
+    ``jump`` holds the plain differences x of the cells on either side of each face, in the units of the field.
+    ``is_open`` is True on the faces that are open, and broadcasts to ``jump``. The result, in the same units, is
+    (6 x_0 − 4 (x_−1 + x_1) + x_−2 + x_2)/30, clipped to lie between 0 and x_0. This is the jump between what the
+    fifth-order upwind values of either side give. A difference at or beyond a closed face counts as the last one before
+    it. The stencil wraps round at the ends of ``axis``, as a periodic axis does. On an axis with walls the end faces
+    are closed, so that nothing is read across them."""
+    xp = namespace(jump, is_open)
+    is_open = xp.broadcast_to(is_open, xp.shape(jump))
+
+    def beyond(way):
+        """The differences one and two faces away, on the side that ``way`` = 1 (lower) or −1 (upper) gives."""
+        first = xp.roll(is_open, way, axis)
+        near = xp.where(first, xp.roll(jump, way, axis), jump)
+        return near, xp.where(first & xp.roll(is_open, 2 * way, axis), xp.roll(jump, 2 * way, axis), near)
+
+    (near_below, far_below), (near_above, far_above) = beyond(1), beyond(-1)
+    smooth = (6.0 * jump - 4.0 * (near_below + near_above) + far_below + far_above) / 30.0
+    return xp.clip(smooth, xp.minimum(jump, 0.0), xp.maximum(jump, 0.0))
+
+
+def _stable_pairs(xp, qm, n, open_cells):
+    """The mean of the two cells beside a face less half their ``stable_jump``, upwind of a flux; q̄ at closed faces."""
+    jump = qm[..., 1:] - qm[..., :-1]           # on the faces −2 .. n + 2; face k lies between cells k − 1 and k
+    is_open = True
+    if open_cells is not None:
+        # Faces beyond the interior count only as long as all from the interior to them are open, which is what
+        # ``open_cells`` holds for the cells at the ends.
+        first, last = open_cells.left[..., :1], open_cells.right[..., -1:]
+        is_open = np.concatenate([first >= 3, first >= 2, open_cells.left > 0, last >= 1, last >= 2, last >= 3],
+                                 axis=-1)
+    half = 0.5 * (jump - stable_jump(jump, is_open, axis=-1))[..., 2 : n + 3]      # on the faces 0 .. n
+    if open_cells is not None:
+        half = xp.where(is_open[..., 2 : n + 3], half, 0.0)
+    q0 = qm[..., HALO : HALO + n]
+    return q0 - half[..., :-1], q0 + half[..., 1:]
+
+
 def pad_extrapolated(q, *, axis=-1):
     """``q`` with ``HALO`` cells added on both sides of ``axis``, on the straight line through the last two cells.
 
@@ -196,6 +236,11 @@ def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
     per cell, centred 6/4/2 per face with q̄ itself at a closed face. Orders
     are capped at the requested scheme's, so they are never raised. With
     ``open_cells=None`` no selection is done at all.
+
+    ``"stable2"``: upwind of a flux the value at a face is the mean of the two
+    cells less half their ``stable_jump``, ½(q_i + q_{i+1}) ∓ ½J(Δq). It is of
+    second order at most, with a dissipation of fifth order. At a closed face
+    it is q̄, and the jumps beside it read nothing beyond.
 
     WENO schemes: ``"weno5js"`` requires ``eps`` (units of q², spec §5.3);
     ``"weno5z"`` uses ``eps`` only as a division guard (default 1e-40) and
@@ -233,6 +278,8 @@ def edge_pairs(q, scheme, *, axis=-1, open_cells=None, eps=None, p=2):
             )
             cands = [(s[0], s[0]), w3, (qL, qR)]
             qL, qR = _select_per_cell(xp, cands, open_cells, 2)
+    elif scheme == "stable2":
+        qL, qR = _stable_pairs(xp, qm, n, open_cells)
     else:
         raise ValueError(f"unknown reconstruction scheme {scheme!r}; expected one of {SCHEMES}")
     return xp.moveaxis(qL, -1, axis), xp.moveaxis(qR, -1, axis)

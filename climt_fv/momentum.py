@@ -95,7 +95,21 @@ def _edge_values(a, F, axis, periodic, cells, transport):
             upwind_value(a, a, F, axis=axis, periodic=periodic))
 
 
-def momentum_tendency(u, v, U, V, m, transport=Transport(), *, h=None, dt=None):
+def _wet_to_faces(c, axis, m):
+    """``to_faces`` of ``c`` with 0 on land."""
+    return to_faces(c if m.wet is None else namespace(c).where(m.wet, c, 0.0), axis, m)
+
+
+def _film_share(held, thin):
+    """min(1, h̄/thin) from the thickness ``held``, and 1 where ``thin`` is 0 or less."""
+    xp = namespace(held, thin)
+    held = xp.maximum(held, 0.0)
+    short = thin > held
+    divides = short & (thin > _LEAST_OUTFLOW)      # the gradient of the ratio would not be finite below
+    return xp.where(divides, held / xp.where(divides, thin, 1.0), xp.where(short, 0.0, 1.0))
+
+
+def momentum_tendency(u, v, U, V, m, transport=Transport(), *, h=None, dt=None, thin=None):
     """(d(h̄u)/dt, d(h̄v)/dt) on the faces, m² s⁻², by the volume fluxes (U, V), m² s⁻¹; see the module docstring.
 
     ``transport`` gives the values at the edges, as for any other field; its ``positive`` means nothing here, and the
@@ -108,16 +122,22 @@ def momentum_tendency(u, v, U, V, m, transport=Transport(), *, h=None, dt=None):
     "monotone", and fluxes that take no more from a cell of the layer than it holds, no forward step gives a velocity
     beyond that of the cell itself and its four neighbours, of which closed faces have 0.
 
-    Momentum is kept on an open grid; walls and coasts take it up. "upwind1" can only take kinetic energy, Σ ½h̄u²,
-    from the flow; other schemes usually take less, but can add some."""
+    With ``thin``, a thickness in m that broadcasts to ``h`` and needs it, velocities go upwind in films. Where the
+    cell upwind of an edge has h̄ below ``thin``, δ is also multiplied by h̄/thin, with or without ``dt``, so that the
+    edge value tends to the cell's own velocity as the cell runs dry. Where ``thin`` is 0 or less nothing changes.
+
+    Momentum is kept on an open grid; walls and coasts take it up. "upwind1" and "stable2" can only take kinetic
+    energy, Σ ½h̄u², from the flow, also with ``thin``; other schemes usually take less, but can add some."""
     if m.poles:
         raise ValueError(
             "momentum_tendency has no terms for a curved grid: use climt_fv.angular_momentum on the sphere")
     if transport.limiter == "positive":
         raise ValueError('the limiter "positive" is for what cannot fall below 0, and velocities have both signs')
-    if (h is None) != (dt is None):
+    if thin is not None and h is None:
+        raise ValueError("thin needs h, the thickness that it is compared with")
+    if (h is None and dt is not None) or (h is not None and dt is None and thin is None):
         raise ValueError("give both h and dt, or neither")
-    xp = namespace(u, v, U, V, h, dt)
+    xp = namespace(u, v, U, V, h, dt, thin)
     u, U = close_faces(u, -1, m), close_faces(U, -1, m)
     v, V = close_faces(v, -2, m), close_faces(V, -2, m)
     out = []
@@ -127,17 +147,25 @@ def momentum_tendency(u, v, U, V, m, transport=Transport(), *, h=None, dt=None):
             periodic, length = (m.periodic_x, m.dist_u) if ax == -1 else (m.periodic_y, m.dist_v)
             F = F / length
             directions.append((ax, periodic, F, *_edge_values(a, F, ax, periodic, cells, transport)))
+        share = None                                # of δ that is kept, in each cell around a face; None is all
+        if h is not None:
+            held = _wet_to_faces(h, axis, m)
         if dt is not None:
             outflow = dt * sum(_outflow_axis(xp, F, ax, periodic) for ax, periodic, F, _, _ in directions)
-            held = to_faces(h if m.wet is None else xp.where(m.wet, h, 0.0), axis, m)
             left, twice = xp.maximum(held - outflow, 0.0), 2.0 * outflow
             short = twice > left
             divides = short & (twice > _LEAST_OUTFLOW)
             share = xp.where(divides, left / xp.where(divides, twice, 1.0), xp.where(short, 0.0, 1.0))
+        if thin is not None:
+            film = _film_share(held, _wet_to_faces(xp.broadcast_to(thin, xp.shape(h)), axis, m))
+            share = film if share is None else share * film
         rate = 0.0
         for ax, periodic, F, value, own in directions:
-            if dt is not None:
-                value = own + upwind_value(share, share, F, axis=ax, periodic=periodic) * (value - own)
+            if share is not None:
+                kept = upwind_value(share, share, F, axis=ax, periodic=periodic)
+                bent = own + kept * (value - own)
+                # own + (value − own) is not value to the last bit: without dt, leave thick cells as they are
+                value = bent if dt is not None else xp.where(kept < 1.0, bent, value)
             rate = rate - flux_divergence(F * value, axis=ax, periodic=periodic)
         out.append(close_faces(rate, axis, m))
     return tuple(out)

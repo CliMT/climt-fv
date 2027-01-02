@@ -15,13 +15,21 @@ def _scale_axis(xp, F, r, axis, periodic):
     Fm = xp.moveaxis(F, axis, -1)
     rm = xp.moveaxis(r, axis, -1)
     if periodic:
-        G = xp.where(Fm > 0.0, Fm * xp.roll(rm, 1, axis=-1), Fm * rm)
+        G = Fm * _of_the_cell_left(xp, Fm, rm, periodic)
     else:
-        Fi = Fm[..., 1:-1]
-        inner = xp.where(Fi > 0.0, Fi * rm[..., :-1], Fi * rm[..., 1:])
+        inner = Fm[..., 1:-1] * _of_the_cell_left(xp, Fm, rm, periodic)
         zero = xp.zeros_like(inner, shape=(*inner.shape[:-1], 1))
         G = xp.concatenate([zero, inner, zero], axis=-1)
     return xp.moveaxis(G, -1, axis)
+
+
+def _of_the_cell_left(xp, F, r, periodic):
+    """r of the cell that each flux leaves, r_{k−1} for F_k > 0 and else r_k, with the axis last.
+
+    On a periodic axis for every face, on a bounded one for the faces between the walls."""
+    if periodic:
+        return xp.where(F > 0.0, xp.roll(r, 1, axis=-1), r)
+    return xp.where(F[..., 1:-1] > 0.0, r[..., :-1], r[..., 1:])
 
 
 def _outflow_axis(xp, F, axis, periodic):
@@ -33,6 +41,36 @@ def _outflow_axis(xp, F, axis, periodic):
         right, left = Fm[..., 1:], Fm[..., :-1]
     out = xp.maximum(right, 0.0) + xp.maximum(-left, 0.0)
     return xp.moveaxis(out, -1, axis)
+
+
+def _cell_shares(xp, tracer_mass, fluxes, dt, axes, periodic, sink=None):
+    """r of ``renormalise_outflow`` in each cell."""
+    outflow = 0.0 if sink is None else dt * sink
+    for F, axis, per in zip(fluxes, axes, periodic):
+        outflow = outflow + dt * _outflow_axis(xp, F, axis, per)
+    held = xp.maximum(tracer_mass, 0.0)
+    short = outflow > held
+    # The derivative of held/outflow squares the outflow, which underflows below about 1e-154: nothing leaves then.
+    divides = short & (outflow > _LEAST_OUTFLOW)
+    return xp.where(divides, held / xp.where(divides, outflow, 1.0), xp.where(short, 0.0, 1.0))
+
+
+def outflow_shares(tracer_mass, fluxes, dt, *, axes, periodic):
+    """The factor on each face by which ``renormalise_outflow`` multiplies the flux, and 1 where the flux is 0.
+
+    The arguments are those of ``renormalise_outflow``, without ``sink``. One array is returned for each flux, of its
+    shape, with values in [0, 1]; on the walls of a bounded axis, where a flux should be 0, it is 0 if it is not."""
+    xp = namespace(tracer_mass, *fluxes, dt)
+    r = _cell_shares(xp, tracer_mass, fluxes, dt, axes, periodic)
+    out = []
+    for F, axis, per in zip(fluxes, axes, periodic):
+        Fm = xp.moveaxis(F, axis, -1)
+        share = _of_the_cell_left(xp, Fm, xp.moveaxis(r, axis, -1), per)
+        if not per:
+            wall = xp.zeros_like(share, shape=(*share.shape[:-1], 1))
+            share = xp.concatenate([wall, share, wall], axis=-1)
+        out.append(xp.moveaxis(xp.where(Fm == 0.0, 1.0, share), -1, axis))
+    return tuple(out)
 
 
 def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic, sink=None):
@@ -62,13 +100,6 @@ def renormalise_outflow(tracer_mass, fluxes, dt, *, axes, periodic, sink=None):
     exceeds 1. The update stays positive and conservative there, but accuracy
     in smooth flow drops for c > 1."""
     xp = namespace(tracer_mass, *fluxes, dt, sink)
-    outflow = 0.0 if sink is None else dt * sink
-    for F, axis, per in zip(fluxes, axes, periodic):
-        outflow = outflow + dt * _outflow_axis(xp, F, axis, per)
-    held = xp.maximum(tracer_mass, 0.0)
-    short = outflow > held
-    # The derivative of held/outflow squares the outflow, which underflows below about 1e-154: nothing leaves then.
-    divides = short & (outflow > _LEAST_OUTFLOW)
-    r = xp.where(divides, held / xp.where(divides, outflow, 1.0), xp.where(short, 0.0, 1.0))
+    r = _cell_shares(xp, tracer_mass, fluxes, dt, axes, periodic, sink)
     scaled = tuple(_scale_axis(xp, F, r, axis, per) for F, axis, per in zip(fluxes, axes, periodic))
     return scaled if sink is None else (scaled, r * sink)

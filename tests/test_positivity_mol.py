@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from climt_fv.grids.cartesian import CartesianGrid
-from climt_fv.positivity import renormalise_outflow
+from climt_fv.positivity import outflow_shares, renormalise_outflow
 from climt_fv.transport import mol_step
 
 
@@ -91,3 +91,22 @@ def test_one_cell_between_walls():
     """Nothing passes the walls of a single cell, and the faces keep their number."""
     (G,) = renormalise_outflow(np.ones((3, 1)), (np.zeros((3, 2)),), 1.0, axes=(-1,), periodic=(False,))
     np.testing.assert_array_equal(G, np.zeros((3, 2)))
+
+
+@pytest.mark.parametrize("periodic", ((True, True), (False, True), (False, False)))
+def test_the_shares_of_a_cut(periodic):
+    rng = np.random.default_rng(7)
+    held = np.where(rng.random((2, 6, 7)) < 0.3, 0.0, rng.random((2, 6, 7)))     # some cells are empty
+    fluxes = []
+    for axis, per in zip((-2, -1), periodic):
+        F = rng.standard_normal([n + (not per and i == held.ndim + axis) for i, n in enumerate(held.shape)])
+        F[rng.random(F.shape) < 0.2] = 0.0
+        if not per:
+            np.moveaxis(F, axis, -1)[..., [0, -1]] = 0.0
+        fluxes.append(F)
+    cut = renormalise_outflow(held, fluxes, 0.8, axes=(-2, -1), periodic=periodic)
+    shares = outflow_shares(held, fluxes, 0.8, axes=(-2, -1), periodic=periodic)
+    assert any(((s > 0) & (s < 1)).any() for s in shares) and any((s == 0).any() for s in shares)
+    for F, G, s in zip(fluxes, cut, shares):
+        np.testing.assert_array_equal(F * s, G)
+        assert s.shape == F.shape and np.all(s[F == 0] == 1) and np.all((s >= 0) & (s <= 1))

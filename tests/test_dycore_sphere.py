@@ -453,3 +453,12 @@ def test_a_step_takes_a_list_of_tracers():
         np.testing.assert_array_equal(got, step(state._replace(tracers=np.stack(fields)), config, PLANET, column,
                                                 60.)[0].tracers)
         assert step(state._replace(tracers=[]), config, PLANET, column, 60.)[0].tracers == []
+
+
+def test_a_scheme_that_the_faces_of_the_sphere_do_not_take_is_refused():
+    from climt_fv import Transport
+    from climt_fv.dycore.sphere import SphereConfig
+
+    for field in ("entropy", "water", "tracers"):
+        with pytest.raises(ValueError, match="'stable2' is not for"):
+            SphereConfig(levels=4, rows=8, **{field: Transport("stable2", None)})

@@ -44,7 +44,8 @@ _PERIODIC = (False, True, True)
 # 1.68 for "upwind3" and 1.49 for "upwind5": others leave the stable region first.
 _COURANT_LIMIT = 1.4
 # Of the schemes that are stable up to less than that.
-_SHORTER = {"upwind1": 1.25, "centred4": 1.26, "centred6": 1.09}
+# "stable2" is "upwind1" where its jump is clipped to the plain one.
+_SHORTER = {"upwind1": 1.25, "centred4": 1.26, "centred6": 1.09, "stable2": 1.25}
 # For dt times the largest rate of decay: on the negative real axis the factor is -1 at z = -2.51.
 _DECAY_LIMIT = 2.5
 
