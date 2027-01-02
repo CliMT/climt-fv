@@ -76,21 +76,24 @@ et al. 2012).
 
 ### Wrong numbers from JAX on a CPU
 
-This concerns jaxlib 0.10.1 on a CPU, where some time loops are compiled (seen on arm64) into programs that give wrong
-numbers, without an error. None was seen to be wrong without XLA's "fusion emitters". The run loop,
+With jaxlib 0.10.1 and 0.11.0 (probably 0.10.2 too, not tested) some time loops are compiled for the CPU (seen on arm64)
+into programs that give wrong numbers, without an error. The simplest cure is to upgrade to jaxlib 0.12.2 or later: with
+0.12.2 none was seen to be wrong. That does not show that the error is fixed in XLA.
+
+If you stay on 0.10.1 to 0.11.0: none was seen to be wrong without XLA's "fusion emitters". The run loop,
 `climt_fv.driver.run`, through which every model here runs, leaves them out by itself in a plain call and under
 `jax.vmap` and `jax.jvp`. It cannot do so under `jax.grad`, `jax.value_and_grad`, `jax.checkpoint` or your own
 `jax.jit`, nor for anything you call outside `run`. Set this before Python starts, and all of them are compiled without:
 
 ```bash
-export XLA_FLAGS=--xla_cpu_use_fusion_emitters=false      # up to jaxlib 0.11.0; a later one stops Python
+export XLA_FLAGS=--xla_cpu_use_fusion_emitters=false      # remove it when you upgrade: from 0.11.1 on it stops Python
 ```
 
 Your own outermost `jax.jit` can take `compiler_options={"xla_cpu_use_fusion_emitters": False}` instead.
 
 From jaxlib 0.11.1 on XLA does not have this option. There `run` compiles as JAX does by default, the variable stops
-Python, and the `jax.jit` with the option raises. A loop that 0.10.1 gets wrong is right with jaxlib 0.5.3 and 0.9.2;
-whether 0.10.2 and later have the error is not known.
+Python, and the `jax.jit` with the option raises. A loop that 0.10.1 and 0.11.0 get wrong is right with jaxlib 0.5.3,
+0.9.2 and 0.12.2. Not tested: 0.10.2, and 0.11.1 to 0.12.1.
 
 ## LCS layer
 

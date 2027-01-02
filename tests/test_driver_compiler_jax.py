@@ -148,8 +148,8 @@ def final(p=PARAMETERS[0]):
 
 
 def test_a_loop_that_xla_gets_wrong():
-    """Without the guard jax 0.10.1 on an arm64 CPU gives a second field that is wrong by a third of its largest value,
-    in a plain run and under ``jax.jvp``. Other versions and platforms may pass without it."""
+    """Without the guard jaxlib 0.10.1 and 0.11.0 on an arm64 CPU give a second field that is wrong by a third of its
+    largest value, in a plain run and under ``jax.jvp``. Other versions and platforms may pass without it."""
     with jax.disable_jit():
         right = final()
     p = PARAMETERS[0]

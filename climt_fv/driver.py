@@ -16,23 +16,25 @@ arguments, compared by identity: a lambda or closure made anew for each run woul
 
 Pytrees here are tuples, lists, dicts and NamedTuples of arrays.
 
-**Wrong numbers from the compiler.** jaxlib 0.10.1 compiles some loops for the CPU (seen on arm64) into programs that
-give wrong numbers, without an error: 2 of 84 set-ups of an ocean model, one of them by 0.5 m in the thickness of a
-layer after 20 steps. None was seen to be wrong without XLA's "fusion emitters", so ``run`` compiles its loop without
-them (``xla_cpu_use_fusion_emitters``) where JAX lets it: in a plain call and under ``jax.vmap`` and ``jax.jvp``. JAX
-0.10 refuses such an option for a part of a larger program. So ``run`` is compiled as JAX does by default, and is **not
-protected**, under ``jax.grad`` and ``jax.value_and_grad``, under ``jax.jit`` or ``jax.checkpoint`` of a function that
-calls it, and where ``step`` captures a value that is being differentiated. An environment variable protects those too,
-and all other JAX code of the process, if it is set before JAX compiles anything::
+**Wrong numbers from the compiler.** jaxlib 0.10.1 and 0.11.0 (probably 0.10.2 too, not tested) compile some loops for
+the CPU (seen on arm64) into programs that give wrong numbers, without an error: with 0.10.1, 2 of 84 set-ups of an
+ocean model, one of them by 0.5 m in the thickness of a layer after 20 steps. None was seen to be wrong without XLA's
+"fusion emitters", so ``run`` compiles its loop without them (``xla_cpu_use_fusion_emitters``) where JAX lets it: in a
+plain call and under ``jax.vmap`` and ``jax.jvp``. JAX 0.10 refuses such an option for a part of a larger program. So
+``run`` is compiled as JAX does by default, and is **not protected**, under ``jax.grad`` and ``jax.value_and_grad``,
+under ``jax.jit`` or ``jax.checkpoint`` of a function that calls it, and where ``step`` captures a value that is being
+differentiated. An environment variable protects those too, and all other JAX code of the process, if it is set before
+JAX compiles anything::
 
     XLA_FLAGS=--xla_cpu_use_fusion_emitters=false
 
 The outermost ``jax.jit`` of your own takes ``compiler_options={"xla_cpu_use_fusion_emitters": False}`` instead.
 
 **Up to jaxlib 0.11.0 only.** From 0.11.1 on XLA does not have this option: ``run`` compiles as JAX does by default, the
-variable stops Python, and the ``jax.jit`` above raises. A loop that 0.10.1 gets wrong is right with jaxlib 0.5.3 and
-0.9.2; whether 0.10.2 and later have the error is not known. Another error of XLA on the CPU, openxla/xla#49176, is not
-covered.
+variable stops Python, and the ``jax.jit`` above raises. Upgrading to jaxlib 0.12.2 or later is the simplest cure: with
+0.12.2 none was seen to be wrong, which does not show that the error is fixed in XLA. A loop that 0.10.1 and 0.11.0 get
+wrong is right with 0.5.3, 0.9.2 and 0.12.2; 0.10.2 and 0.11.1 to 0.12.1 were not tested. Another error of XLA on the
+CPU, openxla/xla#49176, is not covered.
 """
 
 import functools
