@@ -9,17 +9,19 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from climt_fv import Transport
 from climt_fv.benard import (
     BoussinesqConfig,
     BoussinesqParams,
     kinetic_energy,
+    max_stable_dt,
     potential_energy,
     project,
     tendency,
 )
 from tests.benard_helpers import random_state
 
-SCHEMES = ("centred2", "centred4", "upwind1", "upwind3", "upwind5", "weno5z")
+SCHEMES = ("centred2", "centred4", "upwind1", "upwind3", "upwind5", "weno5z", "stable2")
 UPWIND = ("upwind1", "upwind3", "upwind5", "weno5z")
 SHAPE = (8, 6, 10)
 NO_DIFFUSION = BoussinesqParams(ra=1e30)
@@ -222,3 +224,11 @@ def test_energies_are_box_means():
     assert kinetic_energy(state, config) == pytest.approx(.5 * (1 + 4 / 8), rel=1e-14)
     assert kinetic_energy(state, configure("upwind3", True)) == pytest.approx(.5, rel=1e-14)
     assert potential_energy(state, config) == pytest.approx(-.5, rel=1e-14)
+
+
+def test_the_step_of_stable2_is_that_of_first_order():
+    """Where its jump is clipped to the plain one it is "upwind1", which RK3 takes less far than the others."""
+    config = configure("upwind3", False)
+    dt = {name: max_stable_dt(replace(config, momentum=Transport(name, None)), NO_DIFFUSION)
+          for name in ("upwind1", "upwind3", "stable2")}
+    assert dt["stable2"] == dt["upwind1"] < dt["upwind3"]

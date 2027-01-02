@@ -8,7 +8,7 @@ import pytest
 from climt_fv import CartesianGrid, LatLonGrid, face_value, mol_step, mol_tendency
 from tests.benard_helpers import on_jax
 
-SCHEMES = ("centred2", "centred4", "centred6", "upwind3", "upwind5", "weno5z")
+SCHEMES = ("centred2", "centred4", "centred6", "upwind3", "upwind5", "weno5z", "stable2")
 GRID = CartesianGrid((8, 6, 10), (.1, .2, .3), (False, True, True))
 
 

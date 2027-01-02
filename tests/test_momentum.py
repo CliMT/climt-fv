@@ -3,15 +3,17 @@
 import numpy as np
 import pytest
 
-from climt_fv import LatLonGrid, Transport, ssp_rk3
-from climt_fv.cgrid import CGridMetrics, close_faces, divergence, to_faces
+from climt_fv import LatLonGrid, Transport, ssp_rk3, stable_jump
+from climt_fv.cgrid import CGridMetrics, close_faces, divergence, to_centres, to_faces
 from climt_fv.momentum import momentum_tendency, to_momentum, to_velocity
 from climt_fv.positivity import renormalise_outflow
 from tests.coast_helpers import TOPOLOGIES, embed, random_coast, random_fields, with_land_edge
 
 DX, DY = 2.0, 3.0
 FIRST = Transport("upwind1", None)
-CHOICES = [FIRST, Transport(), Transport("centred4"), Transport("weno5z", "colella_sekora"), Transport("upwind5", None)]
+STABLE = Transport("stable2", None)
+CHOICES = [FIRST, Transport(), Transport("centred4"), Transport("weno5z", "colella_sekora"), Transport("upwind5", None),
+           STABLE]
 
 
 def basin(topology, coast=True, shape=(9, 11), seed=1):
@@ -232,5 +234,86 @@ def test_a_limiter_for_what_cannot_fall_below_0_is_refused():
 
 def test_h_and_dt_go_together():
     m, f = basin("closed")
-    with pytest.raises(ValueError, match="both h and dt"):
+    with pytest.raises(ValueError, match="dt needs h, and h needs dt or thin"):
         momentum_tendency(f["u"], f["v"], f["U"], f["V"], m, dt=1.0)
+
+
+def energy(m, f, M, U, V):
+    """(d/dt of Σ ½h̄u² over the faces, the sum of the sizes of its terms)."""
+    rate = divergence(close_faces(U, -1, m), close_faces(V, -2, m), m)   # as momentum_tendency has them
+    total, size = 0.0, 0.0
+    for a, Ma, axis in (f["u"], M[0], -1), (f["v"], M[1], -2):
+        a, change = close_faces(a, axis, m), to_faces(rate, axis, m)
+        total += (a * Ma + 0.5 * a**2 * change).sum()
+        size += (abs(a * Ma) + 0.5 * a**2 * abs(change)).sum()
+    return total, size
+
+
+@pytest.mark.parametrize("coast", (True, False))
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+@pytest.mark.parametrize("shape", ((9, 11), (1, 5), (5, 1), (2, 2), (3, 3)))
+def test_stable2_only_takes_kinetic_energy(shape, topology, coast):
+    for seed in range(4):
+        m, f = basin(topology, coast, shape=shape, seed=seed)
+        M = momentum_tendency(f["u"], f["v"], f["U"], f["V"], m, STABLE)
+        total, size = energy(m, f, M, f["U"], f["V"])
+        assert total <= 1e-14 * size and all(np.isfinite(a).all() for a in M)
+
+
+def test_what_stable2_takes_on_an_open_grid():
+    m, f = basin("periodic", coast=False)
+    u, v, U, V = f["u"], f["v"], f["U"], f["V"]
+    total, size = energy(m, f, momentum_tendency(u, v, U, V, m, STABLE), U, V)
+    taken = 0.0
+    for a, along, other, axis in (u, U, V, -1), (v, V, U, -2):
+        fluxes = np.roll(to_centres(along, axis, m), 1, axis=axis), to_faces(other, axis, m)
+        for ax, F in zip((axis, -3 - axis), fluxes):
+            jump = a - np.roll(a, 1, axis=ax)
+            taken -= (0.5 * abs(F / (DX if ax == -1 else DY)) * stable_jump(jump, True, axis=ax) * jump).sum()
+    assert taken < -1e-3 * size
+    np.testing.assert_allclose(total, taken, rtol=0, atol=1e-13 * size)
+
+
+@pytest.mark.parametrize("coast", (True, False))
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+@pytest.mark.parametrize("transport", (STABLE, Transport("centred4", None)), ids=repr)
+def test_in_a_film_the_velocity_goes_upwind(transport, topology, coast):
+    m, f = basin(topology, coast)
+    args = f["u"], f["v"], f["U"], f["V"], m
+
+    def rates(how, **given):
+        return momentum_tendency(*args, how, **given)
+
+    for step in ({}, {"dt": 0.5}):
+        for a, b in zip(rates(transport, h=f["h"], thin=1e300, **step), rates(FIRST)):
+            np.testing.assert_allclose(a, b, rtol=0, atol=1e-14 * abs(b).max())
+    for a, b in zip(rates(transport, h=f["h"], thin=0.0), rates(transport)):
+        np.testing.assert_array_equal(a, b)
+    for thin in (0.0, None, -1.0, np.zeros((2, 1, 1))):
+        for a, b in zip(rates(transport, h=f["h"], dt=0.5, thin=thin), rates(transport, h=f["h"], dt=0.5)):
+            np.testing.assert_array_equal(a, b)
+    part = rates(transport, h=f["h"], thin=1.0)
+    for other in rates(transport), rates(FIRST):
+        assert not np.allclose(part[0], other[0])
+    if transport == STABLE:
+        total, size = energy(m, f, part, f["U"], f["V"])
+        assert total <= 1e-14 * size
+        # one depth for every layer and for every cell are the same
+        for a, b in zip(part, rates(transport, h=f["h"], thin=np.ones_like(f["h"]))):
+            np.testing.assert_array_equal(a, b)
+
+
+def test_a_layer_without_water_and_thin_0():
+    m, f = basin("closed")
+    for a in momentum_tendency(f["u"], f["v"], 0 * f["U"], 0 * f["V"], m, STABLE, h=0 * f["h"], thin=0.0):
+        assert np.all(a == 0)
+
+
+def test_thin_needs_h():
+    m, f = basin("closed")
+    args = f["u"], f["v"], f["U"], f["V"], m
+    for given in ({"thin": 1.0}, {"thin": 1.0, "dt": 1.0}):
+        with pytest.raises(ValueError, match="thin needs h"):
+            momentum_tendency(*args, **given)
+    with pytest.raises(ValueError, match="dt needs h, and h needs dt or thin"):
+        momentum_tendency(*args, h=f["h"])

@@ -59,3 +59,23 @@ def test_a_traced_step_or_sink_is_enough():
 
     assert np.isfinite(jax.grad(left)(2.0, np.ones(4)))
     assert np.isfinite(jax.grad(left, argnums=1)(2.0, jnp.ones(4))).all()
+
+
+def test_the_shares_of_a_cut_under_jax():
+    from climt_fv.positivity import outflow_shares
+
+    rng = np.random.default_rng(8)
+    held = np.where(rng.random((5, 6)) < 0.4, 0.0, rng.random((5, 6)))
+    x, y = rng.standard_normal((5, 6)), rng.standard_normal((5, 6))
+    x[:, 2], y[1] = 0.0, 0.0
+    kw = {"axes": (-1, -2), "periodic": (True, True)}
+
+    def shares(held, x, y):
+        return outflow_shares(held, (x, y), 0.8, **kw)
+
+    args = tuple(map(jnp.asarray, (held, x, y)))
+    for a, b in zip(jax.jit(shares)(*args), shares(held, x, y)):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-13)
+    for fields in (args, (0 * args[0], *args[1:]), (args[0], 0 * args[1], 0 * args[2])):
+        g = jax.grad(lambda *a: sum((s**2).sum() for s in shares(*a)), argnums=(0, 1, 2))(*fields)
+        assert all(jnp.isfinite(a).all() for a in g)

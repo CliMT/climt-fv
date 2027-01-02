@@ -13,7 +13,7 @@ from climt_fv import Transport  # noqa: E402
 from climt_fv.cgrid import close_faces  # noqa: E402
 from climt_fv.momentum import momentum_tendency  # noqa: E402
 from tests.coast_helpers import TOPOLOGIES  # noqa: E402
-from tests.test_momentum import CHOICES, DX, basin, coasting  # noqa: E402
+from tests.test_momentum import CHOICES, DX, STABLE, basin, coasting  # noqa: E402
 
 
 @pytest.mark.parametrize("topology", TOPOLOGIES)
@@ -55,3 +55,30 @@ def test_gradients_where_next_to_nothing_flows():
     fields = jnp.full(f["h"].shape, 1e-165), jnp.full(f["u"].shape, 0.9e-165 * DX)
     for g in jax.grad(total, argnums=(0, 1))(*fields):
         assert jnp.isfinite(g).all()
+
+
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_parity_of_films(topology):
+    m, f = basin(topology)
+
+    def both(f, thin):
+        args = f["u"], f["v"], f["U"], f["V"], m, STABLE
+        return (*momentum_tendency(*args, h=f["h"], thin=thin), *momentum_tendency(*args, h=f["h"], dt=0.3, thin=thin))
+
+    for a, b in zip(jax.jit(both)({k: jnp.asarray(a) for k, a in f.items()}, 1.0), both(f, 1.0)):
+        assert a.dtype == jnp.float64
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-13 * abs(b).max())
+
+
+@pytest.mark.parametrize("thin", (0.0, 1.0, 1e-200, 1e300))
+@pytest.mark.parametrize("dt", (None, 0.3))
+def test_gradients_of_films_with_dry_cells_and_no_flux(thin, dt):
+    m, f = basin("closed")
+    u, v, U, V, h = (jnp.asarray(f[k]) for k in ("u", "v", "U", "V", "h"))
+
+    def total(u, h, thin, U, V):
+        return sum((M**2).sum() for M in momentum_tendency(u, v, U, V, m, STABLE, h=h, dt=dt, thin=thin))
+
+    for fields in ((u, h, thin, U, V), (u, 0 * h, thin, 0 * U, 0 * V)):
+        for g in jax.grad(total, argnums=(0, 1, 2, 3, 4))(*fields):
+            assert jnp.isfinite(g).all()

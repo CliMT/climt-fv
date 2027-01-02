@@ -44,7 +44,8 @@ _PERIODIC = (False, True, True)
 # 1.68 for "upwind3" and 1.49 for "upwind5": others leave the stable region first.
 _COURANT_LIMIT = 1.4
 # Of the schemes that are stable up to less than that.
-_SHORTER = {"upwind1": 1.25, "centred4": 1.26, "centred6": 1.09}
+# "stable2" is "upwind1" where its jump is clipped to the plain one.
+_SHORTER = {"upwind1": 1.25, "centred4": 1.26, "centred6": 1.09, "stable2": 1.25}
 # For dt times the largest rate of decay: on the negative real axis the factor is -1 at z = -2.51.
 _DECAY_LIMIT = 2.5
 
@@ -389,9 +390,9 @@ def _step_limits(config, params, speed=1.0):
 
 def max_stable_dt(config, params, speed=1.0, safety=0.8):
     """``safety`` times the smaller of two limits on the time step: advection by winds of at most ``speed`` along each
-    axis, 1.4/(speed (1/dx + 1/dy + 1/dz)), with 1.25 for "upwind1", 1.26 for "centred4" and 1.09 for "centred6", the
-    smallest one of the schemes of b, momentum, the tracers and, if ``config.moist``, q; and the processes that only
-    damp, 2.5 over the sum of their rates, which in dry air is that of diffusion,
+    axis, 1.4/(speed (1/dx + 1/dy + 1/dz)), with 1.25 for "upwind1" and "stable2", 1.26 for "centred4" and 1.09 for
+    "centred6", the smallest one of the schemes of b, momentum, the tracers and, if ``config.moist``, q; and the
+    processes that only damp, 2.5 over the sum of their rates, which in dry air is that of diffusion,
     4 max(nu, kappa) (1/dx² + 1/dy² + 1/dz²), and, if ``config.moist``, that plus the rate of condensation,
     (1 + alpha gamma max(q_lower, q_upper))/tau. A horizontal axis with one cell drops out.
 

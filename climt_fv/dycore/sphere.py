@@ -35,6 +35,8 @@ from .thermo import balanced_temperature, enthalpies, gibbs, mixture, per_water,
 #: What the polar filter smooths, see :class:`SphereConfig`.
 POLAR_FILTERS = ("winds", "fluxes")
 
+# The schemes that the faces of the sphere take.
+_SPHERE_SCHEMES = tuple(s for s in _SCHEMES if s in latlon.SCHEMES)
 # Of less than this a cell may keep up to 1e-150 below 0, which ``latlon_transport`` counts as nothing.
 _LEAST_HELD = 1e-136
 
@@ -94,10 +96,11 @@ class SphereConfig:
     tracers: Transport = None
 
     def __post_init__(self, scalar_scheme, limiter, tracer_limiter, tracer_positive):
-        scheme = scheme_edit("scalar_scheme", ("entropy", "water", "tracers"), _SCHEMES)
+        scheme = scheme_edit("scalar_scheme", ("entropy", "water", "tracers"), _SPHERE_SCHEMES)
         settle(self, {"entropy": UNLIMITED, "water": replace(BOUNDED, positive=True), "tracers": BOUNDED},
-               {"entropy": Allowed(_SCHEMES, _LIMITERS, False, "it has either sign"),
-                "water": Allowed(_SCHEMES, _LIMITERS, True), "tracers": Allowed(_SCHEMES, _LIMITERS, True)},
+               {"entropy": Allowed(_SPHERE_SCHEMES, _LIMITERS, False, "it has either sign"),
+                "water": Allowed(_SPHERE_SCHEMES, _LIMITERS, True),
+                "tracers": Allowed(_SPHERE_SCHEMES, _LIMITERS, True)},
                {"scalar_scheme": (scalar_scheme, scheme), "limiter": (limiter, _limit),
                 **tracer_options(tracer_limiter, tracer_positive, _LIMITERS)})
         if self.columns is None:

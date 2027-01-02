@@ -5,6 +5,18 @@ History
 Unreleased
 ----------
 
+* **Added** — ``climt_fv.stable_jump``, a fifth-order jump on the faces that has
+  the sign of the plain difference and is no larger, and the scheme "stable2"
+  of ``Transport``: upwind of a flux the value at a face is the mean of the two
+  cells less half that jump. It is of second order at most and, carrying
+  velocities, can only take kinetic energy. The shallow-water model on a plane,
+  the dycore on a lattice and the Boussinesq box take it; the spheres and
+  ``layered_transport`` refuse it.
+* **Added** — ``momentum.momentum_tendency`` takes ``thin``, a thickness below
+  which velocities go upwind, towards first order as a cell runs dry.
+* **Added** — ``positivity.outflow_shares``, the factor on each face by which
+  ``renormalise_outflow`` multiplies the flux. No result of what there was
+  changes.
 * **Changed** — Python 3.11 to 3.15, as climt. Python 3.10 is no longer supported.
 * **Fixed** — jaxlib 0.10.1 and 0.11.0 (probably 0.10.2 too, not tested) compile
   some loops for the CPU into programs that give wrong numbers, without an error.
